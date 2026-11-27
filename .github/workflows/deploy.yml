@@ -1,0 +1,134 @@
+# Deploys from main: API image to ECR, migrations and ECS rollout on AWS,
+# and the two static frontends to Cloudflare Pages.
+# Setup steps and required names are in src/infra/aws/README.md.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write   # OIDC login to AWS, no stored keys
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  api:
+    name: API to AWS
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      IMAGE: ${{ vars.ECR_REPOSITORY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push the image
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          docker build -f src/python/Dockerfile -t "$REGISTRY/$IMAGE:$GITHUB_SHA" src
+          docker push "$REGISTRY/$IMAGE:$GITHUB_SHA"
+
+      - name: Point the task definitions at the new image
+        id: taskdef
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          IMAGE_URI="$REGISTRY/$IMAGE:$GITHUB_SHA"
+          aws ecs describe-task-definition --task-definition "${{ vars.ECS_TASK_FAMILY }}" \
+            --query taskDefinition > api-taskdef.json
+          aws ecs describe-task-definition --task-definition "${{ vars.ECS_MIGRATE_TASK_FAMILY }}" \
+            --query taskDefinition > migrate-taskdef.json
+          for f in api-taskdef.json migrate-taskdef.json; do
+            jq --arg img "$IMAGE_URI" '.containerDefinitions[0].image = $img
+              | del(.taskDefinitionArn, .revision, .status, .requiresAttributes, .compatibilities, .registeredAt, .registeredBy)' \
+              "$f" > "new-$f"
+          done
+          API_ARN=$(aws ecs register-task-definition --cli-input-json file://new-api-taskdef.json \
+            --query taskDefinition.taskDefinitionArn --output text)
+          MIGRATE_ARN=$(aws ecs register-task-definition --cli-input-json file://new-migrate-taskdef.json \
+            --query taskDefinition.taskDefinitionArn --output text)
+          echo "api_arn=$API_ARN" >> "$GITHUB_OUTPUT"
+          echo "migrate_arn=$MIGRATE_ARN" >> "$GITHUB_OUTPUT"
+
+      - name: Run migrations as a one-off Fargate task
+        env:
+          MIGRATE_ARN: ${{ steps.taskdef.outputs.migrate_arn }}
+        run: |
+          TASK_ARN=$(aws ecs run-task \
+            --cluster "${{ vars.ECS_CLUSTER }}" \
+            --task-definition "$MIGRATE_ARN" \
+            --launch-type FARGATE \
+            --network-configuration "awsvpcConfiguration={subnets=[${{ vars.ECS_SUBNETS }}],securityGroups=[${{ vars.ECS_SECURITY_GROUPS }}],assignPublicIp=DISABLED}" \
+            --query 'tasks[0].taskArn' --output text)
+          aws ecs wait tasks-stopped --cluster "${{ vars.ECS_CLUSTER }}" --tasks "$TASK_ARN"
+          EXIT=$(aws ecs describe-tasks --cluster "${{ vars.ECS_CLUSTER }}" --tasks "$TASK_ARN" \
+            --query 'tasks[0].containers[0].exitCode' --output text)
+          echo "Migration exit code: $EXIT"
+          test "$EXIT" = "0"
+
+      - name: Roll the API service
+        env:
+          API_ARN: ${{ steps.taskdef.outputs.api_arn }}
+        run: |
+          aws ecs update-service --cluster "${{ vars.ECS_CLUSTER }}" \
+            --service "${{ vars.ECS_SERVICE }}" --task-definition "$API_ARN" > /dev/null
+          aws ecs wait services-stable --cluster "${{ vars.ECS_CLUSTER }}" --services "${{ vars.ECS_SERVICE }}"
+
+      - name: Smoke test
+        run: curl --fail --silent "${{ vars.API_PUBLIC_URL }}/api/v1/health"
+
+  react:
+    name: React to Cloudflare Pages
+    runs-on: ubuntu-latest
+    environment: production
+    needs: api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: npm install
+        working-directory: src/react
+      - run: npm run build
+        working-directory: src/react
+        env:
+          VITE_API_BASE: ${{ vars.VITE_API_BASE }}
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: src/react
+          command: pages deploy dist --project-name=${{ vars.CF_PAGES_REACT_PROJECT }} --branch=main
+
+  html:
+    name: HTML to Cloudflare Pages
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: npm install
+        working-directory: src/html
+      - run: npm run build
+        working-directory: src/html
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: src/html
+          command: pages deploy dist --project-name=${{ vars.CF_PAGES_HTML_PROJECT }} --branch=main
