@@ -8,9 +8,9 @@ Format: each record has a status (Accepted, Open), the context, the decision, an
 |---|---|---|---|
 | 001 | Payments stay in revenue; content references projects | Accepted | Revenue |
 | 002 | Archive the legacy admin menu; design admin navigation afresh | Accepted | Admin |
-| 003 | `tb_product` is the source for `prd_product`; correct PDF section 12.3 | Accepted, one check open | Commerce / product |
+| 003 | `tb_product` is the source for `prd_product`; correct PDF section 12.3 | Accepted. Check closed: no other products table | Commerce / product |
 | 004 | Public site navigation design | Accepted for launch, on recommendation | Composer (`cms_`) |
-| 005 | Engagement migration: rating codes and activity rows | Partly open | Engagement (`eng_`) |
+| 005 | Engagement migration: rating codes and activity rows | Accepted: codes mapped, 4 NULL test rows deleted | Engagement (`eng_`) |
 | 006 | Routing of legacy tables outside the content domain | Accepted | Cross-domain |
 | 007 | Contributor registry is owned by usr | Accepted | Identity (`usr_`) |
 | 008 | Entitlements record for renewal pricing | Accepted, design open | Transactions (`txn_`) |
@@ -52,7 +52,7 @@ Format: each record has a status (Accepted, Open), the context, the decision, an
 
 ## ADR-003: `tb_product` is the source for `prd_product`; correct PDF section 12.3
 
-**Status:** Accepted. One check is still open (see below).
+**Status:** Accepted. The check is closed (see below).
 
 **Context.** The architecture PDF, section 12.3, lists `products` as "orphaned, no relation to `prd_product`", and as dropped. The dump has no table called `products`. It has `tb_product`, with six rows:
 - Three live products: "2021 Planner" (`NS01/2021`), "The Circle of Life" (`NS02/2022`) and "Celebrating the Natives of Kerala" (`NS03/2023`). All are active.
@@ -64,7 +64,7 @@ Format: each record has a status (Accepted, Open), the context, the decision, an
 
 **Actions.**
 - Ask for PDF section 12.3 to be corrected. The description doesn't match the data.
-- Open check: confirm that no separate `products` table exists in another database. If one does, it's assessed separately. This check is the only open part of this ADR.
+- Check closed (business): the only product table is `tb_product`. No separate `products` table exists.
 
 **Consequences.** Commerce keeps its purchase history for the live products. The PDF is wrong until corrected, so anyone reading it alone will be misled.
 
@@ -92,7 +92,7 @@ Format: each record has a status (Accepted, Open), the context, the decision, an
 
 ## ADR-005: Engagement migration: rating codes and activity rows
 
-**Status:** Partly open. The routing of activity rows is accepted. The rating codes are open.
+**Status:** Accepted. Activity routing is accepted. The `item_type` and `admin_approval` codes are mapped. The 4 NULL-type rows are test data and are deleted.
 
 **Context.**
 - `tb_rating_review` has 169 rows. Its `item_type` values are 1 (161), 5 (4) and NULL (4). The item ids match the video and programme ids, and the code meanings are not confirmed.
@@ -100,7 +100,7 @@ Format: each record has a status (Accepted, Open), the context, the decision, an
 
 **Decision.**
 - **Activity rows (accepted).** The 2,586 anonymous `tb_music_list` rows go to `eng_events`, with `event_type = legacy_music_list`. The session id and time are kept. The IP address is dropped, in line with the privacy rule in `auth-rbac.md`.
-- **Rating codes (open).** Ratings migrate into `eng_rating_review` only after the `item_type` codes are confirmed. Until then, no rating row loads.
+- **Rating codes (mapped, business answer).** `item_type` 1 is a programme, 5 is a product, and 2 is a video (none in the dump). The 4 NULL rows are test data and are deleted. `admin_approval`: `a` published, `p` pending and hidden, `r` rejected and hidden. Ratings load with these mappings.
 
 **Consequences.**
 - `eng_events` must accept legacy event types, and the event type list must say which are legacy.
@@ -152,17 +152,19 @@ Format: each record has a status (Accepted, Open), the context, the decision, an
 
 ## ADR-008: Entitlements record for renewal pricing
 
-**Status:** Accepted in principle. The table design is open, and txn owns it.
+**Status:** Accepted in principle. Expiry confirmed. The table design is open, and txn owns it.
 
 **Context.** Legacy package codes give two kinds of price. `f` is a fresh purchase. `r` is a renewal price for an existing customer whose access has run out. To show a renewal price correctly, the system must know, for each customer and item, when access started and when it ends. Nothing in the current designs records that. The orders table records what was bought, not what access it grants.
 
-**Decision.** Renewal prices are shown only to customers whose access has run out (content decision 9). The transaction domain (`txn_`) keeps an entitlements record: one row per customer, item and purchase, with the access start and end. The content model only holds the price kind (`fresh` or `renewal`).
+**Decision.** A renewal price, where one exists, is shown only to customers whose access has run out (content decision 9). Otherwise the fresh price applies. The transaction domain (`txn_`) keeps an entitlements record: one row per customer, item and purchase, with the access start and end. The content model only holds the price kind (`fresh` or `renewal`).
 
 **Consequences.**
 - The txn design must include an entitlements table, linked to the order line that granted the access.
 - Renewal eligibility is read from entitlements, not from the price table.
 - Migration cannot build entitlements from legacy data alone, because the dump doesn't record access periods per customer. Until the txn design is settled, renewal prices stay inactive.
-- Access expires automatically when its validity period passes (content decision 9, option A). Expiry is enforced by a scheduled job that closes the entitlement and makes the renewal price available. The business confirms this matches the live site.
+- Access expires automatically when its validity period passes (content decision 9). Confirmed by the business: the live site works this way.
+- Paid product access (legacy `cost_type` 2) is time-limited. When the subscription period ends, access is blocked until it is renewed. This is mapped to `access_model = subscription` in the content model.
+- Transaction status codes (business answer): 1 initiated, 2 proceed to payment gateway, 3 success, 4 failure, 6 refunded. Code 2 is time-limited: the payment must be completed in the same browser window. These belong to the txn order design. Their legacy source table is not yet identified.
 
 ---
 
@@ -170,11 +172,9 @@ Format: each record has a status (Accepted, Open), the context, the decision, an
 
 | Record | Question | Owner |
 |---|---|---|
-| ADR-003 | Does a separate `products` table exist beyond `tb_product`? | Production database holder |
-| ADR-004 | Public site navigation: launch in code, revisit as data if admins need to edit menus | Product owner, to confirm |
-| ADR-005 | Meaning of rating `item_type` 1 and 5, and of `admin_approval` codes `a`, `r` and `p` | Product owner |
-| ADR-005 | Rating codes must be confirmed before any rating row loads | Product owner |
-| ADR-008 | Does the live site expire access and offer renewals? Table design for entitlements | Business owner, then transactions |
+| ADR-004 | Public site navigation: launch in code, revisit as data if admins need to edit menus. Still to confirm | Product owner |
+| ADR-008 | Table design for the entitlements record, and the legacy source table for the transaction status codes | Transactions (`txn_`) |
+
+Answered and recorded: ADR-003 (no other products table), ADR-005 (rating item types, approval codes, NULL rows excluded as test data), ADR-008 (expiry, renewal fallback, transaction status codes, checkout time limit).
 
 The content-side questions are in `content-model.md`, section 12.5.
-

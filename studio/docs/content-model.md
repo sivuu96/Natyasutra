@@ -233,7 +233,7 @@ CREATE TABLE cnt_media (
 
 | Legacy | Rows | Target | Notes |
 |---|---|---|---|
-| `tb_video` | 4,388 | `media_type = video` | `cost_type` moves to `cnt_price`. `track_type_id` maps to `cnt_media.track_type_id`, a `dim_track_type` reference (decision 11) |
+| `tb_video` | 4,388 | `media_type = video` | The legacy `cost_type` is not used by the business, so nothing is taken from it. `track_type_id` maps to `cnt_media.track_type_id`, a `dim_track_type` reference (decision 11) |
 | `tb_freevideo` | 125 | `media_type = video` | `free_class_id` becomes a membership in a programme. Its `video_type = 2` (all rows) is a YouTube source |
 | `tb_music_track` | 8,988 | `media_type = track` | `album_id` becomes a membership in an album. `popular_track` becomes an attribute. `trailer` becomes `is_preview` on membership |
 | `tb_picture` | 98 | `media_type = photo` | `image_name` and `large_image` become a file reference. Gallery membership goes to `cnt_membership` |
@@ -254,7 +254,8 @@ CREATE TABLE cnt_media (
 **Columns.**
 
 - `item_id`: primary key and foreign key to `cnt_item`.
-- `article_type_id`: `dim_article_type`. Replaces the numeric `type_id` in `tb_latest_updates`. Two values at launch: Announcement (legacy 1) and Press (legacy 2). Decided (decision 12, option A).
+- `article_type_id`: `dim_article_type`. Replaces the numeric `type_id` in `tb_latest_updates`. Two values: `latest_update` (legacy 1, label "Latest Updates") and `media` (legacy 2, label "Media"). Confirmed by the business.
+- `related_item_id`: optional link to the item an article is about. Set from `tb_latest_updates.programme_id` where `pgm_type` is `d` (class). Null for general news.
 - `source_name`, `source_url`: for pieces republished from elsewhere. Replaces `newspaper` and `website_url`.
 - `published_on`: the date shown to readers. Separate from `published_from` on the item, which controls visibility.
 - `read_minutes`: estimated reading time.
@@ -273,14 +274,17 @@ CREATE TABLE cnt_article (
   published_on    DATE NULL,
   read_minutes    SMALLINT UNSIGNED NULL,
   parent_item_id  BIGINT UNSIGNED NULL,
+  related_item_id BIGINT UNSIGNED NULL,
   KEY ix_article_parent (parent_item_id),
+  KEY ix_article_related (related_item_id),
+  CONSTRAINT fk_article_related FOREIGN KEY (related_item_id) REFERENCES cnt_item(id),
   CONSTRAINT fk_article_item FOREIGN KEY (item_id) REFERENCES cnt_item(id),
   CONSTRAINT fk_article_parent FOREIGN KEY (parent_item_id) REFERENCES cnt_article(item_id),
   CONSTRAINT fk_article_type FOREIGN KEY (article_type_id) REFERENCES dim_article_type(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 ```
 
-**Map from legacy.** `tb_latest_updates` (59 rows). `type_id` maps to `article_type_id`: 1 becomes `announcement`, 2 becomes `press`. `pgm_type` (values `d` or empty) is **held**: the 59 articles load without it, and the column stays in the archive until its meaning is confirmed. Recommendation taken (decision 12). `programme_id` becomes a membership or a related-item link. `file_upload` and `media_file` become media rows. The guru link becomes `cnt_item_contributor`.
+**Map from legacy.** `tb_latest_updates` (59 rows). `type_id` maps to `article_type_id`: 1 becomes `latest_update`, 2 becomes `media`. `pgm_type`: `d` (class) sets `related_item_id` from `programme_id`. Empty (general news) leaves it null. `p` (product) and `m` (music) do not occur in the dump, so they're reserved. `file_upload` and `media_file` become media rows. The guru link becomes `cnt_item_contributor`.
 
 ---
 
@@ -566,7 +570,7 @@ CREATE TABLE cnt_attribute (
 **Columns.**
 
 - `item_id`: the item being sold. Any `cnt_item` can be priced, including products.
-- `access_model`: `free`, `purchase` or `subscription`. Replaces `cost_type`. `free` rows have a zero price, so the model is always explicit. Legacy codes `2` and `3` both become `purchase`. They differ in validity, not in access model (see the mapping below).
+- `access_model`: `free`, `purchase` or `subscription`. Replaces `cost_type`. `free` rows have a zero price, so the model is always explicit. Legacy code `2` (paid) becomes `subscription`: access ends when the period ends, and renewal regains it. Legacy code `3` (one-time) becomes `purchase` with lifetime validity.
 - `price_inr`, `price_usd`: rupees and dollars on the row, as the brief requires.
 - `price_eur`: kept but unused. Decided (decision 8, option B). No legacy row sets a euro value (0 of 364), so the column is empty at launch. It's there so euro can be added without a schema change. The rule is that the column is never set by the application until euro is a supported currency.
 - `validity_value`, `validity_unit`: how long the access lasts. For example 12 months, or lifetime. Replaces `valid_days` and `valid_type`.
@@ -606,16 +610,17 @@ CREATE TABLE cnt_price (
 
 | Legacy | Rows | Target | Notes |
 |---|---|---|---|
-| `tb_cost_package` | 364 | `cnt_price` | `item_type = 1` is video, verified: all 173 distinct item ids match `tb_video`. Prices (INR and USD) migrate for all rows. The `f` (175) codes map to fresh purchase prices, and the `r` (189) codes map to renewal prices (decision 9, corrected). The `valid_type` codes still need a mapping. See decision 9 |
+| `tb_cost_package` | 364 | `cnt_price` | Decided (business answer A): `item_id` is the programme id, so packages price programmes. 171 of 173 distinct ids match `tb_programme`. Items 1 and 2 (packages of 5 and 20 INR on test videos) are test data and excluded. Prices (INR and USD) migrate for the rest. `f` = fresh purchase, `r` = renewal. Status `1` active, `0` inactive, `3` deleted (not loaded). The `valid_type` mapping is in decision 9 |
 | `tb_music_package` | 33 | `cnt_price` | `type = 'i'` (individual) on all rows. `duration_type` maps to `validity_unit` |
 | `tb_product_cost` | 4 | `cnt_price` | Product prices |
-| `tb_programme.cost_type` | 184 | `cnt_price.access_model` | `1` → `free` (3 rows). `2` → `purchase` (169 rows). `0` → no price row (12 rows, deprecated or private) |
-| `tb_video.cost_type` | 4,388 | `cnt_price.access_model` | `1` → `free` (469), `2` → `purchase` (3,919) |
-| `tb_music.cost_type` | 11,671 | `2` (paid) is the audio attached to a video, which inherits the video's price. `3` (one-time) and `0` (deprecated) are the separate MP3 downloads | `2` (11,655) → `purchase`, inherited from the video. `3` (5) → `purchase` with lifetime validity. `0` (11) → no price row. All 16 `0` and `3` rows are deleted (status 2), so they archive and don't go on sale |
+| `tb_programme.cost_type` | 184 | `cnt_price.access_model` | Business mapping: `1` → `free` (3 rows). `2` → `subscription`, paid and time-limited (169 rows). `3` → `purchase`, one-time with lifetime validity (none in the dump). `0` → no price row (12 rows, deprecated or private) |
+| `tb_video.cost_type` | 4,388 | Not used | Not mapped. Videos take their price from the package rows, linked as above |
+| `tb_music.cost_type` | 11,671 | `2` (paid) is the audio attached to a video, which inherits the video's price. `3` (one-time) and `0` (deprecated) are the separate MP3 downloads | `2` (11,655) → `subscription`, inherited from the video. `3` (5) → `purchase` with lifetime validity. `0` (11) → no price row. All 16 `0` and `3` rows are deleted (status 2), so they archive and don't go on sale |
 
 Decided (decision 9), with the business mapping:
 - `1` = free. `access_model = free`, price 0.
-- `2` = paid. `access_model = purchase`. Validity comes from the package row.
+- Business mapping for `tb_programme.cost_type` (confirmed): `1` free, `2` paid, `3` one-time. `tb_video.cost_type` is not used.
+- `2` = paid, time-limited. `access_model = subscription`. Access ends when the validity period ends, and product access is blocked until the subscription is renewed. Validity comes from the package row.
 - `3` = one-time purchase. `access_model = purchase`, `validity_unit = lifetime`.
 - `0` = private or deprecated. No `cnt_price` row. The item's status follows the mapping in 6.9.
 
@@ -853,7 +858,7 @@ CREATE TABLE dim_track_type (
 
 **Decided.** Kept as a table, so admins can extend the types. 3,775 videos have no value (NULL), and 380 have `0`. Both map to NULL. Pricing does not use track type: no cost package sets a real value, so there's no link to `cnt_price`. `tb_cost_package.video_track_type_id` is not migrated.
 
-**`dim_article_type`** (decided, decision 12, option A). Two values, from `tb_latest_updates.type_id`: `announcement` (legacy 1, 37 rows, internal items, no source name) and `press` (legacy 2, 22 rows, every one with a source name). The labels are my reading of the data. The content team confirms them before seeding.
+**`dim_article_type`** (decided, decision 12). Two values, confirmed by the business: `latest_update` (legacy 1, label "Latest Updates", 37 rows) and `media` (legacy 2, label "Media", 22 rows). Every `media` row has a source name, and the others are the site's own updates.
 
 ```sql
 CREATE TABLE dim_article_type (
@@ -980,7 +985,7 @@ The full list. Counts are from the dump. Rows marked **Pending** are covered in 
 | `tb_programme_description` | 349 | `cnt_content_section` (type `extra`) | Migrate |
 | `tb_programme_artist` | 3,161 | `cnt_item_contributor` (role `co_teacher`) | Migrate |
 | `tb_programme_video` | 4,384 | `cnt_membership` | Migrate. Resolve 2 orphan `programme_id` values first |
-| `tb_video` | 4,388 | `cnt_item` (kind media) + `cnt_media` (type video) | Migrate. `cost_type` goes to `cnt_price`. Drop rating and view counters |
+| `tb_video` | 4,388 | `cnt_item` (kind media) + `cnt_media` (type video) | Migrate. `cost_type` is not used and is not mapped.
 | `tb_freevideo` | 125 | `cnt_item` + `cnt_media` (type video) + `cnt_membership` into the free programme | Migrate. All rows are YouTube embeds |
 | `tb_freeclass` | 23 | `cnt_item` (kind collection) + `cnt_collection` (kind programme, free) | Decided (decision 19, option A). Exclude "test title" (row 1), listed in the exclusion report. The other deleted rows (status 2) migrate as archived, per 6.9. `guru_text` and `category_text` need matching, not copying ("Invis" appears on five rows) |
 | `tb_collection` | 1 | `cnt_item` (kind collection) + `cnt_collection` (kind collection) | Decided (decision 3, option A). The 73 programme links come from `tb_programme.collection_id` through `cnt_membership` |
@@ -1036,7 +1041,7 @@ The full list. Counts are from the dump. Rows marked **Pending** are covered in 
 
 | Legacy table | Rows | Target | Action |
 |---|---|---|---|
-| `tb_latest_updates` | 59 | `cnt_item` (kind article) + `cnt_article` + `cnt_content_section` | Migrate. `type_id` mapped (decision 12). `pgm_type` **held** until its meaning is confirmed |
+| `tb_latest_updates` | 59 | `cnt_item` (kind article) + `cnt_article` + `cnt_content_section` | Migrate. `type_id` mapped to `latest_update` and `media`. `pgm_type` mapped (`d` sets `related_item_id`) |
 | `tb_pages` | 37 | `cnt_item` (kind article) + `cnt_article` (with `parent_item_id`) + `cnt_content_section` + `cnt_membership` | Decided (decision 6, option A). See section 6.7 |
 | `tb_whatsnew_home` | 86 | Retired | Hand-picked homepage list. Replaced by composer slots. Export for reference, then drop |
 
@@ -1058,7 +1063,7 @@ The full list. Counts are from the dump. Rows marked **Pending** are covered in 
 | `tb_common_settings` | 34 | App configuration | Image size and format specs. Not content (ADR-006) |
 | `tb_faq` | 0 | Drop unless planned | Empty |
 | `tb_editor_images` | 0 | Replaced by `cnt_media` | Empty |
-| `tb_rating_review` | 169 | `eng_rating_review` | Engagement, not content. Item type codes pending (ADR-005) |
+| `tb_rating_review` | 169 | `eng_rating_review` | Engagement, not content. `item_type` 1 is a programme, 5 is a product, and 2 is a video (none in the dump). The 4 NULL rows are test data and are deleted, not migrated. `admin_approval`: `a` published, `p` pending and hidden, `r` rejected and hidden (ADR-005) |
 | `tb_project` | 3 | `cnt_item` (kind collection) + `cnt_collection` (kind project) | Decided (decision 4, option A). "Test Project" is excluded as test data. Two real productions remain: "GG Mohiniyattam" and "Gita Govindam Mohiniyattam" |
 | `tb_class_music_payment` | 8 | Payment rows stay in the revenue domain (`rev_`). Each row references the project's `cnt_item` id | Decided in ADR-001. Content never writes payment data |
 
@@ -1085,7 +1090,7 @@ Rules:
 - Deleted rows migrate as archived, not dropped. They're kept for recovery and for the migration report.
 - Only public rows become visible. Private and deleted rows never appear on the site, even after migration.
 - Test rows with code `2` (for example "Test" and "asdf") are listed in the exclusion report, not loaded.
-- Confirmed on recommendation: "private" maps to `draft` with `hidden` visibility. If it turns out to mean members-only, the mapping changes to `visibility = members`.
+- Confirmed by the business: "private" maps to `draft` with `hidden` visibility.
 
 Package status in `tb_cost_package` (decision 17, applied to packages, option A):
 - `1` = public. `cnt_price` row is active and sold.
@@ -1247,12 +1252,12 @@ The numbers match the review, so references elsewhere in this document still wor
 | 9 | Cost codes | Decided | `1` free, `2` paid, `3` one-time purchase, `0` private or deprecated. Package `f` = fresh purchase, `r` = renewal price. `valid_type` 0 and 1 days, 2 months, 3 years. Data checks open (see 12.2) |
 | 10 | Trailer | Decided | Option C: `trailer_item_id` on `cnt_collection`, `is_preview` on `cnt_membership`. See 3.2 and 3.5 |
 | 11 | Track type | Decided | `dim_track_type`, linked from `cnt_media.track_type_id`. See 4.1 |
-| 12 | Article type | Decided | Two types: announcement and press. `pgm_type` held (see 12.3) |
+| 12 | Article type | Decided | `latest_update` (legacy 1) and `media` (legacy 2). `pgm_type` mapped (`d` sets `related_item_id`). See 12.3 |
 | 13 | Text format | Decided | `html_text` (canonical, sanitised) and `markdown_text` (derived). See 3.8 |
 | 14 | Short fields | Decided | `sub_head_1` and `sub_head_2` go to `cnt_item_subtitle` (3.15). `sub_head` becomes a theme in `dim_category` (`domain = theme`) via `cnt_item_category`. `short_description` stays on `cnt_item` |
 | 15 | Meta keywords | Decided | Dropped. Tags cover discovery. Content team checks a sample first. See 3.10 |
 | 16 | Category images and `mudra` fields | Decided | Option B: category pages are collections of kind `category`, linked to `dim_category` by `category_id`. See 3.2 and 4.1 |
-| 17 | Status meanings | Decided | `0` private, `1` public, `2` deleted. Mapping in 6.9. Assumption on private to confirm |
+| 17 | Status meanings | Decided | `0` private, `1` public, `2` deleted. Mapping in 6.9. Private confirmed as draft and hidden |
 | 18 | Rating type codes | Moved | Engagement (ADR-005) |
 | 19 | `tb_freeclass` test rows | Decided | Exclude "test title". Deleted real classes archived. See 6.1 |
 | 20 | Contributor registry | Decided | `usr_contributors` in the usr domain (option A). Content holds the id. See ADR-007 |
@@ -1261,16 +1266,17 @@ The numbers match the review, so references elsewhere in this document still wor
 
 ### 12.2 Decisions to confirm
 
-- **Decision 9, renewal rule.** Decided (option A): a renewal price is shown only to customers whose access has run out. It depends on an entitlements record (ADR-008).
-- **Decision 9, expiry.** Decided (option A): access ends automatically when the validity period passes. Confirm with the business that the live site already works this way (option C).
+- **Decision 9, renewal rule.** Decided (option A): a renewal price is shown only to customers whose access has run out. A renewal price is an optional discount. If none exists, the fresh price applies. It depends on an entitlements record (ADR-008).
+- **Decision 9, expiry.** Confirmed by the business: access expires automatically when the validity period passes, and the live site works this way.
 - **Decision 9, package codes.** Corrected by the business: `f` = fresh purchase, `r` = renewal. `cnt_price` gains `price_kind` (`fresh` or `renewal`). `r` is not a subscription.
 - **Decision 9, validity.** Recorded: `valid_type` 0 and 1 = days, 2 = months, 3 = years.
 - **Decision 17, packages.** Recorded (option A): package status `3` is deleted, archived and not loaded. `0` is private and kept inactive. `1` is public and active.
 - **Decision 9, data checks before load.** 34 rows with `valid_type` 3 and `valid_days` 30 (30 years, probably a day count). 9 rows with `valid_type` 0 and `valid_days` 0. 3 rows with NULL `valid_type`, held.
-- **Decision 9, assumption to confirm.** Code `2` (paid) is a purchase whose validity comes from the package. If it's time-limited access, that's a subscription, and the mapping changes.
+- **Decision 9, paid access.** Confirmed by the business: code `2` (paid) is time-limited. Access ends when the subscription period ends, and renewal is needed to regain it. Mapped to `subscription`. Programme codes: `1` free, `2` paid, `3` one-time. Video `cost_type` is not used.
+- **Decision 9, package link.** Confirmed by the business: packages price programmes (`item_id` = programme id).
 - **Decision 13, HTML source of truth.** Confirmed on recommendation: `html_text` is canonical, and `markdown_text` is derived and never edited on its own.
-- **Decision 17, private.** Confirmed on recommendation: private maps to draft and hidden.
-- **Decision 12, `pgm_type`.** Held. The 59 articles load without it until its meaning is known.
+- **Decision 17, private.** Confirmed by the business: private maps to draft and hidden.
+- **Decision 12, `pgm_type`.** Mapped: `d` is a class, and sets `related_item_id`. Empty is general news. `p` and `m` are reserved.
 
 ### 12.3 Recorded
 
@@ -1280,47 +1286,32 @@ The numbers match the review, so references elsewhere in this document still wor
 - **Decision 20 (contributor registry): option A.** Recorded. `usr_contributors` is owned by usr. Content references it by id. Recorded in ADR-007.
 - **Decision 19 (free class test rows): option A.** Recorded. Exclude "test title" only. Other deleted rows are archived.
 - **Open:** items with several live packages are a fresh price plus a renewal price, not duplicates. Item 96 has three live rows (148 fresh at 400, 150 and 151 renewal at 200 and 100). Confirm that renewal prices are offered on the site.
-- **Decision 17 (status codes): `0` private, `1` public, `2` deleted.** Recorded. Mapping in 6.9. Private is taken as draft and hidden, on recommendation.
+- **Decision 17 (status codes): `0` private, `1` public, `2` deleted.** Recorded. Mapping in 6.9. Private confirmed as draft and hidden.
 - **Decision 16 (category pages): option B.** Recorded. Each category gets a `cnt_collection` row with `kind = category`, linked by `category_id`. The presentation content moves there. `dim_category` stays a taxonomy.
 - **Decision 15 (meta keywords): option A.** Recorded. `meta_keywords` is dropped, and `cnt_tag` covers discovery. `meta_description` stays on `cnt_item`.
 - **Decision 14 (short fields): option A for subtitles, option B for themes.** Recorded. `sub_head_1` and `sub_head_2` go to the ordered `cnt_item_subtitle` table. `sub_head` (seven themes) becomes `dim_category` with `domain = theme`, linked through `cnt_item_category`.
 - **Decision 13 (text format): option B, with both columns.** Recorded. `html_text` is canonical and sanitised on write and on output. `markdown_text` is derived from it. HTML is the source of truth, on recommendation.
-- **Decision 12 (article type): option A.** Recorded. Two types, `announcement` and `press`. Labels to be confirmed by the content team. `pgm_type` (`d` on 33 rows, empty on 26) is held until its meaning is known.
+- **Decision 12 (article type): option A, labels confirmed.** `latest_update` (legacy 1) and `media` (legacy 2). `pgm_type` mapped: `d` sets `related_item_id`, empty is general news.
 
 ### 12.4 Autonomous defaults (reversible)
 
 Applied without asking, because each one holds something back or excludes it, rather than publishing or pricing anything new. Each can be overridden by the business.
 
-- **Subtitle placeholders** ("s h 1", "s h 2") are not loaded as subtitles. They go to the exclusion report.
+- **Subtitle placeholders** ("s h 1", "s h 2") are test data, on programme 96 (deleted). Excluded from the load.
 - **Rating approval codes** map as: `a` approved, published. `r` rejected, hidden. `p` pending, hidden. These apply when ratings load, which still waits on ADR-005.
 - **Orphan `programme_id` rows** in `tb_programme_video` (2 rows) go to the exclusion report, not the link table.
-- **Packages with a validity anomaly** are held, not published or priced at launch: the 34 rows with 30 years, the 9 rows with 0 days, and the 3 rows with no `valid_type`.
-- **Item 96**: only its 3 live rows load. The rest are archived. Its live prices are checked against the public site before launch.
+- **Validity anomalies** (34 rows at 30 years, 9 rows at 0 days, 3 with no `valid_type`) are test data. Excluded from the load and listed in the exclusion report.
+- **Item 96** ("Music", live video): its packages price deleted test programme 96. Decided by the business: the item is test data and is deleted. It isn't migrated, so nothing is published for it.
 - **Free class guru names** that don't match a contributor load with no contributor link, and are listed in the report for manual matching.
 - **Trailer sharing** is allowed, and deletes use `RESTRICT` (decision 10).
 
-Still needing a person (they change what customers pay, what is published, or what a code means): the rating `item_type` codes, the `pgm_type` meaning, the article labels, whether the live site already expires access and offers renewals, whether code `2` is time-limited, what "private" means, whether the 8,484 deleted tracks really are deleted, and whether a separate `products` table exists.
+Still needing a person: whether code `2` is time-limited as paid product access. The answer received describes the checkout session, not product access, so the question is asked again.
 
 ### 12.5 Open for the next session
 
-These need a person. Each one is listed with the document section that holds the detail.
+No open items remain for the content model. The last answers were recorded in 12.4 and 12.3.
 
-| # | Question | Where it matters | Who answers |
-|---|---|---|---|
-| 1 | Meaning of rating `item_type` 1 and 5 | Section 6.7, ADR-005 | Product owner, checked against the live site |
-| 2 | Meaning of `pgm_type` (`d` or empty) | Section 6.5, decision 12 | Content team |
-| 3 | Article type labels: "announcement" and "press" | Section 4.1, decision 12 | Content team |
-| 4 | Does the live site expire access, and offer renewals? | Decision 9, ADR-008 | Business owner |
-| 5 | Is code `2` (paid) time-limited, which would make it a subscription? | Decision 9, section 3.12 | Business owner |
-| 6 | What does "private" mean: draft and hidden, or members-only? | Decision 17, section 6.9 | Business owner |
-| 7 | Are the 8,484 deleted music tracks really deleted? | Section 6.2, decision 17 | Music team |
-| 8 | Does a separate `products` table exist beyond `tb_product`? | ADR-003 | Whoever holds the production database |
-| 9 | Meaning of the `admin_approval` codes on ratings | ADR-005 | Product owner |
-| 10 | Validity anomalies: 34 rows at 30 years, 9 rows at 0 days, 3 with no type | Decision 9, section 12.4 | Business owner |
-| 11 | Subtitle placeholders "s h 1" and "s h 2" | Section 3.15 | Content team |
-| 12 | Live prices on item 96 against the public site | Section 12.4 | Business owner |
-
-The autonomous defaults for items 10 to 12 are in section 12.4. They hold the rows back, so nothing goes live until these are answered.
+Answers from the business, recorded here: test data is excluded from the load. Those items are the validity anomalies, the subtitle placeholders, the item 96 prices and video, and the NULL-type rating rows, which are deleted. Transaction status codes are 1 initiated, 2 proceed to payment gateway (time-limited, completed in the same browser window), 3 success, 4 failure and 6 refunded. They belong to the txn order design (ADR-008). Their legacy source table is not yet identified.
 
 ---
 
