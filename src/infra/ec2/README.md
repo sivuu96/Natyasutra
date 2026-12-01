@@ -1,130 +1,275 @@
 # Admin app on EC2 with RDS MySQL
 
 This is the deployment guide for the admin app (`src/admin`) and the database
-(`src/db`). The target is MySQL 8.0 with InnoDB and utf8mb4, hosted on Amazon RDS.
+(`src/db`). The target is MySQL 8.4 with InnoDB and utf8mb4, hosted on Amazon RDS.
 The app runs on an EC2 instance behind nginx, with TLS from Let's Encrypt.
+
+The steps are in the order they must run. Steps 1 to 6 are done once. New versions are
+deployed by GitHub Actions (or by hand), as described at the end.
 
 ## What runs where
 
 | Piece | Where | Notes |
 |---|---|---|
 | Admin app (FastAPI) | EC2, port 8000 on localhost | Started by systemd |
-| nginx with TLS | EC2, ports 80 and 443 | Proxies to the app |
-| MySQL 8 | RDS, private subnet | Only the EC2 security group can reach it |
-| Email | Brevo SMTP relay (free plan) | Sends the 6-digit sign-in codes |
+| nginx with TLS | EC2, ports 80 and 443 | Proxies to the app, rate-limits sign-in |
+| MySQL 8.4 | RDS, private subnet | Only the EC2 security group can reach it. TLS on. |
+| Email | Brevo SMTP relay (free plan, 300 emails a day) | Sends the 6-digit sign-in codes |
 | Legacy data | A separate MySQL schema, used once | Loaded from `studio/existing-app/db.sql` |
+
+## Before you start
+
+- **The code is deployed from `main`.** Merge the admin work into `main` first. The instance
+  clones `main`, and the deploy workflow runs on pushes to `main`.
+- **The repository is public, and the legacy dump holds personal data.** Make the repository
+  private, or remove the dump and rewrite its history, before go-live. If the repository is
+  private, the instance needs read access to clone it: add a read-only deploy key (step 2).
+- **Sign-in codes need a sender on your own domain.** Add the domain in Brevo and publish its
+  SPF and DKIM records. A gmail.com sender fails DMARC through Brevo.
 
 ## 1. Network and database
 
-1. VPC with two public subnets (EC2 and the load balancer if you add one) and two private subnets (RDS).
-2. Security group `sg-app`: inbound 80 and 443 from the internet, 22 from your office IP only.
+1. A VPC with two public subnets (EC2) and two private subnets (RDS).
+2. Security group `sg-app`: inbound 80 and 443 from the internet. No SSH: use Session Manager
+   (step 2). If you must open 22, allow your office IP only.
 3. Security group `sg-db`: inbound 3306 from `sg-app` only. Nothing else.
-4. RDS MySQL 8.0, `db.t4g.micro` to start, storage autoscaling on, automated backups for 14 days,
-   deletion protection on. Create the database `natyasutra` with `utf8mb4` and `utf8mb4_0900_ai_ci`.
-5. Create two database users:
-   - `natya_migrate`: schema changes, used only by `db/migrate.py` and `db/migrate_legacy.py`.
-   - `natya_app`: `SELECT, INSERT, UPDATE, DELETE` on `natyasutra.*`. This is what the app uses.
+4. RDS MySQL **8.4** (8.0 is out of standard support), `db.t4g.micro` to start, storage
+   autoscaling on, automated backups for 14 days, deletion protection on. Note the master
+   user's password: it is needed once, in step 3.
 
 ## 2. The EC2 instance
 
+1. Ubuntu 24.04 LTS, `t3.small`, in a public subnet with `sg-app`.
+2. An instance profile (IAM role) with the AWS managed policy `AmazonSSMManagedInstanceCore`.
+   This gives you a shell through Session Manager without SSH, and lets the deploy workflow
+   run `deploy.sh`.
+3. An Elastic IP, so the DNS record does not change when the instance restarts.
+
+Open a shell with Session Manager (EC2 console, Connect, Session Manager), then:
+
 ```bash
-# Ubuntu 24.04 LTS, t3.small to start
-sudo apt update && sudo apt install -y python3-venv python3-pip nginx certbot python3-certbot-nginx git
+sudo apt update
+sudo apt install -y python3-venv python3-pip nginx certbot git curl mysql-client
 sudo useradd --system --create-home --shell /usr/sbin/nologin natya
-sudo git clone https://github.com/sivuu96/Natyasutra.git /opt/natyasutra   # or your fork
+sudo git clone https://github.com/sivuu96/Natyasutra.git /opt/natyasutra
 sudo chown -R natya:natya /opt/natyasutra
 sudo -u natya python3 -m venv /opt/natyasutra/src/admin/.venv
 sudo -u natya /opt/natyasutra/src/admin/.venv/bin/pip install -r /opt/natyasutra/src/admin/requirements.txt
 ```
 
-Create the settings file from the example, then lock it down:
+If the repository is private: create a key with `sudo -u natya ssh-keygen -t ed25519`, add
+`/home/natya/.ssh/id_ed25519.pub` as a read-only deploy key in GitHub (repository settings,
+Deploy keys), and clone `git@github.com:sivuu96/Natyasutra.git` instead.
+
+Download the RDS certificate bundle, used for TLS to the database:
+
+```bash
+sudo curl -o /etc/ssl/certs/rds-global-bundle.pem \
+  https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
+```
+
+## 3. Database users and settings
+
+Create the database and the two users. RDS is only reachable from the instance, so run this
+there, as the RDS master user:
+
+```bash
+mysql --ssl-ca=/etc/ssl/certs/rds-global-bundle.pem -h your-db-host -u admin -p
+```
+
+```sql
+CREATE DATABASE natyasutra CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+CREATE DATABASE natya_legacy CHARACTER SET utf8mb4;
+
+-- Changes the schema. Used by db/migrate.py, db/migrate_legacy.py and deploy.sh.
+CREATE USER 'natya_migrate'@'%' IDENTIFIED BY 'a-long-random-password' REQUIRE SSL;
+GRANT ALL ON natyasutra.* TO 'natya_migrate'@'%';
+GRANT ALL ON natya_legacy.* TO 'natya_migrate'@'%';
+
+-- The app. Reads and writes rows, nothing else.
+CREATE USER 'natya_app'@'%' IDENTIFIED BY 'another-long-random-password' REQUIRE SSL;
+GRANT SELECT, INSERT, UPDATE, DELETE ON natyasutra.* TO 'natya_app'@'%';
+```
+
+Create the two settings files from the examples, then lock them down:
 
 ```bash
 sudo cp /opt/natyasutra/src/infra/ec2/admin.env.example /etc/natyasutra-admin.env
-sudo nano /etc/natyasutra-admin.env        # fill in the database, SECRET_KEY and Brevo SMTP values
-sudo chmod 600 /etc/natyasutra-admin.env
-sudo chown natya:natya /etc/natyasutra-admin.env
+sudo cp /opt/natyasutra/src/infra/ec2/migrate.env.example /etc/natyasutra-migrate.env
+sudo nano /etc/natyasutra-admin.env     # database (natya_app), SECRET_KEY, Brevo SMTP, sender
+sudo nano /etc/natyasutra-migrate.env   # database (natya_migrate)
+sudo chown natya:natya /etc/natyasutra-admin.env /etc/natyasutra-migrate.env
+sudo chmod 600 /etc/natyasutra-admin.env /etc/natyasutra-migrate.env
 ```
 
-Generate `SECRET_KEY` with `openssl rand -hex 32`. Do not reuse it anywhere else. Changing it signs
-everyone out and invalidates pending codes.
+- Generate `SECRET_KEY` with `openssl rand -hex 32`. Do not reuse it anywhere else. Changing
+  it signs everyone out and invalidates pending codes.
+- Keep the double quotes around values with spaces or `<` `>` (such as `SMTP_FROM`). Both
+  systemd and bash read these files, and bash breaks on those characters without quotes.
+- URL-encode special characters in the database passwords (for example `@` becomes `%40`).
+- The app only loads `/etc/natyasutra-admin.env`, so it never holds the migration password.
 
-## 3. Create the schema
+## 4. Schema and legacy data (once)
 
 ```bash
-cd /opt/natyasutra/src
-set -a; . /etc/natyasutra-admin.env; set +a
-DATABASE_URL="mysql+pymysql://natya_migrate:PASSWORD@your-db-host:3306/natyasutra?charset=utf8mb4" \
-  admin/.venv/bin/python db/migrate.py
+sudo -u natya bash -c '
+  set -a; . /etc/natyasutra-migrate.env; set +a
+  cd /opt/natyasutra/src
+  DATABASE_URL="$MIGRATE_DATABASE_URL" admin/.venv/bin/python db/migrate.py'
 ```
 
-This applies `db/ddl/001_auth.sql`, `002_content.sql` and `003_seed.sql` in order. Re-running is safe:
-applied files are skipped.
+This applies `db/ddl/001_auth.sql`, `002_content.sql` and `003_seed.sql` in order. Re-running
+is safe: applied files are skipped. MySQL commits each `CREATE TABLE` at once, so if a file
+fails halfway, drop the tables it created before running it again.
 
-## 4. Load the legacy data (once)
-
-The legacy CodeIgniter database is the dump `studio/existing-app/db.sql`.
+Load the legacy dump into its own schema, then migrate it:
 
 ```bash
-# On a machine with the mysql client, load the dump into its own schema.
-mysql -h your-db-host -u natya_migrate -p -e "CREATE DATABASE natya_legacy CHARACTER SET utf8mb4;"
-mysql -h your-db-host -u natya_migrate -p natya_legacy < studio/existing-app/db.sql
+mysql --ssl-ca=/etc/ssl/certs/rds-global-bundle.pem -h your-db-host -u natya_migrate -p \
+  natya_legacy < /opt/natyasutra/studio/existing-app/db.sql
 
-# Then migrate. This refuses to run if the target already holds migrated accounts.
-cd /opt/natyasutra/src
-LEGACY_DATABASE_URL="mysql+pymysql://natya_migrate:PASSWORD@your-db-host:3306/natya_legacy?charset=utf8mb4" \
-DATABASE_URL="mysql+pymysql://natya_migrate:PASSWORD@your-db-host:3306/natyasutra?charset=utf8mb4" \
-  admin/.venv/bin/python db/migrate_legacy.py --report migration-report.json
+sudo -u natya bash -c '
+  set -a; . /etc/natyasutra-migrate.env; set +a
+  cd /opt/natyasutra/src
+  DATABASE_URL="$MIGRATE_DATABASE_URL" \
+    admin/.venv/bin/python db/migrate_legacy.py --report /home/natya/migration-report.json'
 ```
 
-Read `migration-report.json` before go-live. It lists every excluded row, every held row, and every
-row that needs review. The business decisions behind those lists are in `studio/docs/content-model.md`.
+This needs `LEGACY_DATABASE_URL` in `/etc/natyasutra-migrate.env` (see the example file).
+The load refuses to run if the target already holds migrated accounts, and it runs in one
+transaction: a failure leaves nothing behind.
 
-After a successful load, drop `natya_legacy`. It holds personal data (emails and login records),
-which should not stay on a server longer than needed.
+Read the report before go-live. It lists every excluded row, every held row, and every row
+that needs review. The business decisions behind those lists are in
+`studio/docs/content-model.md`.
 
-## 5. Service and proxy
+The legacy load is the only step that creates admin accounts: the `tb_admin` superadmin, and
+the staff in `SEED_ADMINS` in `db/migrate_legacy.py`. If you ever start without it, add the
+first superadmin with SQL (`usr_accounts` row with `status = 'active'`, then a
+`usr_account_roles` row with `role = 'superadmin'`).
+
+When the load is right, drop the legacy schema and remove `LEGACY_DATABASE_URL` from
+`/etc/natyasutra-migrate.env`. The schema holds personal data (emails and login records),
+which should not stay on a server longer than needed:
+
+```sql
+DROP DATABASE natya_legacy;
+```
+
+## 5. TLS certificate, nginx and the service
+
+Point DNS for the admin host (for example `admin.your-domain.example`) at the Elastic IP.
+If the domain is on Cloudflare, use a DNS-only (grey cloud) record. With the orange-cloud
+proxy, every request comes from a Cloudflare address, so the sign-in rate limit would apply
+to everyone at once (see "Putting Cloudflare in front" below).
+
+Get the certificate first. nginx will not load the admin config until the certificate exists.
+Ubuntu's default nginx site serves `/var/www/html` on port 80, which answers the challenge:
 
 ```bash
+HOST=admin.your-domain.example
+sudo certbot certonly --webroot -w /var/www/html -d "$HOST" \
+  --deploy-hook "systemctl reload nginx"
+```
+
+Then install the site and the service:
+
+```bash
+sudo cp /opt/natyasutra/src/infra/ec2/nginx-admin.conf /etc/nginx/sites-available/natyasutra-admin
+sudo sed -i "s/admin.example.org/$HOST/g" /etc/nginx/sites-available/natyasutra-admin
+sudo ln -s /etc/nginx/sites-available/natyasutra-admin /etc/nginx/sites-enabled/
+sudo rm /etc/nginx/sites-enabled/default
+sudo nginx -t && sudo systemctl reload nginx
+
 sudo cp /opt/natyasutra/src/infra/ec2/natyasutra-admin.service /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now natyasutra-admin
+```
 
-sudo cp /opt/natyasutra/src/infra/ec2/nginx-admin.conf /etc/nginx/sites-available/natyasutra-admin
-sudo ln -s /etc/nginx/sites-available/natyasutra-admin /etc/nginx/sites-enabled/
-sudo sed -i 's/admin.example.org/your.real.host/g' /etc/nginx/sites-available/natyasutra-admin
-sudo certbot --nginx -d your.real.host
-sudo nginx -t && sudo systemctl reload nginx
+Renewals use the same webroot, which the admin site still serves on port 80. Check them with
+`sudo certbot renew --dry-run`.
+
+Let `natya` restart the service, which `deploy.sh` needs. Create `/etc/sudoers.d/natya` with
+`sudo visudo -f /etc/sudoers.d/natya`:
+
+```
+natya ALL=(root) NOPASSWD: /usr/bin/systemctl restart natyasutra-admin, /usr/bin/systemctl --no-pager status natyasutra-admin
 ```
 
 ## 6. First sign-in
 
-The superadmin is the single row migrated from `tb_admin`. Sign in at `https://your.real.host/login`
-with that email address. A 6-digit code arrives by email. Use it within 10 minutes.
+Sign in at `https://your-admin-host/login` with the superadmin's email address. A 6-digit
+code arrives by email. Use it within 10 minutes.
 
 Then open **Who can sign in** and add anyone else who should have access. Keep at least two
 superadmins, so no one is locked out.
 
 ## Deploying new versions
 
+**Automatically.** `.github/workflows/deploy.yml` runs on every push to `main`. It runs CI
+first, then uses Session Manager to run `deploy.sh` on the instance with the tested commit,
+then checks the public sign-in page. It needs, in the GitHub environment `production`:
+
+| Name | Kind | Value |
+|---|---|---|
+| `AWS_DEPLOY_ROLE_ARN` | secret | The IAM role GitHub assumes (below) |
+| `AWS_REGION` | variable | The instance's region |
+| `EC2_INSTANCE_ID` | variable | For example `i-0123456789abcdef0` |
+| `ADMIN_PUBLIC_URL` | variable | For example `https://admin.your-domain.example` |
+
+The role trusts GitHub's OIDC provider (`token.actions.githubusercontent.com`) for this
+repository's `production` environment only. GitHub sets the token's `sub` claim to the
+environment for jobs that use one, so the trust condition must name the environment, not
+the branch:
+
+```json
+"Condition": {
+  "StringEquals": {
+    "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+    "token.actions.githubusercontent.com:sub": "repo:sivuu96/Natyasutra:environment:production"
+  }
+}
+```
+
+Limit the environment to `main` in GitHub (Settings, Environments, production, Deployment
+branches and tags). The role's permissions:
+
+- `ssm:SendCommand` on `arn:aws:ssm:REGION::document/AWS-RunShellScript` and on the instance.
+- `ssm:GetCommandInvocation` on `*`.
+
+**By hand**, from a Session Manager shell:
+
 ```bash
-sudo -u natya /opt/natyasutra/src/infra/ec2/deploy.sh
+sudo -u natya /opt/natyasutra/src/infra/ec2/deploy.sh            # latest main
+sudo -u natya /opt/natyasutra/src/infra/ec2/deploy.sh <commit>   # a specific commit
 ```
 
-The script pulls the code, updates the packages, applies new schema files, and restarts the service.
-It needs a sudo rule for `natya` to restart `natyasutra-admin`, for example in `/etc/sudoers.d/natya`:
+The script checks out the commit, updates the packages, applies new schema files as
+`natya_migrate`, restarts the service, and fails if the app does not answer within
+20 seconds. To roll back, run it with the previous commit. Schema files are not undone:
+write a new one that reverses the change.
 
-```
-natya ALL=(root) NOPASSWD: /bin/systemctl restart natyasutra-admin, /bin/systemctl --no-pager status natyasutra-admin
-```
+## Putting Cloudflare in front (optional)
+
+Cloudflare Zero Trust Access in front of the admin host is the strongest protection against
+code guessing and email flooding: only people you list can reach the sign-in page at all.
+If you turn on the orange-cloud proxy:
+
+- Set SSL/TLS to Full (strict). The Let's Encrypt certificate stays valid.
+- Tell nginx the real client address, so the rate limit and the login log see visitors and
+  not Cloudflare. Add `set_real_ip_from` lines for Cloudflare's published IP ranges and
+  `real_ip_header CF-Connecting-IP;` to the admin server block.
+- Restrict `sg-app` to Cloudflare's IP ranges.
 
 ## Checks
 
-- `curl -I https://your.real.host/login` returns 200 with `Strict-Transport-Security` set.
+- `curl -I https://your-admin-host/login` returns 200 with `Strict-Transport-Security` set.
+- Ten quick requests in a row to `/login` return 429 from about the seventh on.
 - Signing in with a wrong code shows the same message as a code that expired.
-- `journalctl -u natyasutra-admin` shows no tracebacks. It should not contain PINs or passwords. In
-  production the PIN is never logged, only emailed.
+- A real code reaches the inbox, not spam.
+- `journalctl -u natyasutra-admin` shows no tracebacks. It should not contain PINs or
+  passwords. In production the PIN is never logged, only emailed.
 
 ## Backups and recovery
 
 - RDS automated backups, 14 days. Test a restore once before go-live.
-- The migration is a one-off. If it has to be redone, restore an empty database first.
+- The legacy migration is a one-off. If it has to be redone, restore an empty database first.

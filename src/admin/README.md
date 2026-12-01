@@ -21,14 +21,25 @@ used to discover who has access.
 ## Run locally
 
 ```bash
-cd src/admin
-python -m venv .venv && . .venv/bin/activate
-pip install -r requirements.txt
+cd src
+docker compose up -d                 # local MySQL 8.4 (see docker-compose.yml)
 
-# A local MySQL 8 with the schema applied (see ../db/migrate.py):
+cd admin
+python -m venv .venv && . .venv/bin/activate
+pip install -r requirements-dev.txt  # requirements.txt plus the test tools
+
 export DATABASE_URL="mysql+pymysql://natya:natya@localhost:3306/natyasutra?charset=utf8mb4"
+(cd .. && python db/migrate.py)      # apply the schema
 export SECRET_KEY="$(openssl rand -hex 32)"
 uvicorn app.main:app --reload
+```
+
+There is no admin account until you add one. Either run the legacy load (see
+`../infra/ec2/README.md`, step 4) or insert a superadmin by hand:
+
+```sql
+INSERT INTO usr_accounts (email, status) VALUES ('you@example.com', 'active');
+INSERT INTO usr_account_roles (account_id, role) VALUES (LAST_INSERT_ID(), 'superadmin');
 ```
 
 With `SMTP_HOST` empty and `APP_ENV=development`, the sign-in code is written to the console
@@ -42,6 +53,9 @@ The tests use an in-memory SQLite database, so they need no MySQL server:
 cd src
 pytest admin/tests db/tests -q
 ```
+
+CI also runs everything against a real MySQL 8.4: the schema, the legacy load from the dump,
+and a sign-in and edit as the row-only app user (`.github/workflows/ci.yml`).
 
 ## Layout
 

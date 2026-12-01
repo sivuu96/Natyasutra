@@ -222,13 +222,23 @@ def migrate_dimensions(legacy: Connection, target: Connection, rep: Report) -> d
         maps["level"][("sub", row["id"])] = new_id
         rep.counts["dim_level_sub"] += 1
 
+    # dim_category.code is unique. Legacy names repeat under different parents (two music
+    # categories are both "Vocal"), so a repeated code gets the legacy id appended.
+    taken_codes: set[str] = set()
+
+    def category_code(base: str, table: str, legacy_id) -> str:
+        code = r.unique_slug(base, legacy_id, taken_codes)
+        if code != base:
+            rep.flag(table, legacy_id, f"category code {base!r} was already used, so it is {code!r}")
+        return code
+
     for table, domain, sql in [
         ("tb_category", "dance", "SELECT id, name, parent_id, status FROM tb_category"),
         ("tb_music_category", "music", "SELECT id, name, parent_id, status FROM tb_music_category"),
         ("tb_product_category", "product", "SELECT id, name, parent_id, status FROM tb_product_category"),
     ]:
         for row in rows(legacy, sql):
-            code = f"{domain}-{r.slugify(row['name'], str(row['id']))}"
+            code = category_code(f"{domain}-{r.slugify(row['name'], str(row['id']))}", table, row["id"])
             new_id = insert(
                 target,
                 "INSERT INTO dim_category (code, domain, label, legacy_table, legacy_id, is_active) "
@@ -256,12 +266,13 @@ def migrate_dimensions(legacy: Connection, target: Connection, rep: Report) -> d
     theme_names = {row["sub_head"] for row in rows(
         legacy, "SELECT DISTINCT sub_head FROM tb_programme "
                 "WHERE sub_head IS NOT NULL AND sub_head NOT IN ('', 'NULL')")}
-    for name in sorted(theme_names):
+    for number, name in enumerate(sorted(theme_names), start=1):
         new_id = insert(
             target,
             "INSERT INTO dim_category (code, domain, label, legacy_table) "
             "VALUES (:c, 'theme', :l, 'tb_programme.sub_head')",
-            c=f"theme-{r.slugify(name, 'theme')}", l=name.strip(),
+            c=category_code(f"theme-{r.slugify(name, 'theme')}", "tb_programme.sub_head", number),
+            l=name.strip(),
         )
         maps["category"][("theme", name)] = new_id
         rep.counts["dim_category_theme"] += 1

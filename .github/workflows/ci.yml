@@ -1,16 +1,20 @@
-# Runs on every push and pull request. Nothing here deploys anything.
+# Tests and checks. Nothing here deploys anything.
+# Runs on pushes to other branches and on pull requests. On main it runs as the
+# first job of deploy.yml instead, so a failing check stops the deploy.
 name: CI
 
 on:
   push:
+    branches-ignore: [main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
 
 jobs:
-  api:
-    name: API tests
+  admin-tests:
+    name: Admin and db unit tests
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -19,32 +23,32 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.12"   # Ubuntu 24.04's python3, as on the EC2 instance
           cache: pip
-          cache-dependency-path: src/python/requirements.txt
-      - run: pip install -r python/requirements.txt
-      - name: Test
-        run: pytest python/tests -q
+          cache-dependency-path: src/admin/requirements*.txt
+      - run: pip install -r admin/requirements-dev.txt
+      - run: pytest admin/tests db/tests -q
 
-  migrations:
-    name: Migrations apply and roll back
+  admin-mysql:
+    name: Admin on real MySQL 8.4
     runs-on: ubuntu-latest
     services:
-      postgres:
-        image: postgres:16
+      mysql:
+        image: mysql:8.4
         env:
-          POSTGRES_USER: natya
-          POSTGRES_PASSWORD: natya
-          POSTGRES_DB: natyasutra
+          MYSQL_ROOT_PASSWORD: root
         ports:
-          - 5432:5432
+          - 3306:3306
         options: >-
-          --health-cmd "pg_isready -U natya"
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -proot"
           --health-interval 5s
           --health-timeout 5s
-          --health-retries 10
+          --health-retries 20
     env:
-      DATABASE_URL: postgresql+psycopg://natya:natya@localhost:5432/natyasutra
+      MYSQL_PWD: root
+      MIGRATE_URL: mysql+pymysql://natya_migrate:migrate@127.0.0.1:3306/natyasutra?charset=utf8mb4
+      LEGACY_URL: mysql+pymysql://natya_migrate:migrate@127.0.0.1:3306/natya_legacy?charset=utf8mb4
+      APP_URL: mysql+pymysql://natya_app:app@127.0.0.1:3306/natyasutra?charset=utf8mb4
     defaults:
       run:
         working-directory: src
@@ -54,14 +58,109 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: src/python/requirements.txt
-      - run: pip install -r python/requirements.txt
-      - name: Upgrade to head
-        run: alembic -c migrations/alembic.ini upgrade head
-      - name: Downgrade to base and back up again
+          cache-dependency-path: src/admin/requirements*.txt
+      # Only the server requirements, so a package missing from them fails here.
+      - run: pip install -r admin/requirements.txt
+
+      - name: Create the database and users as in infra/ec2/README.md
         run: |
-          alembic -c migrations/alembic.ini downgrade base
-          alembic -c migrations/alembic.ini upgrade head
+          mysql -h 127.0.0.1 -u root <<'SQL'
+          CREATE DATABASE natyasutra CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+          CREATE DATABASE natya_legacy CHARACTER SET utf8mb4;
+          CREATE USER 'natya_migrate'@'%' IDENTIFIED BY 'migrate';
+          GRANT ALL ON natyasutra.* TO 'natya_migrate'@'%';
+          GRANT ALL ON natya_legacy.* TO 'natya_migrate'@'%';
+          CREATE USER 'natya_app'@'%' IDENTIFIED BY 'app';
+          GRANT SELECT, INSERT, UPDATE, DELETE ON natyasutra.* TO 'natya_app'@'%';
+          SQL
+
+      - name: Apply the schema, then again (must skip)
+        run: |
+          DATABASE_URL="$MIGRATE_URL" python db/migrate.py
+          DATABASE_URL="$MIGRATE_URL" python db/migrate.py | tee second-run.txt
+          grep -q "Nothing to apply" second-run.txt
+
+      - name: The app user cannot change the schema
+        run: |
+          if DATABASE_URL="$APP_URL" python db/migrate.py 2> denied.txt; then
+            echo "::error::natya_app was able to run schema changes"; exit 1
+          fi
+          grep -q "CREATE command denied" denied.txt
+
+      - name: Load the legacy dump and migrate it
+        run: |
+          DUMP=../studio/existing-app/db.sql
+          if [ ! -f "$DUMP" ]; then
+            echo "::notice::No legacy dump in the repository, so the legacy load is not tested."
+            exit 0
+          fi
+          mysql -h 127.0.0.1 -u root natya_legacy < "$DUMP"
+          LEGACY_DATABASE_URL="$LEGACY_URL" DATABASE_URL="$MIGRATE_URL" \
+            python db/migrate_legacy.py --report migration-report.json
+          python - <<'PY'
+          import json
+          report = json.load(open("migration-report.json"))
+          print({key: len(value) for key, value in report.items() if isinstance(value, list)})
+          assert sum(report["counts"].values()) > 0, "the legacy load loaded nothing"
+          PY
+
+      - name: Add a CI superadmin
+        run: |
+          mysql -h 127.0.0.1 -u root natyasutra <<'SQL'
+          INSERT INTO usr_accounts (email, status) VALUES ('ci-admin@example.com', 'active');
+          INSERT INTO usr_account_roles (account_id, role) VALUES (LAST_INSERT_ID(), 'superadmin');
+          INSERT INTO cnt_item (kind, slug, title, status, visibility)
+            SELECT 'article', 'ci-item', 'CI item', 'draft', 'public' FROM DUAL
+            WHERE NOT EXISTS (SELECT 1 FROM cnt_item);
+          SQL
+
+      - name: Sign in and edit as the app user
+        working-directory: src/admin
+        env:
+          APP_ENV: development
+          SMTP_HOST: ""
+          SECRET_KEY: ci-only-0123456789abcdef0123456789abcdef
+        run: |
+          DATABASE_URL="$APP_URL" python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 \
+            > "$RUNNER_TEMP/app.log" 2>&1 &
+          for _ in $(seq 1 30); do
+            curl --silent --fail --output /dev/null http://127.0.0.1:8000/login && break
+            sleep 1
+          done
+          pip install --quiet httpx
+          python "$GITHUB_WORKSPACE/.github/scripts/admin_smoke.py" \
+            http://127.0.0.1:8000 "$RUNNER_TEMP/app.log" ci-admin@example.com
+          if grep -q Traceback "$RUNNER_TEMP/app.log"; then
+            cat "$RUNNER_TEMP/app.log"; exit 1
+          fi
+
+  ec2-config:
+    name: EC2 deployment files
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/infra/ec2
+    steps:
+      - uses: actions/checkout@v4
+      - name: deploy.sh passes shellcheck
+        run: shellcheck deploy.sh
+      - name: The env examples can be read by bash, as deploy.sh does
+        run: |
+          for f in admin.env.example migrate.env.example; do
+            bash -euo pipefail -c "set -a; . ./$f; set +a"
+            echo "$f reads cleanly"
+          done
+      - name: nginx accepts the admin config
+        run: |
+          mkdir -p "$RUNNER_TEMP/le/live/admin.example.org"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=admin.example.org" \
+            -keyout "$RUNNER_TEMP/le/live/admin.example.org/privkey.pem" \
+            -out "$RUNNER_TEMP/le/live/admin.example.org/fullchain.pem" 2>/dev/null
+          # nginx 1.24 is the version Ubuntu 24.04 ships.
+          docker run --rm \
+            -v "$PWD/nginx-admin.conf:/etc/nginx/conf.d/default.conf:ro" \
+            -v "$RUNNER_TEMP/le:/etc/letsencrypt:ro" \
+            nginx:1.24 nginx -t
 
   react:
     name: React build
@@ -74,7 +173,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - run: npm install
+          cache: npm
+          cache-dependency-path: src/react/package-lock.json
+      - run: npm ci
       - run: npm run build
 
   html:
@@ -88,5 +189,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - run: npm install
+          cache: npm
+          cache-dependency-path: src/html/package-lock.json
+      - run: npm ci
       - run: npm run build

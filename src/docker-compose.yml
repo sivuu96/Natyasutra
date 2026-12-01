@@ -1,0 +1,24 @@
+# Local MySQL 8.4 for the admin app. Matches the default DATABASE_URL in admin/app/config.py:
+#   mysql+pymysql://natya:natya@localhost:3306/natyasutra?charset=utf8mb4
+# Start it with: docker compose up -d   (from src/)
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: natyasutra
+      MYSQL_USER: natya
+      MYSQL_PASSWORD: natya
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci"]
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysqldata:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-proot"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  mysqldata:

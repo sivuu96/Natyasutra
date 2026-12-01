@@ -15,7 +15,15 @@ The admin app and the database work for the MySQL 8 target (InnoDB, utf8mb4) on 
 | `migrations/` | The earlier Alembic setup, written for PostgreSQL | Superseded by `db/ddl` for MySQL. Remove when `python/` goes |
 | `infra/cloudflare/`, `infra/aws/` | Earlier Cloudflare and RDS notes | Earlier skeleton |
 
-The GitHub Actions workflows are in `.github/workflows/` at the repository root.
+The GitHub Actions workflows are in `.github/workflows/` at the repository root:
+
+- `ci.yml` runs on pull requests and on pushes to other branches. It runs the unit tests, then the
+  schema, the legacy load and a sign-in and edit against a real MySQL 8.4, checks the EC2 files
+  (shellcheck, the env files, `nginx -t`), and builds the two frontends.
+- `deploy.yml` runs on pushes to `main`. It runs `ci.yml` first, then deploys the admin app to EC2
+  through AWS Systems Manager. See `infra/ec2/README.md`, "Deploying new versions".
+
+The frontends and the earlier `python/` API are not deployed for now.
 
 ## Run the admin locally
 
@@ -30,19 +38,20 @@ the one-off legacy load, and first sign-in.
 
 ```bash
 cd src
+pip install -r admin/requirements-dev.txt
 pytest admin/tests db/tests -q
 ```
 
 The tests need no MySQL server. They check the sign-in rules, the content editing, and the mapping rules.
-The DDL and the legacy load have not been run against a MySQL server yet (see the notes below).
+CI also runs the DDL, the legacy load and the app against a real MySQL 8.4 (see `ci.yml`).
 
 ## What is verified and what is not
 
-- Verified: the admin app's tests pass on SQLite. The mapping rules pass their tests. The DDL parses
-  as MySQL with a MySQL-dialect SQL parser.
-- Not verified: the DDL has not been applied to a MySQL 8 server, and `db/migrate_legacy.py` has not
-  been run against the legacy dump. Run both on a staging database and check `migration-report.json`
-  before production.
+- Verified: the admin app's tests pass on SQLite, and the mapping rules pass their tests. On MySQL 8.4
+  (in CI): the DDL applies and re-runs cleanly, the legacy dump loads and migrates (about 9,400 rows),
+  and the app signs in and saves an edit as the row-only `natya_app` user.
+- Not verified: the run on RDS itself. Run the load on a staging database first, and have the content
+  team check `migration-report.json` (excluded, held and to-review rows) before production.
 - Not migrated yet: music albums and tracks, galleries and their photos, products and their prices,
   page images, and the customers' login records beyond the account rows. The report lists these as
   next steps.
