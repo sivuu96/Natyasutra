@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}NatyaSutra admin{% endblock %}</title>
+  <link rel="stylesheet" href="/static/admin.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/">NatyaSutra admin</a>
+  {% if me is defined and me %}
+  <nav aria-label="Main">
+    <a href="/">Home</a>
+    <a href="/content">Classes and content</a>
+    <a href="/people">People</a>
+    {% if me_is_superadmin is defined and me_is_superadmin %}<a href="/admins">Who can sign in</a>{% endif %}
+  </nav>
+  <form method="post" action="/logout" class="inline">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <button class="link" type="submit">Sign out</button>
+  </form>
+  {% endif %}
+</header>
+<main class="page">
+  {% for m in messages %}
+    <div class="notice {{ 'notice-error' if m.kind == 'error' else 'notice-ok' }}" role="status">{{ m.message }}</div>
+  {% endfor %}
+  {% block content %}{% endblock %}
+</main>
+</body>
+</html>

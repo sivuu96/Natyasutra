@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Enter your code{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>Enter your code</h1>
+  <p class="lead">We sent a 6-digit code to <strong>{{ email }}</strong>. Type it below.</p>
+  <form method="post" action="/login/code" class="stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <label for="pin">6-digit code</label>
+    <input id="pin" name="pin" class="code-input" inputmode="numeric" pattern="[0-9]{6}" maxlength="6"
+           autocomplete="one-time-code" required autofocus>
+    <button class="btn-primary" type="submit">Sign in</button>
+  </form>
+  <p><a href="/login">Use a different email address, or send a new code</a></p>
+</section>
+{% endblock %}

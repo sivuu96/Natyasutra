@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Home{% endblock %}
+{% block content %}
+<h1>Welcome</h1>
+<p class="lead">Choose what you would like to do.</p>
+
+<div class="tiles">
+  <a class="tile" href="/content">
+    <span class="tile-title">Classes and content</span>
+    <span class="tile-text">{{ total }} items. Edit titles, descriptions and whether they are live.</span>
+  </a>
+  <a class="tile" href="/content?status=published">
+    <span class="tile-title">Live on the site</span>
+    <span class="tile-text">{{ counts.published }} items are visible to visitors now.</span>
+  </a>
+  <a class="tile" href="/content?status=draft">
+    <span class="tile-title">Not ready yet</span>
+    <span class="tile-text">{{ counts.draft }} items are hidden while they are prepared.</span>
+  </a>
+  <a class="tile" href="/people">
+    <span class="tile-title">People</span>
+    <span class="tile-text">Gurus, artists and producers credited on the content.</span>
+  </a>
+</div>
+
+<h2>Recent changes</h2>
+{% if recent %}
+<table class="table">
+  <thead><tr><th>When</th><th>Who</th><th>What</th><th>Item</th></tr></thead>
+  <tbody>
+  {% for change, item, actor in recent %}
+    <tr>
+      <td>{{ change.created_at.strftime('%d %b %Y, %H:%M') }}</td>
+      <td>{{ actor.email }}</td>
+      <td>{% if change.action == 'publish' %}Made live{% elif change.action == 'archive' %}Removed{% else %}Edited{% endif %}</td>
+      <td><a href="/content/{{ item.id }}">{{ item.title }}</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p>No changes yet.</p>
+{% endif %}
+{% endblock %}

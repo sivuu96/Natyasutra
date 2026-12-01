@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Sign in{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>Sign in</h1>
+  <p class="lead">Enter the email address you use for NatyaSutra. We will send you a 6-digit code.</p>
+  <form method="post" action="/login" class="stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <label for="email">Email address</label>
+    <input id="email" name="email" type="email" value="{{ email }}" autocomplete="username" required autofocus>
+    <button class="btn-primary" type="submit">Send me a code</button>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Who can sign in{% endblock %}
+{% block content %}
+<h1>Who can sign in</h1>
+<p class="lead">People listed here can sign in to this admin with a code sent to their email.</p>
+
+<section class="card">
+  <h2>Add someone</h2>
+  <form method="post" action="/admins" class="stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <label for="email">Their email address</label>
+    <input id="email" name="email" type="email" required>
+    <button class="btn-primary" type="submit">Give access</button>
+  </form>
+</section>
+
+<h2>Current admins</h2>
+<table class="table">
+  <thead><tr><th>Email</th><th>Role</th><th></th></tr></thead>
+  <tbody>
+  {% for account, role in admins %}
+    <tr>
+      <td>{{ account.email }}</td>
+      <td>{{ 'Superadmin' if role == 'superadmin' else 'Admin' }}</td>
+      <td>
+        {% if account.id != me.id %}
+        <form method="post" action="/admins/{{ account.id }}/remove" class="inline"
+              onsubmit="return confirm('Remove admin access for {{ account.email }}?');">
+          <input type="hidden" name="csrf_token" value="{{ csrf }}">
+          <button class="btn-danger" type="submit">Remove access</button>
+        </form>
+        {% else %}<span class="muted">This is you</span>{% endif %}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

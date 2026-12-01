@@ -1,0 +1,52 @@
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Read from environment variables, or from a local .env file for development."""
+
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    # MySQL 8, InnoDB, utf8mb4. Example: mysql+pymysql://admin:secret@db-host:3306/natyasutra
+    database_url: str = "mysql+pymysql://natya:natya@localhost:3306/natyasutra"
+
+    # Signs session cookies and keys the PIN hashes. Must be long and random in production.
+    secret_key: str = "dev-only-change-me"
+
+    app_env: str = "development"  # "production" turns on strict checks
+
+    # PIN sign-in
+    pin_ttl_minutes: int = 10
+    pin_max_attempts: int = 5
+
+    # Email. Leave smtp_host empty only in development: the PIN is then printed to the log.
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = "NatyaAI Team <natyaaiteam@gmail.com>"
+
+    # Session cookie: secure in production (HTTPS only).
+    session_hours: int = 8
+
+    @property
+    def cookie_secure(self) -> bool:
+        return self.app_env == "production"
+
+    def check(self) -> None:
+        """Refuse to start in production with unsafe settings."""
+        if self.app_env != "production":
+            return
+        problems = []
+        if self.secret_key == "dev-only-change-me" or len(self.secret_key) < 32:
+            problems.append("SECRET_KEY must be set to a random value of at least 32 characters")
+        if not self.smtp_host:
+            problems.append("SMTP_HOST must be set, or PINs cannot be emailed")
+        if problems:
+            raise RuntimeError("Unsafe production settings: " + "; ".join(problems))
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

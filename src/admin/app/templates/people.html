@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}People{% endblock %}
+{% block content %}
+<h1>People</h1>
+<p class="lead">Gurus, artists and producers credited on classes and music. To change a name or a profile, contact the team that manages profiles.</p>
+<form method="get" action="/people" class="filters">
+  <label for="q">Search by name</label>
+  <input id="q" name="q" type="search" value="{{ q }}">
+  <button class="btn-primary" type="submit">Search</button>
+</form>
+{% if people %}
+<table class="table">
+  <thead><tr><th>Name</th><th>Type</th><th>Status</th></tr></thead>
+  <tbody>
+  {% for person in people %}
+    <tr><td>{{ person.display_name }}</td><td>{{ person.contributor_type|capitalize }}</td>
+        <td>{{ 'Active' if person.status == 'active' else 'Inactive' }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p>No one matches that search.</p>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,22 @@
+# systemd unit for the admin app. Install as /etc/systemd/system/natyasutra-admin.service
+[Unit]
+Description=NatyaSutra admin
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=natya
+Group=natya
+WorkingDirectory=/opt/natyasutra/src/admin
+EnvironmentFile=/etc/natyasutra-admin.env
+ExecStart=/opt/natyasutra/src/admin/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips=127.0.0.1
+Restart=on-failure
+RestartSec=3
+# Hardening: the app writes nothing to disk, so it can be read-only.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

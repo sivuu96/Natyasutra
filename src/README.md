@@ -1,47 +1,48 @@
-# NatyaSutra app skeleton
+# NatyaSutra app
 
-A starting point for the Tailwind + React + FastAPI + PostgreSQL stack, deployed to Cloudflare (frontends) and AWS (API and RDS).
+The admin app and the database work for the MySQL 8 target (InnoDB, utf8mb4) on AWS.
 
-## Layout
+## Folders
 
-| Folder | What it is | Deploys to |
+| Folder | What it is | Status |
 |---|---|---|
-| `html/` | Static HTML pages built with Tailwind CSS | Cloudflare Pages |
-| `react/` | Single-page app built with Vite, React and Tailwind CSS | Cloudflare Pages |
-| `python/` | FastAPI service (`app/`) and its tests | AWS (container on ECS, behind a load balancer) |
-| `migrations/` | Alembic migration scripts for PostgreSQL | Run once per deploy, against RDS |
-| `infra/` | Cloudflare and AWS configuration notes | Read by the people setting up the accounts |
+| `admin/` | The admin app: sign-in by emailed 6-digit code, content editing, people, admins | Current |
+| `db/` | MySQL DDL (`db/ddl`), the schema runner (`db/migrate.py`), the legacy data load (`db/migrate_legacy.py`), and the mapping rules (`db/legacy_rules.py`) | Current |
+| `infra/ec2/` | The EC2, nginx and systemd files, the env example, the deploy script, and the deployment guide | Current |
+| `html/` | Static pages built with Tailwind CSS, for Cloudflare Pages | Earlier skeleton |
+| `react/` | Vite and React single-page app, for Cloudflare Pages | Earlier skeleton. Calls an API that is not yet built for MySQL |
+| `python/` | The earlier FastAPI service, written for PostgreSQL | Superseded by `admin/` for MySQL. Port or remove |
+| `migrations/` | The earlier Alembic setup, written for PostgreSQL | Superseded by `db/ddl` for MySQL. Remove when `python/` goes |
+| `infra/cloudflare/`, `infra/aws/` | Earlier Cloudflare and RDS notes | Earlier skeleton |
 
-The GitHub Actions workflows live in `.github/workflows/` at the repository root, because that is the only place GitHub reads them from. They are `ci.yml` (tests and builds on every push and pull request) and `deploy.yml` (deploys from `main`).
+The GitHub Actions workflows are in `.github/workflows/` at the repository root.
 
-## Run locally
+## Run the admin locally
+
+See `admin/README.md`. In short: apply `db/ddl` with `db/migrate.py`, then start the app with uvicorn.
+
+## Deploy to EC2
+
+See `infra/ec2/README.md`. It covers RDS MySQL, the EC2 instance, nginx with TLS, the systemd service,
+the one-off legacy load, and first sign-in.
+
+## Tests
 
 ```bash
-cp .env.example .env            # set DATABASE_URL to a local Postgres
-
-# Database
-cd migrations && alembic -c alembic.ini upgrade head && cd ..
-
-# API
-cd python && pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8000
-
-# Frontend (second terminal)
-cd react && npm install && npm run dev     # proxies /api to :8000
-
-# Static HTML (optional)
-cd html && npm install && npm run build
+cd src
+pytest admin/tests db/tests -q
 ```
 
-## Deploy
+The tests need no MySQL server. They check the sign-in rules, the content editing, and the mapping rules.
+The DDL and the legacy load have not been run against a MySQL server yet (see the notes below).
 
-1. Cloudflare: create two Pages projects, one for `html/dist` and one for `react/dist`. See `infra/cloudflare/wrangler.toml`.
-2. AWS: create the RDS PostgreSQL instance, an ECR repository, an ECS cluster and service, and an IAM role for GitHub OIDC. See `infra/aws/README.md`.
-3. GitHub: add the secrets and variables listed in `.github/workflows/deploy.yml`.
-4. Push to `main`. The deploy workflow builds the API image, runs migrations, rolls the ECS service and deploys both frontends.
+## What is verified and what is not
 
-## Notes
-
-- This is a skeleton. Routes, models and styling are examples to replace.
-- The first migration creates two tables from the content data model (`dim_language` and `cnt_item`). The full model is in `studio/docs/content-model.md`.
-- Keep secrets out of the repository. Use `.env` locally, and GitHub secrets or AWS Secrets Manager in CI and production.
+- Verified: the admin app's tests pass on SQLite. The mapping rules pass their tests. The DDL parses
+  as MySQL with a MySQL-dialect SQL parser.
+- Not verified: the DDL has not been applied to a MySQL 8 server, and `db/migrate_legacy.py` has not
+  been run against the legacy dump. Run both on a staging database and check `migration-report.json`
+  before production.
+- Not migrated yet: music albums and tracks, galleries and their photos, products and their prices,
+  page images, and the customers' login records beyond the account rows. The report lists these as
+  next steps.
