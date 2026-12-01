@@ -20,4 +20,6 @@ EXPOSE 8000
 
 # The same image runs the migrations: override the command with
 #   alembic -c migrations/alembic.ini upgrade head
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# --proxy-headers makes the app see the client's scheme and address from the load
+# balancer's X-Forwarded-* headers. Only the load balancer can reach the task.
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]

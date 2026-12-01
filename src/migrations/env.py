@@ -1,7 +1,9 @@
 import os
 from logging.config import fileConfig
+from pathlib import Path
 
 from alembic import context
+from dotenv import load_dotenv
 from sqlalchemy import engine_from_config, pool
 
 config = context.config
@@ -10,6 +12,8 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 # The connection string comes from the environment, never from alembic.ini.
+# Locally it can also come from src/.env; real environment variables win.
+load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 database_url = os.environ.get("DATABASE_URL")
 if not database_url:
     raise RuntimeError("DATABASE_URL is not set")

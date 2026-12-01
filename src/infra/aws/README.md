@@ -1,6 +1,10 @@
-# AWS setup
+# AWS setup (earlier ECS and PostgreSQL skeleton)
 
-What the deploy workflow expects to exist. Create these once, in a single region (set it as the `AWS_REGION` variable).
+> **Not in use.** This describes the earlier plan: the `python/` API on ECS Fargate with RDS PostgreSQL,
+> and both frontends on Cloudflare Pages. The deploy workflow now deploys the admin app to EC2 with
+> RDS MySQL instead: see `../ec2/README.md`. Kept for reference until the public API is built.
+
+What the earlier deploy workflow expected to exist. Create these once, in a single region (set it as the `AWS_REGION` variable).
 
 ## 1. Network and database
 
@@ -19,8 +23,40 @@ What the deploy workflow expects to exist. Create these once, in a single region
 ## 3. GitHub to AWS access (OIDC, no long-lived keys)
 
 - An IAM OIDC identity provider for `token.actions.githubusercontent.com`.
-- An IAM role, for example `natyasutra-github-deploy`, that trusts only this repository and the `main` branch. Give it permission to push to ECR, run and describe ECS tasks, and update the service.
+- An IAM role, for example `natyasutra-github-deploy`, that trusts only this repository's `production` environment. Give it permission to push to ECR, run and describe ECS tasks, and update the service.
 - Put the role ARN in the GitHub secret `AWS_DEPLOY_ROLE_ARN`.
+
+The deploy jobs run in the GitHub environment `production`. For a job with an environment, GitHub sets the token's `sub` claim to the environment, not the branch, so a condition on `ref:refs/heads/main` never matches. Use this trust policy (replace `ACCOUNT_ID`):
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": {
+        "Federated": "arn:aws:iam::ACCOUNT_ID:oidc-provider/token.actions.githubusercontent.com"
+      },
+      "Action": "sts:AssumeRoleWithWebIdentity",
+      "Condition": {
+        "StringEquals": {
+          "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+          "token.actions.githubusercontent.com:sub": "repo:sivuu96/Natyasutra:environment:production"
+        }
+      }
+    }
+  ]
+}
+```
+
+To keep `production` limited to `main`, set the environment's deployment branches to `main` in the GitHub repository settings (Environments, production, Deployment branches and tags).
+
+The role's permissions policy needs:
+
+- `ecr:GetAuthorizationToken` on `*`, and `ecr:BatchCheckLayerAvailability`, `ecr:InitiateLayerUpload`, `ecr:UploadLayerPart`, `ecr:CompleteLayerUpload`, `ecr:PutImage`, `ecr:BatchGetImage` on the repository.
+- `ecs:DescribeTaskDefinition` and `ecs:RegisterTaskDefinition` on `*`.
+- `ecs:RunTask`, `ecs:DescribeTasks`, `ecs:UpdateService` and `ecs:DescribeServices` on the cluster, its services and its task definitions.
+- `iam:PassRole` on the task execution role and the task role. Without it, registering the new task definitions fails.
 
 ## 4. Cloudflare
 
@@ -29,6 +65,8 @@ What the deploy workflow expects to exist. Create these once, in a single region
 - A DNS record for the API, for example `api.example.com`, pointing at the load balancer, with the orange-cloud proxy on.
 
 ## 5. Variables and secrets
+
+Create them in the GitHub environment `production` (Settings, Environments), or at the repository level.
 
 | Name | Kind | Used by |
 |---|---|---|
@@ -39,4 +77,5 @@ What the deploy workflow expects to exist. Create these once, in a single region
 | `ECS_SUBNETS`, `ECS_SECURITY_GROUPS` | variables | migration task |
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | secrets | deploy workflow |
 | `CF_PAGES_REACT_PROJECT`, `CF_PAGES_HTML_PROJECT` | variables | deploy workflow |
-| `VITE_API_BASE` | variable | React build (the public API origin) |
+| `VITE_API_BASE` | variable | React build (the public API origin, for example `https://api.example.com`). The deploy fails if it is empty. |
+| `API_PUBLIC_URL` | variable | smoke test after the ECS rollout (usually the same origin as `VITE_API_BASE`) |

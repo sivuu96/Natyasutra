@@ -3,9 +3,9 @@
   "private": true,
   "version": "0.1.0",
   "scripts": {
+    "build:copy": "node -e \"const fs=require('fs');fs.mkdirSync('dist',{recursive:true});fs.copyFileSync('index.html','dist/index.html')\"",
     "build:css": "tailwindcss -i ./src/input.css -o ./dist/styles.css --minify",
-    "build:copy": "mkdir -p dist && cp index.html dist/",
-    "build": "mkdir -p dist && npm run build:css && npm run build:copy"
+    "build": "npm run build:copy && npm run build:css"
   },
   "devDependencies": {
     "tailwindcss": "^3.4.10"

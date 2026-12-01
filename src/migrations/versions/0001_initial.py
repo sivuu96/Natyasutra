@@ -87,3 +87,6 @@ def downgrade() -> None:
     op.drop_index("ix_item_status", table_name="cnt_item")
     op.drop_table("cnt_item")
     op.drop_table("dim_language")
+    # Postgres keeps enum types after their table is dropped; remove them so upgrade can run again.
+    for enum_name in ("cnt_item_visibility", "cnt_item_status", "cnt_item_kind"):
+        sa.Enum(name=enum_name).drop(op.get_bind(), checkfirst=True)
