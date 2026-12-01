@@ -1,6 +1,6 @@
 # Deploys the admin app to its EC2 instance:
-#   push to v1   -> GitHub environment "dev"
-#   push to main -> GitHub environment "production"
+#   push to v1   -> GitHub environment "admin-dev"
+#   push to main -> GitHub environment "admin-production"
 # CI runs first. Then, through AWS Systems Manager (no SSH), the instance runs
 # src/infra/ec2/deploy.sh with the exact commit CI tested, and the public sign-in
 # page is checked. Each environment holds its own AWS role, instance and URL.
@@ -27,9 +27,9 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   admin:
-    name: Admin to EC2 (${{ github.ref_name == 'main' && 'production' || 'dev' }})
+    name: Admin to EC2 (${{ github.ref_name == 'main' && 'admin-production' || 'admin-dev' }})
     runs-on: ubuntu-latest
-    environment: ${{ github.ref_name == 'main' && 'production' || 'dev' }}
+    environment: ${{ github.ref_name == 'main' && 'admin-production' || 'admin-dev' }}
     needs: ci
     steps:
       - name: Only main and v1 deploy

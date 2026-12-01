@@ -11,8 +11,8 @@ versions are deployed by GitHub Actions (or by hand), as described at the end.
 
 | Environment | Git branch | GitHub environment | Suggested host |
 |---|---|---|---|
-| Dev | `v1` | `dev` | `admin-dev.your-domain.example` |
-| Production | `main` | `production` | `admin.your-domain.example` |
+| Dev | `v1` | `admin-dev` | `admin-dev.your-domain.example` |
+| Production | `main` | `admin-production` | `admin.your-domain.example` |
 
 Each environment has its own VPC (or AWS account), RDS instance, EC2 instance, settings files,
 `SECRET_KEY` and database passwords. Nothing is shared between them. For dev, smaller settings
@@ -219,16 +219,16 @@ superadmins, so no one is locked out.
 ## Deploying new versions
 
 **Automatically.** `.github/workflows/deploy.yml` runs on every push to `v1` (deploys to the
-GitHub environment `dev`) and to `main` (deploys to `production`). It runs CI first, then uses
+GitHub environment `admin-dev`) and to `main` (deploys to `admin-production`). It runs CI first, then uses
 Session Manager to run `deploy.sh` on that environment's instance with the tested commit, then
 checks the public sign-in page. You can also run it by hand from the Actions tab, from `v1`
 or `main`.
 
 Set up each environment once:
 
-1. In GitHub: Settings, Environments, New environment, named `dev` (or `production`).
+1. In GitHub: Settings, Environments, New environment, named `admin-dev` (or `admin-production`).
    Under Deployment branches and tags, choose "Selected branches and tags" and allow only
-   `v1` (or only `main`). For `production`, also add yourself as a required reviewer.
+   `v1` (or only `main`). For `admin-production`, also add yourself as a required reviewer.
 2. In AWS: IAM, Identity providers, add an OpenID Connect provider, once per AWS account:
    URL `https://token.actions.githubusercontent.com`, audience `sts.amazonaws.com`.
 3. In AWS: an IAM role, for example `natyasutra-dev-github-deploy`, with a custom trust policy
@@ -239,12 +239,12 @@ Set up each environment once:
    "Condition": {
      "StringEquals": {
        "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-       "token.actions.githubusercontent.com:sub": "repo:sivuu96/Natyasutra:environment:dev"
+       "token.actions.githubusercontent.com:sub": "repo:sivuu96/Natyasutra:environment:admin-dev"
      }
    }
    ```
 
-   Use `environment:production` for the production role. Give the role an inline policy with:
+   Use `environment:admin-production` for the production role. Give the role an inline policy with:
    - `ssm:SendCommand` on `arn:aws:ssm:REGION::document/AWS-RunShellScript` and on
      `arn:aws:ec2:REGION:ACCOUNT_ID:instance/INSTANCE_ID`.
    - `ssm:GetCommandInvocation` on `*`.
