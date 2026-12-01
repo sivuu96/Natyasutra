@@ -1,11 +1,11 @@
 # Tests and checks. Nothing here deploys anything.
-# Runs on pushes to other branches and on pull requests. On main it runs as the
-# first job of deploy.yml instead, so a failing check stops the deploy.
+# Runs on pushes to other branches and on pull requests. On main and v1 it runs as
+# the first job of deploy.yml instead, so a failing check stops the deploy.
 name: CI
 
 on:
   push:
-    branches-ignore: [main]
+    branches-ignore: [main, v1]
   pull_request:
   workflow_call:
 

@@ -1,15 +1,22 @@
 #!/usr/bin/env bash
 # Deploys a version of the admin app on the EC2 instance.
 #
-# Usage: sudo -u natya /opt/natyasutra/src/infra/ec2/deploy.sh [git-ref]
-#   git-ref defaults to origin/main. The GitHub deploy workflow passes the exact commit it tested.
+# Usage: sudo -u natya /opt/natyasutra/src/infra/ec2/deploy.sh <git-ref>
+#   origin/v1 on dev, origin/main on production, or a commit. There is no default, so the
+#   dev instance can't deploy production's branch by accident. The GitHub deploy workflow
+#   passes the exact commit it tested.
 #
 # Needs /etc/natyasutra-migrate.env (MIGRATE_DATABASE_URL) and the sudo rule in README.md.
 set -euo pipefail
 
+if [[ $# -ne 1 ]]; then
+  echo "Usage: $0 <git-ref>   (origin/v1 on dev, origin/main on production, or a commit)" >&2
+  exit 2
+fi
+
 APP=/opt/natyasutra
 SRC=$APP/src
-REF=${1:-origin/main}
+REF=$1
 MIGRATE_ENV=/etc/natyasutra-migrate.env
 
 cd "$APP"

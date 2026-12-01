@@ -1,20 +1,24 @@
-# Deploys the admin app to its EC2 instance on every push to main.
+# Deploys the admin app to its EC2 instance:
+#   push to v1   -> GitHub environment "dev"
+#   push to main -> GitHub environment "production"
 # CI runs first. Then, through AWS Systems Manager (no SSH), the instance runs
 # src/infra/ec2/deploy.sh with the exact commit CI tested, and the public sign-in
-# page is checked. Setup and the required names: src/infra/ec2/README.md.
+# page is checked. Each environment holds its own AWS role, instance and URL.
+# Setup and the required names: src/infra/ec2/README.md.
 name: Deploy
 
 on:
   push:
-    branches: [main]
-  workflow_dispatch:
+    branches: [main, v1]
+  workflow_dispatch:   # redeploy by hand; run it from main or v1
 
 permissions:
   contents: read
   id-token: write   # OIDC login to AWS, no stored keys
 
+# One deploy at a time per environment. A dev deploy never waits for production.
 concurrency:
-  group: deploy-production
+  group: deploy-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -23,11 +27,17 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   admin:
-    name: Admin to EC2
+    name: Admin to EC2 (${{ github.ref_name == 'main' && 'production' || 'dev' }})
     runs-on: ubuntu-latest
-    environment: production
+    environment: ${{ github.ref_name == 'main' && 'production' || 'dev' }}
     needs: ci
     steps:
+      - name: Only main and v1 deploy
+        if: github.ref_name != 'main' && github.ref_name != 'v1'
+        run: |
+          echo "::error::Run this workflow from main (production) or v1 (dev), not ${GITHUB_REF_NAME}."
+          exit 1
+
       - name: Check the settings are present
         env:
           INSTANCE: ${{ vars.EC2_INSTANCE_ID }}
@@ -39,7 +49,7 @@ jobs:
           [ -n "$REGION" ] || missing="$missing AWS_REGION"
           [ -n "$URL" ] || missing="$missing ADMIN_PUBLIC_URL"
           if [ -n "$missing" ]; then
-            echo "::error::Set these variables in the production environment:$missing"
+            echo "::error::Set these variables in the GitHub environment for ${GITHUB_REF_NAME}:$missing"
             exit 1
           fi
 

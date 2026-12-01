@@ -20,8 +20,9 @@ The GitHub Actions workflows are in `.github/workflows/` at the repository root:
 - `ci.yml` runs on pull requests and on pushes to other branches. It runs the unit tests, then the
   schema, the legacy load and a sign-in and edit against a real MySQL 8.4, checks the EC2 files
   (shellcheck, the env files, `nginx -t`), and builds the two frontends.
-- `deploy.yml` runs on pushes to `main`. It runs `ci.yml` first, then deploys the admin app to EC2
-  through AWS Systems Manager. See `infra/ec2/README.md`, "Deploying new versions".
+- `deploy.yml` deploys the admin app to EC2 through AWS Systems Manager: pushes to `v1` go to the
+  `dev` environment, pushes to `main` to `production`. It runs `ci.yml` first. See
+  `infra/ec2/README.md`, "Deploying new versions".
 
 The frontends and the earlier `python/` API are not deployed for now.
 

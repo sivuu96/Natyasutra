@@ -4,8 +4,20 @@ This is the deployment guide for the admin app (`src/admin`) and the database
 (`src/db`). The target is MySQL 8.4 with InnoDB and utf8mb4, hosted on Amazon RDS.
 The app runs on an EC2 instance behind nginx, with TLS from Let's Encrypt.
 
-The steps are in the order they must run. Steps 1 to 6 are done once. New versions are
-deployed by GitHub Actions (or by hand), as described at the end.
+The steps are in the order they must run. Steps 1 to 6 are done once per environment. New
+versions are deployed by GitHub Actions (or by hand), as described at the end.
+
+## Environments
+
+| Environment | Git branch | GitHub environment | Suggested host |
+|---|---|---|---|
+| Dev | `v1` | `dev` | `admin-dev.your-domain.example` |
+| Production | `main` | `production` | `admin.your-domain.example` |
+
+Each environment has its own VPC (or AWS account), RDS instance, EC2 instance, settings files,
+`SECRET_KEY` and database passwords. Nothing is shared between them. For dev, smaller settings
+are fine: single-AZ RDS, 7 days of backups, deletion protection optional, and no NAT gateway
+(nothing in the private subnets needs the internet). Add `-dev` to the names.
 
 ## What runs where
 
@@ -19,11 +31,12 @@ deployed by GitHub Actions (or by hand), as described at the end.
 
 ## Before you start
 
-- **The code is deployed from `main`.** Merge the admin work into `main` first. The instance
-  clones `main`, and the deploy workflow runs on pushes to `main`.
-- **The repository is public, and the legacy dump holds personal data.** Make the repository
-  private, or remove the dump and rewrite its history, before go-live. If the repository is
-  private, the instance needs read access to clone it: add a read-only deploy key (step 2).
+- **Each environment runs its own branch.** The dev instance clones `v1` and production
+  clones `main` (step 2). The deploy workflow follows the same mapping.
+- **The legacy dump holds personal data** (emails, a password column, phone numbers,
+  addresses and IP addresses). It is read from the clone in step 4. Drop `natya_legacy`
+  once the load is checked. If the repository is ever made private, the instance needs a
+  read-only deploy key to clone it (step 2).
 - **Sign-in codes need a sender on your own domain.** Add the domain in Brevo and publish its
   SPF and DKIM records. A gmail.com sender fails DMARC through Brevo.
 
@@ -51,7 +64,7 @@ Open a shell with Session Manager (EC2 console, Connect, Session Manager), then:
 sudo apt update
 sudo apt install -y python3-venv python3-pip nginx certbot git curl mysql-client
 sudo useradd --system --create-home --shell /usr/sbin/nologin natya
-sudo git clone https://github.com/sivuu96/Natyasutra.git /opt/natyasutra
+sudo git clone -b v1 https://github.com/sivuu96/Natyasutra.git /opt/natyasutra   # dev; main for production
 sudo chown -R natya:natya /opt/natyasutra
 sudo -u natya python3 -m venv /opt/natyasutra/src/admin/.venv
 sudo -u natya /opt/natyasutra/src/admin/.venv/bin/pip install -r /opt/natyasutra/src/admin/requirements.txt
@@ -205,42 +218,53 @@ superadmins, so no one is locked out.
 
 ## Deploying new versions
 
-**Automatically.** `.github/workflows/deploy.yml` runs on every push to `main`. It runs CI
-first, then uses Session Manager to run `deploy.sh` on the instance with the tested commit,
-then checks the public sign-in page. It needs, in the GitHub environment `production`:
+**Automatically.** `.github/workflows/deploy.yml` runs on every push to `v1` (deploys to the
+GitHub environment `dev`) and to `main` (deploys to `production`). It runs CI first, then uses
+Session Manager to run `deploy.sh` on that environment's instance with the tested commit, then
+checks the public sign-in page. You can also run it by hand from the Actions tab, from `v1`
+or `main`.
+
+Set up each environment once:
+
+1. In GitHub: Settings, Environments, New environment, named `dev` (or `production`).
+   Under Deployment branches and tags, choose "Selected branches and tags" and allow only
+   `v1` (or only `main`). For `production`, also add yourself as a required reviewer.
+2. In AWS: IAM, Identity providers, add an OpenID Connect provider, once per AWS account:
+   URL `https://token.actions.githubusercontent.com`, audience `sts.amazonaws.com`.
+3. In AWS: an IAM role, for example `natyasutra-dev-github-deploy`, with a custom trust policy
+   for that provider. GitHub sets the token's `sub` claim to the environment, not the branch,
+   so the condition names the environment:
+
+   ```json
+   "Condition": {
+     "StringEquals": {
+       "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+       "token.actions.githubusercontent.com:sub": "repo:sivuu96/Natyasutra:environment:dev"
+     }
+   }
+   ```
+
+   Use `environment:production` for the production role. Give the role an inline policy with:
+   - `ssm:SendCommand` on `arn:aws:ssm:REGION::document/AWS-RunShellScript` and on
+     `arn:aws:ec2:REGION:ACCOUNT_ID:instance/INSTANCE_ID`.
+   - `ssm:GetCommandInvocation` on `*`.
+4. In the GitHub environment, add:
 
 | Name | Kind | Value |
 |---|---|---|
-| `AWS_DEPLOY_ROLE_ARN` | secret | The IAM role GitHub assumes (below) |
+| `AWS_DEPLOY_ROLE_ARN` | secret | The role from point 3 |
 | `AWS_REGION` | variable | The instance's region |
 | `EC2_INSTANCE_ID` | variable | For example `i-0123456789abcdef0` |
-| `ADMIN_PUBLIC_URL` | variable | For example `https://admin.your-domain.example` |
+| `ADMIN_PUBLIC_URL` | variable | For example `https://admin-dev.your-domain.example`, no trailing slash |
 
-The role trusts GitHub's OIDC provider (`token.actions.githubusercontent.com`) for this
-repository's `production` environment only. GitHub sets the token's `sub` claim to the
-environment for jobs that use one, so the trust condition must name the environment, not
-the branch:
-
-```json
-"Condition": {
-  "StringEquals": {
-    "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-    "token.actions.githubusercontent.com:sub": "repo:sivuu96/Natyasutra:environment:production"
-  }
-}
-```
-
-Limit the environment to `main` in GitHub (Settings, Environments, production, Deployment
-branches and tags). The role's permissions:
-
-- `ssm:SendCommand` on `arn:aws:ssm:REGION::document/AWS-RunShellScript` and on the instance.
-- `ssm:GetCommandInvocation` on `*`.
+If a variable is missing, the deploy stops at its first step and names what to add.
 
 **By hand**, from a Session Manager shell:
 
 ```bash
-sudo -u natya /opt/natyasutra/src/infra/ec2/deploy.sh            # latest main
-sudo -u natya /opt/natyasutra/src/infra/ec2/deploy.sh <commit>   # a specific commit
+sudo -u natya /opt/natyasutra/src/infra/ec2/deploy.sh origin/v1     # dev: latest v1
+sudo -u natya /opt/natyasutra/src/infra/ec2/deploy.sh origin/main   # production: latest main
+sudo -u natya /opt/natyasutra/src/infra/ec2/deploy.sh <commit>      # a specific commit
 ```
 
 The script checks out the commit, updates the packages, applies new schema files as
