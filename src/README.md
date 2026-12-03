@@ -32,8 +32,14 @@ See `admin/README.md`. In short: apply `db/ddl` with `db/migrate.py`, then start
 
 ## Deploy to EC2
 
-See `infra/ec2/README.md`. It covers RDS MySQL, the EC2 instance, nginx with TLS, the systemd service,
-the one-off legacy load, and first sign-in.
+See `infra/ec2/README.md`. It covers the VPC, RDS MySQL, the EC2 instance, nginx with TLS, the
+systemd service, the one-off legacy load, Brevo email, first sign-in and the GitHub deploy, and
+records what the dev environment contains.
+
+| Environment | Branch | URL | Status |
+|---|---|---|---|
+| Dev | `v1` | https://admin-dev.natyasutraonline.com | Running (AWS `ap-southeast-1`), deployed on every push to `v1` |
+| Production | `main` | not chosen yet | Not built |
 
 ## Tests
 
@@ -51,8 +57,11 @@ CI also runs the DDL, the legacy load and the app against a real MySQL 8.4 (see 
 - Verified: the admin app's tests pass on SQLite, and the mapping rules pass their tests. On MySQL 8.4
   (in CI): the DDL applies and re-runs cleanly, the legacy dump loads and migrates (about 9,400 rows),
   and the app signs in and saves an edit as the row-only `natya_app` user.
-- Not verified: the run on RDS itself. Run the load on a staging database first, and have the content
-  team check `migration-report.json` (excluded, held and to-review rows) before production.
+- Verified on the dev environment (RDS MySQL 8.4.11, 2026-12-03): the schema applies, the legacy load
+  gives the same counts as CI (9,369 rows; 51 excluded, 80 held, 357 to review), a superadmin signs in
+  with an emailed code, and the GitHub deploy runs end to end.
+- Not done yet: the content team's review of `migration-report.json` (excluded, held and to-review
+  rows), which must happen before production.
 - Not migrated yet: music albums and tracks, galleries and their photos, products and their prices,
   page images, and the customers' login records beyond the account rows. The report lists these as
   next steps.
