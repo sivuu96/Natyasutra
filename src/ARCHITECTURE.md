@@ -1,0 +1,517 @@
+# NatyaSutra admin: architecture
+
+How the admin app is built, where it runs, what happens on each request, and how a change gets
+from a commit to the live server. It describes the code and the dev environment as they are
+(December 2026), not the target design. For the steps to build an environment, see
+[infra/ec2/README.md](infra/ec2/README.md).
+
+## Contents
+
+1. [The system at a glance](#1-the-system-at-a-glance)
+2. [The network](#2-the-network)
+3. [Inside the EC2 instance](#3-inside-the-ec2-instance)
+4. [What happens on a request](#4-what-happens-on-a-request)
+5. [Sign-in](#5-sign-in)
+6. [Roles and what each page allows](#6-roles-and-what-each-page-allows)
+7. [The database](#7-the-database)
+8. [Deploying a change](#8-deploying-a-change)
+9. [Security, layer by layer](#9-security-layer-by-layer)
+10. [Failure and recovery](#10-failure-and-recovery)
+11. [Limits of the current design](#11-limits-of-the-current-design)
+12. [Where things live in the repository](#12-where-things-live-in-the-repository)
+
+## 1. The system at a glance
+
+```mermaid
+flowchart LR
+    user["Admin's browser"]
+    dns["HostGator DNS<br/>admin-dev.natyasutraonline.com"]
+    gh["GitHub<br/>repo + Actions"]
+    brevo["Brevo SMTP relay"]
+    inbox["Admin's inbox"]
+
+    subgraph aws["AWS ap-southeast-1, VPC natyasutra-dev-vpc"]
+        subgraph pub["Public subnet"]
+            ec2["EC2 natyasutra-dev-admin<br/>nginx → uvicorn/FastAPI"]
+        end
+        subgraph priv["Private subnets"]
+            rds[("RDS MySQL 8.4<br/>natyasutra-dev-db")]
+        end
+        ssm["Systems Manager"]
+    end
+
+    user -- "1 name lookup" --> dns
+    user -- "2 HTTPS :443" --> ec2
+    ec2 -- "SQL over TLS :3306" --> rds
+    ec2 -- "SMTP + STARTTLS :587" --> brevo
+    brevo --> inbox
+    gh -- "OIDC, then Run Command" --> ssm
+    ssm -- "runs deploy.sh" --> ec2
+    ec2 -- "git fetch" --> gh
+```
+
+| Part | What it does |
+|---|---|
+| **Browser** | The only client. Pages are server-rendered HTML forms. There is no JavaScript app and no public API |
+| **DNS (HostGator)** | An `A` record maps the admin host to the instance's Elastic IP |
+| **EC2 instance** | Runs nginx (TLS, rate limit, static files) and the FastAPI app. Holds no data of its own |
+| **RDS MySQL** | All data: accounts, roles, sign-in codes, content, audit logs |
+| **Brevo** | Delivers the 6-digit sign-in codes by email |
+| **GitHub** | The code, CI, and the deploy workflow |
+| **Systems Manager** | Gives shells without SSH, and runs the deploy script on the instance |
+
+## 2. The network
+
+```mermaid
+flowchart TB
+    internet((Internet))
+    subgraph vpc["VPC 10.0.0.0/16"]
+        igw[Internet gateway]
+        subgraph a["ap-southeast-1a"]
+            pub1["public1 10.0.0.0/20<br/>EC2 + Elastic IP"]
+            priv1["private1<br/>RDS"]
+        end
+        subgraph b["ap-southeast-1b"]
+            pub2["public2<br/>(unused)"]
+            priv2["private2<br/>(RDS subnet group)"]
+        end
+    end
+    internet <--> igw <--> pub1
+    pub1 -- "3306, only from natyasutra-dev-app" --> priv1
+```
+
+- **Public subnets** route to the internet gateway. The instance has a public address (the
+  Elastic IP), so it reaches GitHub, Ubuntu's mirrors, PyPI, Let's Encrypt, Brevo and AWS
+  without a NAT gateway.
+- **Private subnets** have no route to the internet, and are meant for RDS. RDS needs a subnet
+  group covering two zones even for a single database. On dev the console created the subnet
+  group itself; check which subnets it holds under RDS, Subnet groups, and keep it to the two
+  private ones for production. Either way the database was created with "Public access: No",
+  so it has no public address and only the security group below decides who reaches it.
+- **Security groups** are the firewall:
+
+  | Group | Inbound | Attached to |
+  |---|---|---|
+  | `natyasutra-dev-app` | TCP 80 and 443 from anywhere | The EC2 instance |
+  | `natyasutra-dev-db` | TCP 3306 from members of `natyasutra-dev-app` only | The RDS instance |
+
+  There is no inbound SSH (port 22) at all. Both groups allow all outbound traffic.
+- **The AWS account is shared** with other Invis systems in a different VPC. Nothing here can
+  reach them, and they can't reach this VPC.
+
+## 3. Inside the EC2 instance
+
+Ubuntu 24.04 on a `t3.micro` (2 vCPUs, 1 GiB RAM, plus 2 GiB swap), 20 GiB encrypted disk.
+
+```mermaid
+flowchart TB
+    subgraph host["EC2 instance"]
+        subgraph sysd["systemd"]
+            nginx["nginx.service<br/>:80, :443<br/>(root master, www-data workers)"]
+            app["natyasutra-admin.service<br/>uvicorn on 127.0.0.1:8000<br/>user natya"]
+            ssmagent["snap.amazon-ssm-agent<br/>(root)"]
+            certbot["certbot.timer<br/>(twice a day)"]
+        end
+        files[("/opt/natyasutra<br/>git clone + .venv")]
+        envs[("/etc/natyasutra-admin.env<br/>/etc/natyasutra-migrate.env<br/>owner natya, 600")]
+        certs[("/etc/letsencrypt<br/>/etc/ssl/certs/rds-global-bundle.pem")]
+    end
+    nginx -- "proxy_pass" --> app
+    nginx -- "/static/ read directly" --> files
+    app -- "reads code" --> files
+    app -- "EnvironmentFile (admin.env only)" --> envs
+    ssmagent -- "runs deploy.sh as natya" --> files
+    certbot -- "renews, reloads nginx" --> certs
+```
+
+### Processes
+
+| Process | Runs as | Listens on | Started by | Notes |
+|---|---|---|---|---|
+| nginx | root (master), `www-data` (workers) | `0.0.0.0:80`, `0.0.0.0:443` | `nginx.service`, enabled at boot | The only thing reachable from outside |
+| uvicorn (the app) | `natya` | `127.0.0.1:8000` | `natyasutra-admin.service`, enabled at boot | One process. Not reachable from outside the instance |
+| amazon-ssm-agent | root | nothing (it connects out to AWS) | snap, enabled at boot | Session Manager shells and Run Command |
+| certbot | root | nothing | `certbot.timer` | Renews the certificate when it is within 30 days of expiry |
+
+Ubuntu's cloud images also run `unattended-upgrades`, which installs security updates daily.
+Kernel updates need a reboot, which nothing does automatically.
+
+### The app's service unit
+
+[infra/ec2/natyasutra-admin.service](infra/ec2/natyasutra-admin.service):
+
+- `User=natya`, `WorkingDirectory=/opt/natyasutra/src/admin`.
+- `EnvironmentFile=/etc/natyasutra-admin.env`. systemd reads this file as root and passes the
+  values to the process as environment variables. The app reads them with pydantic-settings
+  ([admin/app/config.py](admin/app/config.py)).
+- `uvicorn app.main:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips=127.0.0.1`.
+  The proxy flags make the app trust `X-Forwarded-For` and `X-Forwarded-Proto` from nginx only,
+  so it sees the visitor's real address and knows the request came over HTTPS.
+- `Restart=on-failure`, `RestartSec=3`: if the process crashes, systemd starts it again after
+  3 seconds.
+- Hardening: `NoNewPrivileges`, `ProtectSystem=strict` (the whole filesystem is read-only to the
+  app), `ProtectHome`, `PrivateTmp`. The app writes nothing to disk: all state is in MySQL.
+- Logs: stdout and stderr go to the journal (`journalctl -u natyasutra-admin`).
+
+On start, the app calls `settings.check()`. With `APP_ENV=production` it refuses to start if
+`SECRET_KEY` is shorter than 32 characters or `SMTP_HOST` is empty.
+
+### nginx
+
+[infra/ec2/nginx-admin.conf](infra/ec2/nginx-admin.conf), installed as
+`/etc/nginx/sites-enabled/natyasutra-admin` (Ubuntu's default site is removed):
+
+| Request | What nginx does |
+|---|---|
+| `http://…/.well-known/acme-challenge/…` | Serves files from `/var/www/html` (Let's Encrypt renewals) |
+| any other `http://…` | `301` to the same URL on `https://` |
+| `https://…/static/…` | Serves `src/admin/app/static/` directly, cached 7 days. The app isn't involved |
+| `https://…/login…` (`/login`, `/login/code`) | Rate limit per client address: 10 a minute, burst 5, then `429`. Then proxied to the app |
+| `https://…` anything else | Proxied to `127.0.0.1:8000` |
+
+Every HTTPS response gets `Strict-Transport-Security` (1 year), `X-Content-Type-Options:
+nosniff`, `X-Frame-Options: DENY` and `Referrer-Policy: same-origin`. Request bodies are limited
+to 1 MB. TLS 1.2 and 1.3 only.
+
+### Files and permissions
+
+| Path | Owner, mode | Read by | Holds |
+|---|---|---|---|
+| `/opt/natyasutra` | `natya` | the app, `deploy.sh` | The git clone, checked out at the deployed commit |
+| `/opt/natyasutra/src/admin/.venv` | `natya` | the app | Python 3.12 and the packages in `requirements.txt` |
+| `/etc/natyasutra-admin.env` | `natya`, `600` | systemd (for the app) | `natya_app` database URL, `SECRET_KEY`, Brevo SMTP login and key, sender, PIN and session settings |
+| `/etc/natyasutra-migrate.env` | `natya`, `600` | `deploy.sh`, the legacy load | `natya_migrate` database URL (and the legacy URL until it is removed) |
+| `/etc/ssl/certs/rds-global-bundle.pem` | root | the app, `mysql` | Amazon's CA certificates, to verify the database's TLS certificate |
+| `/etc/letsencrypt/live/<host>/` | root | nginx | The site's certificate and private key |
+| `/etc/sudoers.d/natya` | root, `440` | sudo | Lets `natya` run exactly two commands as root: restart the app, and show its status |
+
+The app never sees the migration password: its service only loads `natyasutra-admin.env`.
+
+### Users on the instance
+
+| User | Purpose |
+|---|---|
+| `natya` | System user without a login shell. Owns the code and settings, runs the app and deployments |
+| `ssm-user` | Created by Session Manager for people's interactive shells. Has sudo |
+| `www-data` | nginx workers |
+| `root` | nginx master, the SSM agent, certbot |
+
+### After a reboot
+
+nginx, the app, the SSM agent and the certbot timer all start by themselves, the swap file is
+mounted from `/etc/fstab`, and the Elastic IP stays attached. Nothing has to be done by hand.
+
+## 4. What happens on a request
+
+Example: an admin opens `https://admin-dev.natyasutraonline.com/content`.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant B as Browser
+    participant N as nginx (EC2)
+    participant A as FastAPI app (EC2)
+    participant D as RDS MySQL
+
+    B->>N: HTTPS GET /content (cookie natya_admin)
+    Note over N: TLS ends here. Adds security headers.
+    N->>A: HTTP to 127.0.0.1:8000 + X-Forwarded-For/Proto
+    Note over A: SessionMiddleware checks the cookie's signature
+    A->>D: SELECT the account (still active?)
+    A->>D: SELECT its roles (admin or superadmin, not revoked?)
+    alt not signed in, or access removed
+        A-->>B: 303 to /login (session cleared)
+    else signed in
+        A->>D: SELECT the content items
+        A-->>N: HTML page (Jinja2 template)
+        N-->>B: HTTPS response
+    end
+```
+
+1. **DNS**: the browser resolves the host to the Elastic IP.
+2. **TLS**: nginx ends TLS with the Let's Encrypt certificate. HSTS tells the browser to use
+   HTTPS only for the next year.
+3. **Proxy**: nginx forwards the request over plain HTTP to the app on the same machine.
+4. **Session**: Starlette's `SessionMiddleware` reads the `natya_admin` cookie. The cookie holds
+   the session data itself (the account ID, the CSRF token, flash messages), **signed** with
+   `SECRET_KEY` so it can't be altered. It is not encrypted, so it holds nothing secret. The
+   cookie is `HttpOnly`, `SameSite=Lax`, `Secure` in production, and expires after
+   `SESSION_HOURS` (8).
+5. **Access check**: every page except the sign-in pages calls `current_admin`, which loads the
+   account and its roles **from the database on every request**. Removing someone's access or
+   suspending their account takes effect on their next click, not when their cookie expires.
+6. **Database**: SQLAlchemy keeps a small connection pool to RDS (`pool_pre_ping` and a
+   30-minute recycle, because MySQL closes idle connections). The connection uses TLS and
+   verifies the server against the RDS CA bundle. The app connects as `natya_app`, which can
+   only read and write rows.
+7. **Forms**: every `POST` carries a CSRF token that must match the one in the session
+   (constant-time comparison). Otherwise the app answers 400, "This form has expired".
+8. **Response**: the app renders a Jinja2 template. Errors render `error.html`. FastAPI's
+   automatic `/docs`, `/redoc` and `/openapi.json` pages are turned off.
+
+## 5. Sign-in
+
+There are no passwords. An admin enters their email address and receives a 6-digit code.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant B as Browser
+    participant A as App
+    participant D as MySQL
+    participant M as Brevo
+    participant I as Inbox
+
+    B->>A: POST /login (email, CSRF token)
+    A->>D: Find the account. Active? Has admin or superadmin role?
+    alt no, or not an admin
+        A->>D: Log the attempt (unknown_account / suspended / not_admin)
+    else yes
+        A->>D: Void any unused code. Store HMAC(code), expiry now+10 min
+        A->>D: Log pin_sent
+        A->>M: SMTP: "Your NatyaSutra sign-in code is 123456"
+        M->>I: Email
+    end
+    A-->>B: 303 to /login/code, the same message either way
+    B->>A: POST /login/code (code, CSRF token)
+    A->>D: Latest unused code: expired? 5 wrong tries already?
+    A->>A: Compare HMAC(code) in constant time
+    alt right
+        A->>D: Mark the code used, set last_login_at, log pin_ok
+        A-->>B: New session with admin_id, 303 to /
+    else wrong, expired or locked
+        A->>D: Count the try, log pin_wrong / pin_expired / pin_locked
+        A-->>B: "That code is not right, or it has expired"
+    end
+```
+
+The rules, from [admin/app/auth.py](admin/app/auth.py) and
+[admin/app/security.py](admin/app/security.py):
+
+| Rule | How |
+|---|---|
+| Only admins can get a code | The account must be `active` and hold an unrevoked `admin` or `superadmin` role |
+| Nobody can find out who has an account | `/login` shows the same message whether or not a code was sent |
+| The code is unpredictable | `secrets.randbelow(1_000_000)`, zero-padded to 6 digits |
+| The code is never stored | Only `HMAC-SHA256(SECRET_KEY, "pin:<account id>:<code>")` is stored, so a code only works for the account it was sent to |
+| Codes expire | After `PIN_TTL_MINUTES` (10) |
+| One code at a time | Asking for a new code voids the previous one |
+| Guessing is limited | After `PIN_MAX_ATTEMPTS` (5) wrong entries the code is locked. nginx also limits `/login` requests per address |
+| If the email fails, the code is voided | The user sees the error page and nobody holds a code they never received |
+| Every step is recorded | `log_login_attempts`: the outcome, the address tried, a keyed hash of the client IP (not the IP itself), the user agent |
+| A fresh session on success | The session is cleared and recreated with only `admin_id` and a new CSRF token |
+
+**Development mode** (`APP_ENV=development` and an empty `SMTP_HOST`) writes the code to the
+log instead of emailing it. CI uses this. In production the app refuses to start that way.
+
+## 6. Roles and what each page allows
+
+The schema has four roles (`customer`, `contributor`, `admin`, `superadmin`). The admin app uses
+two of them.
+
+| Page | Method | `admin` | `superadmin` | What it does |
+|---|---|---|---|---|
+| `/` | GET | ✅ | ✅ | Dashboard: counts by status, recent changes |
+| `/content` | GET | ✅ | ✅ | List and search content items (100 at most) |
+| `/content/{id}` | GET, POST | ✅ | ✅ | View and edit an item's title, short description, status and visibility, with its history |
+| `/people` | GET | ✅ | ✅ | List contributors (gurus, artists) |
+| `/admins` | GET, POST | | ✅ | List admins, add an admin by email |
+| `/admins/{id}/remove` | POST | | ✅ | Revoke a person's admin roles |
+| `/login`, `/login/code`, `/logout` | | anyone | anyone | Sign-in and sign-out |
+
+Safeguards on `/admins`: you can't remove yourself, and the last superadmin can't be removed.
+Roles are revoked by setting `revoked_at`, never deleted, so the history stays.
+
+The admin accounts on dev came from the legacy load: the old site's `tb_admin` superadmin and
+the staff listed in `SEED_ADMINS` in [db/migrate_legacy.py](db/migrate_legacy.py).
+
+## 7. The database
+
+One RDS MySQL 8.4 instance with two databases and three users.
+
+| Database | Contents |
+|---|---|
+| `natyasutra` | The app's tables (below), plus `schema_migrations` |
+| `natya_legacy` | The old site's dump, loaded once for the migration. To be dropped |
+
+| MySQL user | Rights | Used by |
+|---|---|---|
+| `natya_app` | `SELECT, INSERT, UPDATE, DELETE` on `natyasutra` | The running app |
+| `natya_migrate` | `ALL` on both databases | `deploy.sh` (schema changes) and the legacy load |
+| `admin` | RDS master | Only to create the above |
+
+Both app users are created with `REQUIRE SSL`: MySQL refuses them over an unencrypted
+connection.
+
+### Tables
+
+Prefixes group the tables: `usr_` people and access, `cnt_` content, `dim_` fixed lists,
+`log_` audit trails.
+
+| File | Tables | Used by the admin app today |
+|---|---|---|
+| [db/ddl/001_auth.sql](db/ddl/001_auth.sql) | `usr_accounts`, `usr_account_roles`, `usr_login_pins`, `log_login_attempts`, `usr_contributors`, `usr_contributor_links`, `log_admin_actions` | Accounts, roles, codes, sign-in log, contributors, admin changes |
+| [db/ddl/002_content.sql](db/ddl/002_content.sql) | `dim_*` (languages, categories, levels, track types, article types, contributor roles, attribute keys, section types), `cnt_item` and its detail tables (`cnt_collection`, `cnt_media`, `cnt_article`, `cnt_membership`, sections, subtitles, media links, contributors, categories, prices, tags, attributes, stats), `log_content_changes` | `cnt_item` and `log_content_changes`. The rest is loaded by the migration for the future public site |
+| [db/ddl/003_seed.sql](db/ddl/003_seed.sql) | Rows for the fixed lists | |
+
+`cnt_item` is the one table every piece of content has a row in (a class or course, a video
+or track, an article, a product), with its kind, slug, title, status
+(`draft`/`review`/`published`/`archived`) and visibility (`public`/`members`/`hidden`).
+Detail tables hang off it.
+
+**Audit trail.** Every content save writes one `log_content_changes` row with the fields that
+changed, before and after, and the action (`update`, `publish` or `archive`). Adding or
+removing an admin writes a `log_admin_actions` row. Every sign-in step writes a
+`log_login_attempts` row.
+
+### Schema changes
+
+[db/migrate.py](db/migrate.py) applies the files in `db/ddl/` in name order. Each file is
+recorded in `schema_migrations` when it succeeds, so it never runs twice. To change the schema,
+add a new numbered file (`004_….sql`); never edit a file that has been applied. `deploy.sh`
+runs this on every deploy, as `natya_migrate`. MySQL commits each `CREATE TABLE` at once, so a
+file that fails halfway leaves its earlier tables behind: drop them before retrying.
+
+### The legacy migration
+
+[db/migrate_legacy.py](db/migrate_legacy.py) ran once on dev. It reads `natya_legacy` (the
+CodeIgniter site's data), applies the business rules in [db/legacy_rules.py](db/legacy_rules.py)
+and writes accounts, contributors, the fixed lists, programmes, videos, collections and
+articles into `natyasutra`, all in one transaction. It refuses to run twice. On dev it loaded
+9,369 rows and set aside 51 excluded, 80 held and 357 to-review rows, all listed in
+`/home/natya/migration-report.json`. The rules behind them are in
+`studio/docs/content-model.md`.
+
+## 8. Deploying a change
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Dev as Developer
+    participant GH as GitHub Actions
+    participant STS as AWS STS
+    participant SSM as Systems Manager
+    participant EC2 as Instance (deploy.sh)
+    participant DB as RDS
+
+    Dev->>GH: git push origin v1
+    GH->>GH: CI: unit tests, MySQL 8.4 run, EC2 file checks, frontend builds
+    GH->>STS: OIDC token (sub = this repo + environment admin-dev)
+    STS-->>GH: Temporary credentials for natyasutra-dev-github-deploy
+    GH->>SSM: send-command AWS-RunShellScript on the instance
+    SSM->>EC2: sudo -u natya deploy.sh <commit>
+    EC2->>EC2: git fetch, checkout <commit>, pip install
+    EC2->>DB: db/migrate.py as natya_migrate
+    EC2->>EC2: systemctl restart natyasutra-admin, wait for /login
+    EC2-->>SSM: output, exit code
+    GH->>SSM: poll get-command-invocation until done
+    GH->>EC2: curl https://<host>/login, require HSTS
+```
+
+[.github/workflows/deploy.yml](../.github/workflows/deploy.yml), on every push to `v1`
+(environment `admin-dev`) or `main` (`admin-production`):
+
+1. **CI first** ([ci.yml](../.github/workflows/ci.yml)): the unit tests; on a real MySQL 8.4,
+   the schema (twice, the second run must change nothing), a check that `natya_app` cannot
+   change the schema, the legacy load, and a sign-in and edit as `natya_app`; shellcheck on
+   `deploy.sh`, the env examples read by bash, `nginx -t` on the config; and both frontend
+   builds. Any failure stops the deploy.
+2. **AWS sign-in without keys**: GitHub issues a short-lived OIDC token naming the repository (by
+   its permanent IDs) and the environment. AWS exchanges it for temporary credentials only if
+   the role's trust policy matches. The environment only accepts its own branch, so only `v1`
+   can deploy to dev.
+3. **What the role allows**: run `AWS-RunShellScript` on that one instance, and read command
+   results. Nothing else.
+4. **On the instance**, the SSM agent runs (as root) `sudo -u natya
+   /opt/natyasutra/src/infra/ec2/deploy.sh <commit>`. As `natya`, the script:
+   1. `git fetch`, then `git checkout --detach <commit>`: the exact commit CI tested.
+   2. `pip install -r src/admin/requirements.txt`.
+   3. Loads `/etc/natyasutra-migrate.env` and runs `db/migrate.py` as `natya_migrate`.
+   4. `sudo systemctl restart natyasutra-admin`, the one root action its sudoers rule allows.
+   5. Polls `http://127.0.0.1:8000/login` for up to 20 seconds. If the app doesn't answer, it
+      prints the service status and fails.
+5. **The workflow** polls Systems Manager every 5 seconds (up to about 11 minutes), prints the
+   script's output, and fails unless the status is `Success`.
+6. **Smoke test**: it fetches the public `/login` and requires HTTPS with the HSTS header.
+
+A restart takes a second or two, during which nginx answers `502`. One deploy runs at a time
+per branch (`concurrency` in the workflow).
+
+You can also deploy by hand from a Session Manager shell:
+`sudo -u natya /opt/natyasutra/src/infra/ec2/deploy.sh origin/v1` (or a commit).
+
+## 9. Security, layer by layer
+
+| Layer | Protection |
+|---|---|
+| Network | Only 80 and 443 are open on the instance. No SSH port. The database has no public address and accepts only the app's security group |
+| Shell access | Session Manager only: needs AWS console sign-in and IAM permission, and is logged by AWS. No SSH keys exist |
+| Transport | HTTPS with HSTS for browsers; TLS (verified) between the app and MySQL; STARTTLS to Brevo; HTTP only on the loopback between nginx and the app |
+| Abuse | nginx limits `/login` per address. Codes lock after 5 wrong tries and expire after 10 minutes. The sign-in form doesn't reveal which addresses exist |
+| Sessions | Signed cookie, `HttpOnly`, `Secure`, `SameSite=Lax`, 8 hours. Access re-checked against the database on every request |
+| Forms | CSRF token on every `POST` |
+| Browser | `X-Frame-Options: DENY` (no framing), `nosniff`, `Referrer-Policy: same-origin`. Jinja2 escapes all output |
+| Database rights | The app's user can't change the schema. The migration password is only in a file the app doesn't load |
+| Secrets | Two `600` files on the instance; the deploy role ARN in a GitHub environment secret. No secrets in the repository, and no AWS keys anywhere |
+| Process | The app runs as an unprivileged user, on a read-only filesystem, listening on localhost only |
+| Deploy | Only the matching branch and environment can assume the deploy role, and it can only run a command on one instance |
+| Data at rest | RDS and the EC2 disk are both encrypted with AWS-managed keys. Sign-in codes are stored only as keyed hashes, IPs only as keyed hashes |
+| Audit | Sign-in attempts, content changes and admin changes are logged in MySQL. Run Command history is kept by AWS |
+
+## 10. Failure and recovery
+
+| What fails | What happens | What to do |
+|---|---|---|
+| The app crashes | systemd restarts it after 3 seconds. nginx answers `502` meanwhile | `journalctl -u natyasutra-admin` |
+| The app won't start (bad settings) | `502` on every page | `systemctl status natyasutra-admin`, check `/etc/natyasutra-admin.env` |
+| A deploy fails at `pip` or the schema | The workflow goes red. The code on disk is the new commit, but the running app is still the old one until a restart | Fix and push, or deploy the previous commit by hand |
+| A deploy fails at the restart check | The new commit is on disk and the app isn't answering | Deploy the previous commit: `deploy.sh <previous-commit>` |
+| The database is unreachable or stopped | Pages show an error. `pool_pre_ping` reconnects once it's back | RDS console: status, and the security groups |
+| Brevo fails | Requesting a code shows an error page, and that code is voided | `journalctl` for the SMTP error, Brevo's dashboard, the 300-a-day limit |
+| The instance is lost | The site is down. No data is lost: it is all in RDS | Rebuild with [infra/ec2/README.md](infra/ec2/README.md) steps 3 and 5–7, using the passwords from the password manager |
+| Bad data | | Restore an RDS automated backup to a new instance (point in time) |
+| The certificate isn't renewed | Browsers show a warning after expiry | `sudo certbot renew --dry-run`; port 80 must stay open |
+
+Schema changes are not rolled back by deploying an older commit. Write a new DDL file that
+reverses the change.
+
+## 11. Limits of the current design
+
+These are deliberate for dev and worth revisiting for production:
+
+- **One instance, one process.** No load balancer and no second instance, so a reboot or a
+  deploy means a short outage. Fine for a handful of admins.
+- **Single-AZ database** with short backups on dev. Production should consider Multi-AZ and 14
+  days of backups, and test a restore.
+- **Sign-in depends on email.** If Brevo is down or the daily limit (300) is reached, nobody can
+  sign in. Dev sends from a Gmail sender, which may land in spam; production needs the
+  authenticated domain.
+- **Rate limiting is per IP.** People behind one office network share a limit. With
+  Cloudflare's proxy in front it would need the real-IP settings in the EC2 guide.
+- **The editor edits four fields of `cnt_item`.** The rest of the content model is in the
+  database but has no editing screens yet.
+- **No central monitoring or alerts.** Logs are on the instance (journal, nginx) and in RDS's
+  error log in CloudWatch. Nobody is notified if the site goes down.
+- **Times are stored in UTC** (`datetime.utcnow()`).
+
+## 12. Where things live in the repository
+
+| Path | What |
+|---|---|
+| [admin/app/main.py](admin/app/main.py) | Routes, session and CSRF handling, access checks |
+| [admin/app/auth.py](admin/app/auth.py) | Requesting and checking sign-in codes |
+| [admin/app/security.py](admin/app/security.py) | Code generation, HMAC hashing, CSRF tokens, IP hashing |
+| [admin/app/mailer.py](admin/app/mailer.py) | Sending the code by SMTP (or logging it in development) |
+| [admin/app/content.py](admin/app/content.py) | Listing, validating and saving content, with history |
+| [admin/app/models.py](admin/app/models.py) | SQLAlchemy models for the tables the app uses |
+| [admin/app/config.py](admin/app/config.py) | Settings and the production safety check |
+| [admin/app/db.py](admin/app/db.py) | Database engine and connection pool |
+| [admin/app/templates/](admin/app/templates/) | The pages (Jinja2) |
+| [admin/tests/](admin/tests/) | Sign-in and content tests (SQLite) |
+| [db/ddl/](db/ddl/) | The schema, one numbered file per change |
+| [db/migrate.py](db/migrate.py) | Applies the schema files once each |
+| [db/migrate_legacy.py](db/migrate_legacy.py), [db/legacy_rules.py](db/legacy_rules.py) | The one-off legacy load and its rules |
+| [infra/ec2/](infra/ec2/) | nginx config, systemd unit, env examples, `deploy.sh`, and the build guide |
+| [../.github/workflows/](../.github/workflows/) | `ci.yml` and `deploy.yml` |
+| [../.github/scripts/admin_smoke.py](../.github/scripts/admin_smoke.py) | CI's sign-in and edit test against MySQL |
+| `../studio/docs/` | Design documents: the content model, roles and access, decisions. These describe the target design, which is larger than what the admin app implements today |

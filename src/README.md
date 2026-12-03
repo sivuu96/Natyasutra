@@ -2,6 +2,9 @@
 
 The admin app and the database work for the MySQL 8 target (InnoDB, utf8mb4) on AWS.
 
+For how it all fits together (the network, what runs on the EC2 instance, a request, sign-in,
+the database, deploys and security), read [ARCHITECTURE.md](ARCHITECTURE.md).
+
 ## Folders
 
 | Folder | What it is | Status |
