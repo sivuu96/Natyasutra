@@ -486,8 +486,10 @@ These are deliberate for dev and worth revisiting for production:
 - **Sign-in depends on email.** If Brevo is down or the daily limit (300) is reached, nobody can
   sign in. Dev sends from a Gmail sender, which may land in spam; production needs the
   authenticated domain.
-- **Rate limiting is per IP.** People behind one office network share a limit. With
-  Cloudflare's proxy in front it would need the real-IP settings in the EC2 guide.
+- **Rate limiting is per IP.** People behind one office network share a limit.
+- **The sign-in page is open to the internet.** Anyone can reach it and ask for codes (only
+  admins receive them). The EC2 guide's plan "Cloudflare Tunnel and Access" puts an allow list
+  in front and closes the instance to all inbound traffic. Planned for production, not built.
 - **The editor edits four fields of `cnt_item`.** The rest of the content model is in the
   database but has no editing screens yet.
 - **No central monitoring or alerts.** Logs are on the instance (journal, nginx) and in RDS's

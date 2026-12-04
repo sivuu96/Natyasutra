@@ -527,19 +527,216 @@ sudo certbot certificates
   `LEGACY_DATABASE_URL` from `/etc/natyasutra-migrate.env`.
 - Authenticate `natyasutraonline.com` in Brevo and switch the sender (step 7).
 
-## Putting Cloudflare in front (optional)
+## Plan: Cloudflare Tunnel and Access (for production)
 
-Cloudflare Zero Trust Access in front of the admin host is the strongest protection against
-code guessing and email flooding: only people you list can reach the sign-in page at all.
-The domain's DNS is at HostGator today, so this means moving the nameservers to Cloudflare
-first. With the orange-cloud proxy:
+**Status: planned, not built or tested.** Try it on dev first, then build production this way.
 
-- Set SSL/TLS to Full (strict). The Let's Encrypt certificate stays valid.
-- Tell nginx the real client address, so the rate limit and the login log see visitors and
-  not Cloudflare. Add `set_real_ip_from` lines for Cloudflare's published IP ranges and
-  `real_ip_header CF-Connecting-IP;` to the admin server block. Without this, the sign-in rate
-  limit applies to everyone at once.
-- Restrict `natyasutra-dev-app` to Cloudflare's IP ranges.
+### What changes
+
+Today anyone on the internet can reach the sign-in page, and the instance accepts HTTPS from
+everywhere. With this plan:
+
+```
+Today:   browser ──HTTPS──► EC2 :443 (nginx) ──► app
+Planned: browser ──HTTPS──► Cloudflare Access ──► Cloudflare Tunnel ◄──outbound── cloudflared (EC2)
+                            "who are you?"                                          │
+                            only allow-listed emails                                 ▼
+                                                                    nginx 127.0.0.1:8080 ──► app
+```
+
+- **Cloudflare Access** asks every visitor for their email address and emails them a one-time
+  code. Only addresses on the allow list get through, typically for 24 hours. Everyone else is
+  stopped at Cloudflare and never reaches the instance. This ends code guessing and code-email
+  flooding, and hides the admin from the internet. Admins then sign in to the app as today, so
+  they sign in twice.
+- **Cloudflare Tunnel**: `cloudflared` on the instance opens an **outbound** connection to
+  Cloudflare, which carries the traffic. So:
+  - the security group needs **no inbound rules at all** (no 80, no 443, still no SSH);
+  - HTTPS ends at Cloudflare with its own certificate, so **certbot is no longer needed**;
+  - the server's address no longer matters to visitors: nobody can bypass Cloudflare by using
+    the IP directly.
+- The free Zero Trust plan covers up to 50 users.
+
+What stays: nginx (rate limit, security headers, static files), the app, RDS, Brevo, Session
+Manager, and the deploy through Systems Manager. The instance still needs a public IP (or a NAT
+gateway) for its **outbound** traffic: GitHub, PyPI, Ubuntu updates, Brevo, AWS and Cloudflare.
+
+### Before you start: DNS must move to Cloudflare
+
+Tunnel and Access both need the domain's DNS on Cloudflare. Today `natyasutraonline.com` is at
+HostGator, and it also carries **the live public website** and **Google Workspace email** (MX
+records). Moving it affects both, so:
+
+- **Get Invis's agreement first.** They run the domain and the live site.
+- If they say no, use a separate domain for the admin (for example a new
+  `natyasutra-admin.com`), registered or moved to Cloudflare. Nothing of theirs changes.
+
+Moving `natyasutraonline.com` (once agreed):
+
+1. Cloudflare dashboard, **Add a domain**, `natyasutraonline.com`, **Free** plan. Cloudflare
+   scans and imports the existing records.
+2. **Compare the imported records with HostGator's zone, one by one** (HostGator, DNS
+   Records). They must all be there: the `@` and `www` records of the live site, the five Google
+   `MX` records, any `TXT` records (Google verification, and Brevo's once added), and the
+   `admin-dev` A record. Add any that are missing.
+3. Set **every imported record to DNS only (grey cloud)** for now, so the live site and email
+   behave exactly as before. `MX` records are always DNS only.
+4. At the registrar (HostGator, Domains, Nameservers), replace the `dns1`–`dns4.hostgator.in`
+   nameservers with the two Cloudflare gives you.
+5. Wait until Cloudflare shows the domain as **Active** (minutes to a day). Check the live site
+   and send yourself an email at a domain address.
+
+To undo, put the HostGator nameservers back.
+
+### 1. Create the tunnel
+
+1. Cloudflare dashboard, **Zero Trust**, **Networks**, **Tunnels**, **Create a tunnel**,
+   **Cloudflared**, name it `natyasutra-dev-admin`.
+2. Choose **Debian**, 64-bit. The page shows commands to add Cloudflare's package repository,
+   install `cloudflared`, and run `sudo cloudflared service install <token>`. Run them in a
+   Session Manager shell, one line at a time. The token is a secret: don't paste it anywhere
+   else.
+3. The tunnel shows as **Healthy** in the dashboard. On the instance:
+   `systemctl status cloudflared --no-pager`. Like the app, it starts at boot.
+
+### 2. Point nginx at the tunnel
+
+Replace the HTTPS site with one that listens only on the loopback, for `cloudflared`. Create
+`/etc/nginx/sites-available/natyasutra-admin-tunnel` (with `sudo nano`) containing:
+
+```nginx
+# Admin site behind Cloudflare Tunnel. Only cloudflared on this machine connects to it.
+limit_req_zone $binary_remote_addr zone=natya_login:10m rate=10r/m;
+limit_req_status 429;
+
+server {
+    listen 127.0.0.1:8080;
+    server_name admin-dev.natyasutraonline.com;
+
+    # The connection comes from cloudflared on 127.0.0.1. Cloudflare passes the visitor's
+    # address in CF-Connecting-IP: use it, so the rate limit and the login log see visitors.
+    set_real_ip_from 127.0.0.1;
+    real_ip_header CF-Connecting-IP;
+
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options DENY always;
+    add_header Referrer-Policy same-origin always;
+
+    client_max_body_size 1m;
+
+    location /static/ {
+        alias /opt/natyasutra/src/admin/app/static/;
+        expires 7d;
+    }
+
+    location /login {
+        limit_req zone=natya_login burst=5 nodelay;
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_read_timeout 60s;
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_read_timeout 60s;
+    }
+}
+```
+
+`X-Forwarded-Proto` is fixed to `https` because visitors always use HTTPS to Cloudflare. Both
+files define the `natya_login` zone, so they can't be enabled at the same time: switch in one
+go (the site is down for a minute or two):
+
+```bash
+sudo ln -s /etc/nginx/sites-available/natyasutra-admin-tunnel /etc/nginx/sites-enabled/ && sudo rm /etc/nginx/sites-enabled/natyasutra-admin
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+Once this is proven on dev, add the file to the repository as `infra/ec2/nginx-admin-tunnel.conf`
+and add it to the `nginx -t` check in `ci.yml`.
+
+### 3. Route the host name through the tunnel
+
+1. In the Cloudflare DNS for the domain, **delete** the `admin-dev` A record (the tunnel creates
+   its own record, and the two can't coexist).
+2. Zero Trust, Networks, Tunnels, `natyasutra-dev-admin`, **Public hostname**, **Add**:
+   subdomain `admin-dev`, domain `natyasutraonline.com`, service type **HTTP**, URL
+   `127.0.0.1:8080`.
+3. Cloudflare creates a proxied (orange cloud) `CNAME` to the tunnel and serves HTTPS with its
+   own certificate. `https://admin-dev.natyasutraonline.com/login` works again.
+
+### 4. Put Access in front
+
+1. Zero Trust, **Settings**, **Authentication**: make sure **One-time PIN** is a login method.
+2. Zero Trust, **Access**, **Applications**, **Add an application**, **Self-hosted**:
+   - Name `NatyaSutra admin (dev)`, domain `admin-dev.natyasutraonline.com`, session duration
+     24 hours.
+   - Policy `Admins`, action **Allow**, include **Emails** (the admins' addresses) or **Emails
+     ending in** `@invis.in`. Keep it in step with the app's admin list.
+3. Open the admin in a private browser window: Cloudflare's page asks for an email first. An
+   address not on the list gets no code.
+
+### 5. Let the deploy's smoke test through
+
+The deploy workflow fetches `<ADMIN_PUBLIC_URL>/login` from GitHub's servers, which Access would
+now stop.
+
+1. Zero Trust, Access, **Service credentials**, **Service tokens**, **Create**:
+   `github-deploy-dev`. Copy the Client ID and Client Secret (shown once).
+2. In the Access application, add a second policy: action **Service Auth**, include **Service
+   Token** `github-deploy-dev`.
+3. In the GitHub environment `admin-dev`, add the secrets `CF_ACCESS_CLIENT_ID` and
+   `CF_ACCESS_CLIENT_SECRET`.
+4. Change the smoke test in `.github/workflows/deploy.yml` to send them:
+
+   ```yaml
+   - name: Smoke test the public sign-in page
+     env:
+       URL: ${{ vars.ADMIN_PUBLIC_URL }}
+       CF_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+       CF_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+     run: |
+       curl --fail --silent --show-error --output /dev/null --dump-header headers.txt \
+         -H "CF-Access-Client-Id: $CF_ID" -H "CF-Access-Client-Secret: $CF_SECRET" "$URL/login"
+       grep -qi '^strict-transport-security:' headers.txt
+   ```
+
+The deploy itself is unaffected: Systems Manager and `deploy.sh` never go through Cloudflare.
+
+### 6. Close the instance to the internet
+
+When everything above works:
+
+1. EC2, Security groups, `natyasutra-dev-app`, **Edit inbound rules**: delete the HTTP and HTTPS
+   rules. **Inbound is now empty.** Outbound stays open. `natyasutra-dev-db` still allows 3306
+   from this group, which is unaffected.
+2. Stop the certificate renewals, which can no longer reach the instance:
+   `sudo systemctl disable --now certbot.timer`.
+3. Check: `https://admin-dev.natyasutraonline.com` still works through Cloudflare, and
+   `https://<elastic-ip>` now times out.
+
+The Elastic IP is no longer used by visitors. Keep a public IP for outbound traffic anyway:
+either keep the Elastic IP (simplest) or release it and rely on the automatic public IP, since
+nothing points at the address any more.
+
+### Undo
+
+Re-add the HTTP and HTTPS inbound rules, re-enable `natyasutra-admin` and remove
+`natyasutra-admin-tunnel` in `sites-enabled`, put the `admin-dev` A record back (pointing at
+the Elastic IP), re-enable `certbot.timer` and run `sudo certbot renew`, then remove the tunnel's
+public hostname. The app and the database are not touched by any of this.
+
+### After the switch, update
+
+- This guide's steps 1 and 6, "What runs where" and "The dev environment as built".
+- `ARCHITECTURE.md`: the diagrams, the network and nginx sections, the security layers.
+- `nginx-admin-tunnel.conf` into the repository and CI, as noted in point 2.
 
 ## Checks
 
