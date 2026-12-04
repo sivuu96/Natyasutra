@@ -7,6 +7,8 @@ from a commit to the live server. It describes the code and the dev environment 
 
 ## Contents
 
+- [In plain words](#in-plain-words): where the app lives and how it knows which page to show
+
 1. [The system at a glance](#1-the-system-at-a-glance)
 2. [The network](#2-the-network)
 3. [Inside the EC2 instance](#3-inside-the-ec2-instance)
@@ -19,6 +21,135 @@ from a commit to the live server. It describes the code and the dev environment 
 10. [Failure and recovery](#10-failure-and-recovery)
 11. [Limits of the current design](#11-limits-of-the-current-design)
 12. [Where things live in the repository](#12-where-things-live-in-the-repository)
+
+## In plain words
+
+Start here if you are new. The numbered sections below go into the details.
+
+### The code lives on the EC2 instance, the data lives on RDS
+
+The database is **not** on the EC2 instance. RDS is a separate server that AWS runs, in the
+private part of the network. The instance connects to it over the network (port 3306,
+encrypted):
+
+```
+┌──────────────── EC2 instance ────────────────┐        ┌──── RDS (separate server) ────┐
+│  nginx  →  admin app (Python)                 │ ─────► │  MySQL: all the data          │
+│  code in /opt/natyasutra                      │  3306  │  (accounts, content, logs)    │
+└───────────────────────────────────────────────┘        └───────────────────────────────┘
+```
+
+So the instance holds no data of its own. If it were deleted and rebuilt, nothing in the
+database would be lost.
+
+### The instance has a full clone of the repository
+
+At setup, the server ran `git clone` of the whole repository into `/opt/natyasutra`. Each deploy
+runs `git fetch` and switches to the new commit. Everything in the repository is on the server,
+but only a few folders are used:
+
+| Folder on the server | Used? | For what |
+|---|---|---|
+| `src/admin/` | **Yes** | The admin app itself |
+| `src/db/` | Yes | Creating and updating the tables (on every deploy), and the one-off legacy load |
+| `src/infra/ec2/` | Yes | `deploy.sh`, and the nginx and systemd files (copied into place at setup) |
+| `studio/existing-app/db.sql` | Once | The old site's data, for the legacy load |
+| `src/react/`, `src/html/`, `src/python/`, `src/migrations/` | No | Earlier skeletons. They are just files on the disk |
+
+### There is no separate frontend
+
+The admin has no React app. Its pages are plain HTML that the **Python backend builds and
+sends** on each request:
+
+- **Page templates**: `src/admin/app/templates/` (`login.html`, `content_list.html`, …). Python
+  fills in the data and returns the finished HTML.
+- **Styling**: one CSS file, `src/admin/app/static/admin.css`, which nginx sends directly.
+
+Frontend and backend are the same program, in the same folder.
+
+### What keeps it running
+
+- **systemd**, Linux's service manager, starts nginx and the app (`natyasutra-admin`) when the
+  server boots, and restarts the app if it crashes.
+- On each **deploy**, GitHub asks the server to run `deploy.sh`, which updates the clone to the
+  new commit, installs any new Python packages, applies any new table changes to RDS, and
+  restarts the app. The new code serves the next request.
+
+### How it knows which page to show
+
+By the **path** in the address (the part after the domain, such as `/content`) and whether the
+browser is **viewing** a page (`GET`) or **submitting a form** (`POST`). Two programs look at it
+in turn.
+
+**Step 1: nginx sorts the request.** Its config
+(`/etc/nginx/sites-enabled/natyasutra-admin`) only looks at how the path starts:
+
+| Path starts with | nginx does |
+|---|---|
+| `/static/` | Reads the file from the code folder and sends it back itself (the CSS) |
+| `/login` | Checks the sign-in rate limit, then passes the request to the app |
+| anything else | Passes it to the app, inside the machine (port 8000) |
+
+**Step 2: the app picks the function.** In [admin/app/main.py](admin/app/main.py), every page
+is a function with a label saying which path and which action it handles:
+
+```python
+@app.get("/content")              # when someone VIEWS /content, run this
+def content_list(...):
+    ...
+
+@app.post("/content/{item_id}")   # when someone SUBMITS the edit form of an item, run this
+def content_save(...):
+    ...
+```
+
+FastAPI, the web framework, reads these labels at startup and builds a lookup table:
+
+| Request | Function | What the user sees |
+|---|---|---|
+| view `/` | `home` | The dashboard |
+| view `/login` | `login_form` | "Enter your email" |
+| submit `/login` | `login_send_pin` | A code is emailed; the browser goes to `/login/code` |
+| view `/login/code` | `login_code_form` | "Enter the 6-digit code" |
+| submit `/login/code` | `login_check_pin` | Signed in; the browser goes to `/` |
+| view `/content` | `content_list` | The content list |
+| view `/content/42` | `content_edit` | The edit page of item 42 |
+| submit `/content/42` | `content_save` | Saved; item 42 is shown again |
+| view `/people` | `people` | The contributors |
+| view `/admins` | `admins` | The admin list (superadmins only) |
+
+A path that matches no row gets a "not found" page.
+
+**Step 3: the function decides what to show.** Each function:
+
+1. **Checks who is asking.** It reads the sign-in cookie and asks the database whether that
+   account is still an active admin. If not, it sends the browser to `/login`, which is why the
+   main address shows the sign-in page to someone signed out. On `/admins`, someone who isn't a
+   superadmin sees "Only a superadmin can do this."
+2. **Gets the data** from the database, for example the list of content items.
+3. **Fills in a template** from `src/admin/app/templates/` with that data and sends back the
+   finished page.
+
+**Moving between pages.** Every link and button is just another path: the **Content** menu
+opens `/content`, an item opens `/content/42`, and **Save** submits the form to `/content/42`.
+After a form, the app tells the browser where to go next (a `303` redirect, such as "now open
+`/content/42`"), so the result is shown. Each click is a new request through the same three
+steps.
+
+The whole journey of one page:
+
+```
+Browser: https://admin-dev.natyasutraonline.com/content
+   │
+   ▼
+nginx (on the instance): HTTPS, rate limit, /static/ files; everything else to the app
+   │
+   ▼
+Admin app (Python, on the instance, port 8000): signed in? fetch the data, fill the template
+   │                                   ▲
+   ▼                                   │
+RDS MySQL (separate server) ───────────┘  answers the app's queries
+```
 
 ## 1. The system at a glance
 
