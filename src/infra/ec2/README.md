@@ -317,6 +317,63 @@ The app sends by **SMTP**, not with a Brevo API key.
    others, and keep at least two superadmins. If no email arrives:
    `sudo journalctl -u natyasutra-admin -n 30 --no-pager`.
 
+## Looking at the database
+
+RDS MySQL has no table browser in the AWS console (the RDS Query Editor works only with
+Aurora), and the database has no public address. Every way in goes through the EC2 instance.
+
+**Quick look, from a Session Manager shell:**
+
+```bash
+mysql --ssl-ca=/etc/ssl/certs/rds-global-bundle.pem -h <endpoint> -u admin -p natyasutra
+```
+
+`admin` can change anything, so keep to `SELECT`. Useful queries:
+
+```sql
+SELECT a.id, a.email, r.role, a.status, a.last_login_at FROM usr_accounts a JOIN usr_account_roles r ON r.account_id = a.id WHERE r.role IN ('admin','superadmin') AND r.revoked_at IS NULL;
+SELECT created_at, identifier_tried, outcome FROM log_login_attempts ORDER BY id DESC LIMIT 20;
+SELECT kind, status, COUNT(*) FROM cnt_item GROUP BY kind, status;
+SELECT created_at, item_id, action, changed_fields FROM log_content_changes ORDER BY id DESC LIMIT 20;
+```
+
+**A desktop tool (DBeaver, MySQL Workbench), through a Session Manager tunnel.** Systems
+Manager forwards a port on your computer, through the instance, to RDS. No SSH, no open port
+and no security group change.
+
+One-time setup:
+
+1. On your computer, install the AWS CLI v2 and the Session Manager plugin (both from AWS's
+   download pages).
+2. Give the CLI credentials: IAM, Users, your user, Security credentials, Create access key
+   (Command Line Interface), then `aws configure` with region `ap-southeast-1`. Your IAM user
+   needs `ssm:StartSession` on the instance and on the document
+   `AWS-StartPortForwardingSessionToRemoteHost`. Keep the access key in your password manager,
+   and delete it when you no longer need it.
+3. Create a read-only database user for browsing, so a wrong click can't change data. In the
+   `mysql` session above, with a new `openssl rand -hex 24` password:
+
+   ```sql
+   CREATE USER 'natya_readonly'@'%' IDENTIFIED BY '<readonly-password>' REQUIRE SSL;
+   GRANT SELECT ON natyasutra.* TO 'natya_readonly'@'%';
+   ```
+
+Each time:
+
+1. Open the tunnel in a terminal (PowerShell on Windows) and leave it open:
+
+   ```
+   aws ssm start-session --region ap-southeast-1 --target <instance-id> --document-name AWS-StartPortForwardingSessionToRemoteHost --parameters "host=<endpoint>,portNumber=3306,localPortNumber=3307"
+   ```
+
+   It prints "Waiting for connections…" when ready.
+2. In the tool, a MySQL connection to host `localhost`, port `3307`, database `natyasutra`,
+   user `natya_readonly`. Set the driver properties `useSSL=true` and
+   `verifyServerCertificate=false`: the connection is still encrypted, but the certificate
+   names the RDS endpoint, not `localhost`, so the name check has to be off.
+
+Closing the terminal closes the tunnel. Session Manager records who opened each session.
+
 ## Deploying new versions
 
 **Automatically.** `.github/workflows/deploy.yml` runs on every push to `v1` (environment
