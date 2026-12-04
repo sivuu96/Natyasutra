@@ -1,12 +1,13 @@
 """End-to-end check of a running admin app, used by CI against real MySQL.
 
 Signs in with an emailed PIN (read from the app's log: with SMTP_HOST empty and
-APP_ENV=development the app logs the PIN instead of sending it), opens every page,
-edits one item and checks the edit shows in its history.
+APP_ENV=development the app logs the PIN instead of sending it), opens every main page,
+edits the details of one class, and checks the change shows in the class's history.
 
 Usage: python admin_smoke.py <base-url> <app-log-path> <admin-email>
 """
 
+import html
 import re
 import sys
 import time
@@ -14,8 +15,8 @@ import time
 import httpx
 
 
-def csrf(html: str) -> str:
-    match = re.search(r'name="csrf_token" value="([^"]+)"', html)
+def csrf(text: str) -> str:
+    match = re.search(r'name="csrf_token" value="([^"]+)"', text)
     if not match:
         sys.exit("No CSRF token on the page")
     return match.group(1)
@@ -25,6 +26,26 @@ def check(condition: bool, message: str) -> None:
     print(("ok    " if condition else "FAIL  ") + message)
     if not condition:
         sys.exit(1)
+
+
+def field(text: str, name: str) -> str:
+    """The value of an input or textarea named `name`."""
+    match = re.search(rf'name="{name}"[^>]*value="([^"]*)"', text)
+    return html.unescape(match.group(1)) if match else ""
+
+
+def textarea(text: str, name: str) -> str:
+    match = re.search(rf'<textarea id="{name}"[^>]*>(.*?)</textarea>', text, re.S)
+    return html.unescape(match.group(1)) if match else ""
+
+
+def selected(text: str, name: str) -> str:
+    """The chosen value of a <select>, or empty when nothing is chosen."""
+    block = re.search(rf'<select id="{name}"[^>]*>(.*?)</select>', text, re.S)
+    if not block:
+        return ""
+    match = re.search(r'<option value="(\d+)"\s+selected', block.group(1))
+    return match.group(1) if match else ""
 
 
 def main(base: str, log_path: str, email: str) -> None:
@@ -51,23 +72,42 @@ def main(base: str, log_path: str, email: str) -> None:
     page = client.post("/login/code", data={"csrf_token": csrf(page.text), "pin": pins[-1]})
     check(page.url.path == "/" and "Sign out" in page.text, "the right code signs in")
 
-    for path in ("/content", "/people", "/admins"):
+    old = client.get("/content", follow_redirects=False)
+    check(old.status_code == 303 and old.headers.get("location") == "/classes",
+          "the old /content address redirects to /classes")
+    for path in ("/classes", "/articles", "/people", "/admins"):
         check(client.get(path).status_code == 200, f"{path} opens")
 
-    listing = client.get("/content").text
-    match = re.search(r'href="/content/(\d+)"', listing)
-    check(match is not None, "the content list has at least one item")
-    item = match.group(1)
+    listing = client.get("/classes").text
+    match = re.search(r'href="/classes/(\d+)"', listing)
+    check(match is not None, "the classes list has at least one class")
+    class_id = match.group(1)
 
-    form = client.get(f"/content/{item}").text
-    title = re.search(r'name="title"[^>]*value="([^"]*)"', form)
-    new_title = (title.group(1) if title else "Item") + " (CI edit)"
-    saved = client.post(f"/content/{item}", data={
-        "csrf_token": csrf(form), "title": new_title, "short_description": "",
+    details = client.get(f"/classes/{class_id}?tab=details").text
+    check("Save details" in details, "a class opens on its Details tab")
+    title = field(details, "title")
+    new_title = title + " (CI edit)"
+    saved = client.post(f"/classes/{class_id}/details", data={
+        "csrf_token": csrf(details), "title": new_title,
+        "short_description": textarea(details, "short_description"),
+        "description": textarea(details, "description"),
         "status": "draft", "visibility": "public",
+        "teacher_id": selected(details, "teacher_id"),
+        "level_id": selected(details, "level_id"),
+        "category_id": selected(details, "category_id"),
     })
-    check("Saved." in saved.text, "an edit is saved")
-    check("(CI edit)" in client.get(f"/content/{item}").text, "the edit is shown on the item")
+    check("Saved." in saved.text or "Nothing has changed." in saved.text, "the class details are saved")
+    check("(CI edit)" in client.get(f"/classes/{class_id}?tab=details").text, "the new title is shown")
+
+    history = client.get(f"/classes/{class_id}?tab=history").text
+    check("changed" in history and "title" in history, "the change appears in the class history")
+
+    for tab in ("videos", "pricing"):
+        check(client.get(f"/classes/{class_id}?tab={tab}").status_code == 200, f"the {tab} tab opens")
+
+    article = re.search(r'href="/articles/(\d+)"', client.get("/articles").text)
+    if article:
+        check(client.get(f"/articles/{article.group(1)}").status_code == 200, "an article opens")
 
 
 if __name__ == "__main__":
