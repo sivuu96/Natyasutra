@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_badge %}
+{% block title %}Classes{% endblock %}
+{% block content %}
+<div class="heading-row">
+  <div>
+    <h1>Classes</h1>
+    <p class="lead">Each class has its details, its videos, and its prices. Open a class to work on it.</p>
+  </div>
+  <a class="btn-primary" href="/classes/new">Add a class</a>
+</div>
+
+<nav class="segmented" aria-label="Show">
+  <a href="/classes" class="{{ 'current' if not attention and not status }}">All classes</a>
+  <a href="/classes?attention=1" class="{{ 'current' if attention }}">
+    Need attention {% if needs_attention %}<span class="count">{{ needs_attention }}</span>{% endif %}</a>
+</nav>
+
+<form method="get" action="/classes" class="filters">
+  <input type="hidden" name="attention" value="{{ '1' if attention else '' }}">
+  <label for="q">Search by name</label>
+  <input id="q" name="q" type="search" value="{{ q }}">
+  <label for="status">Status</label>
+  <select id="status" name="status">
+    <option value="">Any</option>
+    {% for code, label in STATUS_LABELS.items() %}
+      <option value="{{ code }}" {% if status == code %}selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <button class="btn-primary" type="submit">Show</button>
+</form>
+
+{% if rows %}
+<table class="table">
+  <thead>
+    <tr><th>Class</th><th>Teacher</th><th>Price</th><th>Videos</th><th>Status</th><th>Ready?</th><th></th></tr>
+  </thead>
+  <tbody>
+  {% for r in rows %}
+    <tr>
+      <td><a href="/classes/{{ r.item.id }}"><strong>{{ r.item.title }}</strong></a></td>
+      <td>{{ r.teacher or '—' }}</td>
+      <td>{{ r.price }}</td>
+      <td>{{ r.video_count }}</td>
+      <td>{{ status_badge(r.item.status) }}</td>
+      <td>{% if r.ready %}<span class="badge badge-ready">Ready</span>{% else %}<span class="muted">Missing: {{ r.missing|join(', ')|lower }}</span>{% endif %}</td>
+      <td><a class="btn" href="/classes/{{ r.item.id }}">Open</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<div class="card empty">
+  <p>No classes match. Try a different search, or <a href="/classes/new">add a new class</a>.</p>
+</div>
+{% endif %}
+{% endblock %}

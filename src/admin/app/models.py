@@ -6,11 +6,14 @@ app uses, so the DDL stays the single source of truth.
 
 from datetime import datetime
 
-from sqlalchemy import JSON, BigInteger, DateTime, ForeignKey, Integer, SmallInteger, String
+from datetime import date
+
+from sqlalchemy import JSON, BigInteger, Boolean, Date, DateTime, ForeignKey, Integer, Numeric, SmallInteger, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 # SQLite (used in tests) needs INTEGER for autoincrement; MySQL uses BIGINT UNSIGNED.
 BigId = BigInteger().with_variant(Integer(), "sqlite")
+SmallId = SmallInteger().with_variant(Integer(), "sqlite")
 
 
 class Base(DeclarativeBase):
@@ -83,9 +86,144 @@ class Item(Base):
     status: Mapped[str] = mapped_column(String(20), default="draft")
     visibility: Mapped[str] = mapped_column(String(20), default="public")
     published_from: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_by: Mapped[int | None] = mapped_column(BigId, ForeignKey("usr_accounts.id"), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_by: Mapped[int | None] = mapped_column(BigId, ForeignKey("usr_accounts.id"), nullable=True)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class Collection(Base):
+    """A grouping. For classes, kind is 'programme'. The item row holds title and status."""
+    __tablename__ = "cnt_collection"
+
+    item_id: Mapped[int] = mapped_column(BigId, ForeignKey("cnt_item.id"), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    level_id: Mapped[int | None] = mapped_column(SmallId, ForeignKey("dim_level.id"), nullable=True)
+    category_id: Mapped[int | None] = mapped_column(SmallId, nullable=True)
+    starts_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    trailer_item_id: Mapped[int | None] = mapped_column(BigId, nullable=True, unique=True)
+
+
+class Media(Base):
+    __tablename__ = "cnt_media"
+
+    item_id: Mapped[int] = mapped_column(BigId, ForeignKey("cnt_item.id"), primary_key=True)
+    media_type: Mapped[str] = mapped_column(String(20))
+    source: Mapped[str] = mapped_column(String(20))
+    external_ref: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    duration_s: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class Membership(Base):
+    __tablename__ = "cnt_membership"
+
+    collection_item_id: Mapped[int] = mapped_column(BigId, ForeignKey("cnt_collection.item_id"), primary_key=True)
+    item_id: Mapped[int] = mapped_column(BigId, ForeignKey("cnt_item.id"), primary_key=True)
+    is_preview: Mapped[bool] = mapped_column(Boolean, default=False)
+    display_order: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class Price(Base):
+    __tablename__ = "cnt_price"
+
+    id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    item_id: Mapped[int] = mapped_column(BigId, ForeignKey("cnt_item.id"))
+    access_model: Mapped[str] = mapped_column(String(20))
+    price_kind: Mapped[str] = mapped_column(String(10), default="fresh")
+    price_inr: Mapped[float] = mapped_column(Numeric(10, 2), default=0)
+    price_usd: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
+    validity_value: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    validity_unit: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    renew_before_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    valid_from: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    valid_to: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by: Mapped[int | None] = mapped_column(BigId, ForeignKey("usr_accounts.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class DimRole(Base):
+    __tablename__ = "dim_contributor_role"
+
+    id: Mapped[int] = mapped_column(SmallId, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(60))
+    label: Mapped[str] = mapped_column(String(120))
+
+
+class ItemContributor(Base):
+    __tablename__ = "cnt_item_contributor"
+
+    item_id: Mapped[int] = mapped_column(BigId, ForeignKey("cnt_item.id"), primary_key=True)
+    contributor_id: Mapped[int] = mapped_column(BigId, ForeignKey("usr_contributors.id"), primary_key=True)
+    role_id: Mapped[int] = mapped_column(SmallId, ForeignKey("dim_contributor_role.id"), primary_key=True)
+    display_order: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class ItemCategory(Base):
+    __tablename__ = "cnt_item_category"
+
+    item_id: Mapped[int] = mapped_column(BigId, ForeignKey("cnt_item.id"), primary_key=True)
+    category_id: Mapped[int] = mapped_column(SmallId, ForeignKey("dim_category.id"), primary_key=True)
+    is_primary: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class DimLevel(Base):
+    __tablename__ = "dim_level"
+
+    id: Mapped[int] = mapped_column(SmallId, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(60))
+    label: Mapped[str] = mapped_column(String(120))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class DimCategory(Base):
+    __tablename__ = "dim_category"
+
+    id: Mapped[int] = mapped_column(SmallId, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(60))
+    domain: Mapped[str] = mapped_column(String(20))
+    label: Mapped[str] = mapped_column(String(120))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class DimSectionType(Base):
+    __tablename__ = "dim_section_type"
+
+    id: Mapped[int] = mapped_column(SmallId, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(60))
+    label: Mapped[str] = mapped_column(String(120))
+
+
+class DimArticleType(Base):
+    __tablename__ = "dim_article_type"
+
+    id: Mapped[int] = mapped_column(SmallId, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(60))
+    label: Mapped[str] = mapped_column(String(120))
+
+
+class ContentSection(Base):
+    __tablename__ = "cnt_content_section"
+
+    id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    item_id: Mapped[int] = mapped_column(BigId, ForeignKey("cnt_item.id"))
+    section_type_id: Mapped[int] = mapped_column(SmallId, ForeignKey("dim_section_type.id"))
+    title: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    html_text: Mapped[str] = mapped_column(Text)
+    markdown_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    display_order: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class Article(Base):
+    __tablename__ = "cnt_article"
+
+    item_id: Mapped[int] = mapped_column(BigId, ForeignKey("cnt_item.id"), primary_key=True)
+    article_type_id: Mapped[int | None] = mapped_column(SmallId, ForeignKey("dim_article_type.id"), nullable=True)
+    source_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    source_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    published_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    related_item_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("cnt_item.id"), nullable=True)
 
 
 class ContentChange(Base):

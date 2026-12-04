@@ -1,0 +1,556 @@
+"""Classes: a programme with its teacher, videos, prices and the rules for going live.
+
+Business rules enforced here:
+- A class can only go live if it has a teacher, at least one live video, and a price.
+  The other checks (description, free preview, trailer) are recommended, not required.
+- One video can be the trailer of at most one class (cnt_collection.trailer_item_id is unique).
+- A trailer must be a video that belongs to the class.
+- Prices are changed by superadmins only. The route enforces this, and set_price checks it again.
+- Every change is written to the history, with who made it and what it was before.
+"""
+
+from __future__ import annotations
+
+import html
+import re
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import Decimal, InvalidOperation
+
+from sqlalchemy import func, select, update
+from sqlalchemy.orm import Session
+
+from app.content import STATUS_LABELS, VISIBILITY_LABELS, ValidationError, log_change, require_choice, require_text
+from app.models import (
+    Account, Collection, Contributor, ContentSection, DimCategory, DimLevel, DimRole,
+    DimSectionType, Item, ItemCategory, ItemContributor, Media, Membership, Price,
+)
+
+ACCESS_LABELS = {
+    "free": "Free",
+    "pay_once": "Pay once, keep for life",
+    "subscription": "Pay for a period, then renew",
+}
+PERIOD_UNITS = {"months": "Months", "years": "Years"}
+RENEWAL_MAX_DAYS = 365
+
+
+@dataclass
+class Check:
+    label: str
+    ok: bool
+    blocking: bool
+    help: str
+
+
+# ---------- lookups ----------
+
+def get_class(db: Session, item_id: int) -> Item:
+    item = db.get(Item, item_id)
+    if item is None or item.deleted_at is not None or item.kind != "collection":
+        raise LookupError("class")
+    collection = db.get(Collection, item_id)
+    if collection is None or collection.kind != "programme":
+        raise LookupError("class")
+    return item
+
+
+def _collection(db: Session, item_id: int) -> Collection:
+    return db.get(Collection, item_id)
+
+
+def _teacher(db: Session, item_id: int) -> Contributor | None:
+    return db.execute(
+        select(Contributor).join(ItemContributor, ItemContributor.contributor_id == Contributor.id)
+        .join(DimRole, DimRole.id == ItemContributor.role_id)
+        .where(ItemContributor.item_id == item_id, DimRole.code == "primary")
+    ).scalars().first()
+
+
+def _primary_category(db: Session, item_id: int) -> DimCategory | None:
+    return db.execute(
+        select(DimCategory).join(ItemCategory, ItemCategory.category_id == DimCategory.id)
+        .where(ItemCategory.item_id == item_id, ItemCategory.is_primary.is_(True))
+    ).scalars().first()
+
+
+def live_videos(db: Session, item_id: int) -> list[Item]:
+    return list(db.execute(
+        select(Item).join(Membership, Membership.item_id == Item.id)
+        .where(Membership.collection_item_id == item_id, Item.kind == "media",
+               Item.deleted_at.is_(None))
+        .order_by(Membership.display_order, Item.id)
+    ).scalars())
+
+
+def active_prices(db: Session, item_id: int) -> list[Price]:
+    return list(db.execute(
+        select(Price).where(Price.item_id == item_id, Price.is_active.is_(True))
+        .order_by(Price.price_kind, Price.id)
+    ).scalars())
+
+
+def _description_text(db: Session, item_id: int) -> str:
+    section = db.execute(
+        select(ContentSection).join(DimSectionType, DimSectionType.id == ContentSection.section_type_id)
+        .where(ContentSection.item_id == item_id, DimSectionType.code == "description")
+    ).scalars().first()
+    if section is None:
+        return ""
+    text = re.sub(r"</p>\s*<p>", "\n\n", section.html_text or "")
+    text = re.sub(r"<br\s*/?>", "\n", text)
+    text = re.sub(r"<[^>]+>", "", text)
+    return html.unescape(text).strip()
+
+
+# ---------- money and wording ----------
+
+def money(value) -> str:
+    amount = Decimal(value or 0).quantize(Decimal("1"))
+    return f"₹{amount:,}"
+
+
+def price_text(price: Price | None) -> str:
+    if price is None:
+        return "No price yet"
+    if price.access_model == "free":
+        return "Free"
+    if price.access_model == "purchase":
+        return f"{money(price.price_inr)}, pay once"
+    unit = (price.validity_unit or "months").rstrip("s")
+    value = price.validity_value or 1
+    return f"{money(price.price_inr)} for {value} {unit}{'s' if value != 1 else ''}"
+
+
+def price_summary(db: Session, item_id: int) -> str:
+    prices = active_prices(db, item_id)
+    fresh = next((p for p in prices if p.price_kind == "fresh"), None)
+    if fresh is None:
+        return "No price yet"
+    text = price_text(fresh)
+    renewal = next((p for p in prices if p.price_kind == "renewal"), None)
+    if renewal is not None:
+        text += f", renew for {money(renewal.price_inr)}"
+    return text
+
+
+# ---------- publish checklist ----------
+
+def checklist(db: Session, item_id: int) -> list[Check]:
+    item = db.get(Item, item_id)
+    collection = _collection(db, item_id)
+    videos = live_videos(db, item_id)
+    published_videos = [v for v in videos if v.status == "published"]
+    prices = active_prices(db, item_id)
+    fresh = next((p for p in prices if p.price_kind == "fresh"), None)
+    price_ok = fresh is not None and (fresh.access_model == "free" or Decimal(fresh.price_inr or 0) > 0)
+    memberships = list(db.execute(select(Membership).where(Membership.collection_item_id == item_id)).scalars())
+    description_ok = bool((item.short_description or "").strip()) or bool(_description_text(db, item_id))
+    return [
+        Check("Has a teacher", _teacher(db, item_id) is not None, True,
+              "Add the teacher on the Details tab."),
+        Check("Has at least one live video", len(published_videos) > 0, True,
+              "Add a video on the Videos tab, and make sure it is live."),
+        Check("Has a price", price_ok, True,
+              "A superadmin sets the price on the Pricing tab."),
+        Check("Has a description", description_ok, False,
+              "Write a short description, so visitors know what the class is about."),
+        Check("Has a free preview lesson", any(m.is_preview for m in memberships), False,
+              "Mark one or more videos as a free preview on the Videos tab."),
+        Check("Has a trailer", collection.trailer_item_id is not None, False,
+              "Choose the trailer on the Videos tab."),
+    ]
+
+
+def missing_for_publish(checks: list[Check]) -> list[str]:
+    return [c.label for c in checks if c.blocking and not c.ok]
+
+
+# ---------- lists ----------
+
+@dataclass
+class ClassRow:
+    item: Item
+    teacher: str | None
+    price: str
+    video_count: int
+    ready: bool
+    missing: list[str]
+
+
+def list_classes(db: Session, q: str = "", status: str = "", attention_only: bool = False,
+                 limit: int = 200) -> list[ClassRow]:
+    stmt = (select(Item).join(Collection, Collection.item_id == Item.id)
+            .where(Item.kind == "collection", Collection.kind == "programme", Item.deleted_at.is_(None)))
+    if q.strip():
+        stmt = stmt.where(Item.title.like(f"%{q.strip()}%"))
+    if status in STATUS_LABELS:
+        stmt = stmt.where(Item.status == status)
+    items = list(db.execute(stmt.order_by(Item.updated_at.desc(), Item.id.desc()).limit(limit)).scalars())
+    rows = []
+    for item in items:
+        checks = checklist(db, item.id)
+        missing = missing_for_publish(checks)
+        teacher = _teacher(db, item.id)
+        row = ClassRow(
+            item=item,
+            teacher=teacher.display_name if teacher else None,
+            price=price_summary(db, item.id),
+            video_count=len(live_videos(db, item.id)),
+            ready=not missing,
+            missing=missing,
+        )
+        if attention_only and (row.ready or item.status == "archived"):
+            continue
+        rows.append(row)
+    return rows
+
+
+def count_classes(db: Session) -> int:
+    return db.execute(select(func.count()).select_from(Collection).join(Item, Item.id == Collection.item_id)
+                      .where(Collection.kind == "programme", Item.deleted_at.is_(None))).scalar_one()
+
+
+def class_options(db: Session) -> dict:
+    return {
+        "teachers": list(db.execute(select(Contributor).where(
+            Contributor.contributor_type == "guru", Contributor.status == "active")
+            .order_by(Contributor.display_name)).scalars()),
+        "levels": list(db.execute(select(DimLevel).where(DimLevel.is_active.is_(True))
+                                  .order_by(DimLevel.label)).scalars()),
+        "categories": list(db.execute(select(DimCategory).where(
+            DimCategory.domain == "dance", DimCategory.is_active.is_(True))
+            .order_by(DimCategory.label)).scalars()),
+    }
+
+
+def class_detail(db: Session, item_id: int) -> dict:
+    item = get_class(db, item_id)
+    collection = _collection(db, item_id)
+    memberships = {m.item_id: m for m in db.execute(
+        select(Membership).where(Membership.collection_item_id == item_id)).scalars()}
+    videos = []
+    for video in live_videos(db, item_id):
+        membership = memberships[video.id]
+        videos.append({
+            "item": video,
+            "is_preview": bool(membership.is_preview),
+            "is_trailer": collection.trailer_item_id == video.id,
+            "order": membership.display_order,
+        })
+    return {
+        "item": item,
+        "collection": collection,
+        "checks": checklist(db, item_id),
+        "teacher": _teacher(db, item_id),
+        "category": _primary_category(db, item_id),
+        "level": db.get(DimLevel, collection.level_id) if collection.level_id else None,
+        "description": _description_text(db, item_id),
+        "videos": videos,
+        "prices": active_prices(db, item_id),
+        "price_summary": price_summary(db, item_id),
+        "options": class_options(db),
+        "status_labels": STATUS_LABELS,
+        "visibility_labels": VISIBILITY_LABELS,
+    }
+
+
+# ---------- create and details ----------
+
+_slug_re = re.compile(r"[^a-z0-9]+")
+
+
+def _unique_slug(db: Session, title: str) -> str:
+    base = _slug_re.sub("-", title.lower()).strip("-") or "class"
+    slug, n = base, 2
+    while db.execute(select(Item.id).where(Item.kind == "collection", Item.slug == slug)).first():
+        slug, n = f"{base}-{n}", n + 1
+    return slug
+
+
+def create_class(db: Session, actor: Account, title: str) -> Item:
+    title = require_text(title, "Class title", 255)
+    item = Item(kind="collection", slug=_unique_slug(db, title), title=title, status="draft",
+                visibility="hidden", created_by=actor.id, updated_by=actor.id)
+    db.add(item)
+    db.flush()
+    db.add(Collection(item_id=item.id, kind="programme"))
+    log_change(db, item, actor, {"title": (None, title)}, action="create")
+    db.commit()
+    return item
+
+
+def _set_primary_teacher(db: Session, item_id: int, contributor_id: int | None) -> None:
+    role_id = db.execute(select(DimRole.id).where(DimRole.code == "primary")).scalar_one()
+    db.execute(ItemContributor.__table__.delete().where(
+        ItemContributor.item_id == item_id, ItemContributor.role_id == role_id))
+    if contributor_id:
+        db.add(ItemContributor(item_id=item_id, contributor_id=contributor_id, role_id=role_id, display_order=0))
+
+
+def _set_primary_category(db: Session, item_id: int, category_id: int | None) -> None:
+    db.execute(ItemCategory.__table__.delete().where(
+        ItemCategory.item_id == item_id, ItemCategory.is_primary.is_(True)))
+    if category_id:
+        db.add(ItemCategory(item_id=item_id, category_id=category_id, is_primary=True))
+
+
+def _set_description(db: Session, item_id: int, text_value: str) -> None:
+    section_type = db.execute(select(DimSectionType).where(DimSectionType.code == "description")).scalar_one()
+    section = db.execute(select(ContentSection).where(
+        ContentSection.item_id == item_id, ContentSection.section_type_id == section_type.id)).scalars().first()
+    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", text_value.strip()) if p.strip()]
+    body = "".join(f"<p>{html.escape(p).replace(chr(10), '<br>')}</p>" for p in paragraphs)
+    if section is None:
+        if body:
+            db.add(ContentSection(item_id=item_id, section_type_id=section_type.id, html_text=body,
+                                  display_order=0))
+    elif body:
+        section.html_text = body
+    else:
+        db.delete(section)
+
+
+def update_details(db: Session, item: Item, actor: Account, form: dict[str, str]) -> dict:
+    """Validate, apply and log the details tab. Raises ValidationError with a readable message."""
+    collection = _collection(db, item.id)
+    title = require_text(form.get("title"), "Class title", 255)
+    short = require_text(form.get("short_description"), "Short description", 500, required=False)
+    description = require_text(form.get("description"), "Description", 5000, required=False)
+    status = require_choice(form.get("status"), STATUS_LABELS, "a status")
+    visibility = require_choice(form.get("visibility"), VISIBILITY_LABELS, "who can see it")
+    level_id = _optional_int(form.get("level_id"), "level")
+    category_id = _optional_int(form.get("category_id"), "dance form")
+    teacher_id = _optional_int(form.get("teacher_id"), "teacher")
+
+    before = {
+        "title": item.title,
+        "short_description": item.short_description or "",
+        "status": item.status,
+        "visibility": item.visibility,
+        "level": collection.level_id,
+        "dance_form": _primary_category(db, item.id).id if _primary_category(db, item.id) else None,
+        "teacher": _teacher(db, item.id).id if _teacher(db, item.id) else None,
+        "description": _description_text(db, item.id),
+    }
+    item.title = title
+    item.short_description = short or None
+    item.visibility = visibility
+    collection.level_id = level_id
+    _set_primary_category(db, item.id, category_id)
+    _set_primary_teacher(db, item.id, teacher_id)
+    _set_description(db, item.id, description)
+    db.flush()
+
+    if status == "published":
+        missing = missing_for_publish(checklist(db, item.id))
+        if missing:
+            db.rollback()
+            raise ValidationError(
+                "This class can't go live yet. Still missing: " + ", ".join(m.lower() for m in missing) + ".")
+    item.status = status
+
+    after = {
+        "title": title,
+        "short_description": short,
+        "status": status,
+        "visibility": visibility,
+        "level": level_id,
+        "dance_form": category_id,
+        "teacher": teacher_id,
+        "description": description,
+    }
+    changed = {k: (before[k], after[k]) for k in after if (before[k] or None) != (after[k] or None)}
+    log_change(db, item, actor, changed)
+    db.commit()
+    return changed
+
+
+def _optional_int(value: str | None, label: str) -> int | None:
+    value = (value or "").strip()
+    if not value:
+        return None
+    if not value.isdigit():
+        raise ValidationError(f"Please choose a {label} from the list.")
+    return int(value)
+
+
+# ---------- videos ----------
+
+def addable_videos(db: Session, item_id: int, q: str = "", limit: int = 100) -> list[Item]:
+    member_ids = select(Membership.item_id).where(Membership.collection_item_id == item_id)
+    stmt = (select(Item).join(Media, Media.item_id == Item.id)
+            .where(Media.media_type == "video", Item.kind == "media", Item.deleted_at.is_(None),
+                   Item.id.not_in(member_ids)))
+    if q.strip():
+        stmt = stmt.where(Item.title.like(f"%{q.strip()}%"))
+    return list(db.execute(stmt.order_by(Item.title).limit(limit)).scalars())
+
+
+def _video_in_class(db: Session, class_id: int, video_id: int) -> Membership:
+    membership = db.get(Membership, (class_id, video_id))
+    if membership is None:
+        raise ValidationError("That video is not in this class.")
+    return membership
+
+
+def add_video(db: Session, class_item: Item, video_id: int, actor: Account) -> None:
+    video = db.get(Item, video_id)
+    media = db.get(Media, video_id)
+    if video is None or media is None or media.media_type != "video" or video.deleted_at is not None:
+        raise ValidationError("Please choose a video from the list.")
+    if db.get(Membership, (class_item.id, video_id)) is not None:
+        raise ValidationError("That video is already in this class.")
+    next_order = db.execute(select(func.coalesce(func.max(Membership.display_order), 0))
+                            .where(Membership.collection_item_id == class_item.id)).scalar_one() + 1
+    db.add(Membership(collection_item_id=class_item.id, item_id=video_id, is_preview=False,
+                      display_order=next_order))
+    db.flush()
+    log_change(db, class_item, actor, {"videos": (None, video.title)})
+    db.commit()
+
+
+def _renumber(db: Session, class_id: int) -> list[Membership]:
+    members = list(db.execute(select(Membership).where(Membership.collection_item_id == class_id)
+                              .order_by(Membership.display_order, Membership.item_id)).scalars())
+    for position, membership in enumerate(members, start=1):
+        membership.display_order = position
+    return members
+
+
+def move_video(db: Session, class_item: Item, video_id: int, direction: str, actor: Account) -> None:
+    if direction not in ("up", "down"):
+        raise ValidationError("Unknown move.")
+    _renumber(db, class_item.id)
+    members = list(db.execute(select(Membership).where(Membership.collection_item_id == class_item.id)
+                              .order_by(Membership.display_order)).scalars())
+    index = next((i for i, m in enumerate(members) if m.item_id == video_id), None)
+    if index is None:
+        raise ValidationError("That video is not in this class.")
+    target = index - 1 if direction == "up" else index + 1
+    if 0 <= target < len(members):
+        members[index].display_order, members[target].display_order = (
+            members[target].display_order, members[index].display_order)
+        db.flush()
+        log_change(db, class_item, actor, {"video order": (None, direction)})
+    db.commit()
+
+
+def toggle_preview(db: Session, class_item: Item, video_id: int, actor: Account) -> None:
+    membership = _video_in_class(db, class_item.id, video_id)
+    membership.is_preview = not membership.is_preview
+    video = db.get(Item, video_id)
+    log_change(db, class_item, actor, {"free preview": (None, "on" if membership.is_preview else "off"),
+                                       "video": (None, video.title)})
+    db.commit()
+
+
+def set_trailer(db: Session, class_item: Item, video_id: int | None, actor: Account) -> None:
+    collection = _collection(db, class_item.id)
+    if video_id is None:
+        before = collection.trailer_item_id
+        collection.trailer_item_id = None
+        log_change(db, class_item, actor, {"trailer": (before, None)})
+        db.commit()
+        return
+    _video_in_class(db, class_item.id, video_id)
+    other = db.execute(select(Collection.item_id).where(
+        Collection.trailer_item_id == video_id, Collection.item_id != class_item.id)).scalar()
+    if other is not None:
+        other_title = db.get(Item, other).title
+        raise ValidationError(
+            f"This video is already the trailer for “{other_title}”. "
+            "Remove it as that class's trailer first, or choose another video.")
+    before = collection.trailer_item_id
+    collection.trailer_item_id = video_id
+    video = db.get(Item, video_id)
+    log_change(db, class_item, actor, {"trailer": (before, video.title)})
+    db.commit()
+
+
+def remove_video(db: Session, class_item: Item, video_id: int, actor: Account) -> None:
+    membership = _video_in_class(db, class_item.id, video_id)
+    video = db.get(Item, video_id)
+    collection = _collection(db, class_item.id)
+    if collection.trailer_item_id == video_id:
+        collection.trailer_item_id = None
+    db.delete(membership)
+    db.flush()
+    _renumber(db, class_item.id)
+    log_change(db, class_item, actor, {"videos": (video.title, None)})
+    db.commit()
+
+
+def rename_video(db: Session, class_item: Item, video_id: int, title: str, actor: Account) -> None:
+    _video_in_class(db, class_item.id, video_id)
+    title = require_text(title, "Video title", 255)
+    video = db.get(Item, video_id)
+    before = video.title
+    if before != title:
+        video.title = title
+        log_change(db, video, actor, {"title": (before, title)})
+    db.commit()
+
+
+# ---------- prices (superadmin only) ----------
+
+def _money_input(value: str | None, label: str, required: bool) -> Decimal | None:
+    text_value = (value or "").strip().replace(",", "")
+    if not text_value:
+        if required:
+            raise ValidationError(f"Please enter the {label}.")
+        return None
+    try:
+        amount = Decimal(text_value)
+    except InvalidOperation:
+        raise ValidationError(f"The {label} must be a number, for example 1500.")
+    if amount < 0:
+        raise ValidationError(f"The {label} can't be negative.")
+    return amount
+
+
+def set_price(db: Session, class_item: Item, actor: Account, form: dict[str, str]) -> None:
+    access = require_choice(form.get("access"), ACCESS_LABELS, "how customers pay")
+    now = datetime.utcnow()
+    before_text = price_summary(db, class_item.id)
+
+    if access == "free":
+        fresh_amount = Decimal("0")
+        period = None
+    else:
+        fresh_amount = _money_input(form.get("price"), "price", required=True)
+        if access == "pay_once":
+            period = None
+        else:
+            value = (form.get("period_value") or "").strip()
+            if not value.isdigit() or int(value) < 1:
+                raise ValidationError("Please enter how long access lasts, for example 3.")
+            unit = require_choice(form.get("period_unit"), PERIOD_UNITS, "a period unit").lower()
+            period = (int(value), unit)
+    renewal_amount = None if access == "free" else _money_input(form.get("renewal_price"), "renewal price",
+                                                                 required=False)
+    renew_before = (form.get("renew_before") or "").strip()
+    if renew_before and (not renew_before.isdigit() or int(renew_before) > RENEWAL_MAX_DAYS):
+        raise ValidationError(f"Remind about renewal this many days before it ends, up to {RENEWAL_MAX_DAYS}.")
+    renew_days = int(renew_before) if renew_before else None
+
+    model = {"free": "free", "pay_once": "purchase", "subscription": "subscription"}[access]
+    validity_value, validity_unit = (None, "lifetime")
+    if access == "subscription":
+        validity_value, validity_unit = period
+    elif access == "free":
+        validity_value, validity_unit = (None, None)
+
+    db.execute(update(Price).where(Price.item_id == class_item.id, Price.is_active.is_(True))
+               .values(is_active=False, valid_to=now))
+    db.add(Price(item_id=class_item.id, access_model=model, price_kind="fresh",
+                 price_inr=fresh_amount, validity_value=validity_value, validity_unit=validity_unit,
+                 renew_before_days=renew_days, valid_from=now, is_active=True, created_by=actor.id))
+    if renewal_amount is not None and access != "free":
+        db.add(Price(item_id=class_item.id, access_model=model, price_kind="renewal",
+                     price_inr=renewal_amount, validity_value=validity_value, validity_unit=validity_unit,
+                     renew_before_days=renew_days, valid_from=now, is_active=True, created_by=actor.id))
+    db.flush()
+    after_text = price_summary(db, class_item.id)
+    log_change(db, class_item, actor, {"price": (before_text, after_text)})
+    db.commit()

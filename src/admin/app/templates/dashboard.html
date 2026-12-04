@@ -5,17 +5,17 @@
 <p class="lead">Choose what you would like to do.</p>
 
 <div class="tiles">
-  <a class="tile" href="/content">
-    <span class="tile-title">Classes and content</span>
-    <span class="tile-text">{{ total }} items. Edit titles, descriptions and whether they are live.</span>
+  <a class="tile" href="/classes">
+    <span class="tile-title">Classes</span>
+    <span class="tile-text">{{ class_total }} classes. Edit details, videos and prices.</span>
   </a>
-  <a class="tile" href="/content?status=published">
-    <span class="tile-title">Live on the site</span>
-    <span class="tile-text">{{ counts.published }} items are visible to visitors now.</span>
+  <a class="tile" href="/classes?attention=1">
+    <span class="tile-title">Need attention</span>
+    <span class="tile-text">{{ needs_attention }} classes are not ready to go live yet.</span>
   </a>
-  <a class="tile" href="/content?status=draft">
-    <span class="tile-title">Not ready yet</span>
-    <span class="tile-text">{{ counts.draft }} items are hidden while they are prepared.</span>
+  <a class="tile" href="/articles">
+    <span class="tile-title">Articles and news</span>
+    <span class="tile-text">{{ article_total }} articles, updates and media coverage.</span>
   </a>
   <a class="tile" href="/people">
     <span class="tile-title">People</span>
@@ -32,8 +32,8 @@
     <tr>
       <td>{{ change.created_at.strftime('%d %b %Y, %H:%M') }}</td>
       <td>{{ actor.email }}</td>
-      <td>{% if change.action == 'publish' %}Made live{% elif change.action == 'archive' %}Removed{% else %}Edited{% endif %}</td>
-      <td><a href="/content/{{ item.id }}">{{ item.title }}</a></td>
+      <td>{% if change.action == 'publish' %}Made live{% elif change.action == 'archive' %}Removed{% elif change.action == 'create' %}Created{% else %}Edited{% endif %}</td>
+      <td><a href="{{ '/classes/' if item.kind == 'collection' else '/articles/' }}{{ item.id }}">{{ item.title }}</a></td>
     </tr>
   {% endfor %}
   </tbody>

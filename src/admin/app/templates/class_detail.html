@@ -1,0 +1,252 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_badge, checklist %}
+{% block title %}{{ item.title }}{% endblock %}
+{% block content %}
+<p><a href="/classes">&larr; All classes</a></p>
+<div class="heading-row">
+  <div>
+    <h1>{{ item.title }}</h1>
+    <p class="lead">{{ status_badge(item.status) }} &nbsp; {{ price_summary }}</p>
+  </div>
+</div>
+
+<nav class="tabs" aria-label="Class sections">
+  <a href="/classes/{{ item.id }}?tab=details" class="{{ 'current' if tab == 'details' }}">Details</a>
+  <a href="/classes/{{ item.id }}?tab=videos" class="{{ 'current' if tab == 'videos' }}">Videos ({{ videos|length }})</a>
+  <a href="/classes/{{ item.id }}?tab=pricing" class="{{ 'current' if tab == 'pricing' }}">Pricing</a>
+  <a href="/classes/{{ item.id }}?tab=history" class="{{ 'current' if tab == 'history' }}">History</a>
+</nav>
+
+<div class="class-layout">
+<section class="class-main">
+
+{% if tab == 'details' %}
+<form method="post" action="/classes/{{ item.id }}/details" class="stack card">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <label for="title">Class title</label>
+  <input id="title" name="title" value="{{ item.title }}" maxlength="255" required>
+
+  <label for="short_description">Short description (shown on the class card, up to 500 characters)</label>
+  <textarea id="short_description" name="short_description" rows="2" maxlength="500">{{ item.short_description or '' }}</textarea>
+
+  <label for="description">Full description (plain text. Leave a blank line between paragraphs.)</label>
+  <textarea id="description" name="description" rows="8" maxlength="5000">{{ description }}</textarea>
+
+  <div class="two-up">
+    <div>
+      <label for="teacher_id">Teacher</label>
+      <select id="teacher_id" name="teacher_id">
+        <option value="">Not chosen yet</option>
+        {% for t in options.teachers %}
+          <option value="{{ t.id }}" {% if teacher and teacher.id == t.id %}selected{% endif %}>{{ t.display_name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="level_id">Level</label>
+      <select id="level_id" name="level_id">
+        <option value="">Not chosen yet</option>
+        {% for l in options.levels %}
+          <option value="{{ l.id }}" {% if level and level.id == l.id %}selected{% endif %}>{{ l.label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="category_id">Dance form</label>
+      <select id="category_id" name="category_id">
+        <option value="">Not chosen yet</option>
+        {% for c in options.categories %}
+          <option value="{{ c.id }}" {% if category and category.id == c.id %}selected{% endif %}>{{ c.label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+  </div>
+
+  <label for="status">Is it live on the site?</label>
+  <select id="status" name="status">
+    {% for code, label in status_labels.items() %}
+      <option value="{{ code }}" {% if item.status == code %}selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <label for="visibility">Who can see it?</label>
+  <select id="visibility" name="visibility">
+    {% for code, label in visibility_labels.items() %}
+      <option value="{{ code }}" {% if item.visibility == code %}selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <div class="actions"><button class="btn-primary" type="submit">Save details</button></div>
+</form>
+{% endif %}
+
+{% if tab == 'videos' %}
+<h2>Videos in this class</h2>
+<p class="muted">Videos appear to visitors in this order. A free preview can be watched without buying. The trailer is the video shown first on the class page.</p>
+{% if videos %}
+<table class="table">
+  <thead><tr><th>#</th><th>Video</th><th>Free preview</th><th>Trailer</th><th>Move</th><th></th></tr></thead>
+  <tbody>
+  {% for v in videos %}
+    <tr>
+      <td>{{ loop.index }}</td>
+      <td>
+        <form method="post" action="/classes/{{ item.id }}/videos/{{ v.item.id }}/rename" class="inline-rename">
+          <input type="hidden" name="csrf_token" value="{{ csrf }}">
+          <input name="title" value="{{ v.item.title }}" maxlength="255" aria-label="Video title">
+          <button class="btn" type="submit">Save</button>
+        </form>
+      </td>
+      <td>
+        <form method="post" action="/classes/{{ item.id }}/videos/{{ v.item.id }}/preview" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf }}">
+          <button class="{{ 'btn-on' if v.is_preview else 'btn' }}" type="submit">{{ 'Free preview: on' if v.is_preview else 'Make free preview' }}</button>
+        </form>
+      </td>
+      <td>{% if v.is_trailer %}<span class="badge badge-ready">Trailer</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td class="nowrap">
+        <form method="post" action="/classes/{{ item.id }}/videos/{{ v.item.id }}/move" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="direction" value="up">
+          <button class="btn" type="submit" {% if loop.first %}disabled{% endif %} aria-label="Move up">&uarr;</button>
+        </form>
+        <form method="post" action="/classes/{{ item.id }}/videos/{{ v.item.id }}/move" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="direction" value="down">
+          <button class="btn" type="submit" {% if loop.last %}disabled{% endif %} aria-label="Move down">&darr;</button>
+        </form>
+      </td>
+      <td>
+        <form method="post" action="/classes/{{ item.id }}/videos/{{ v.item.id }}/remove" class="inline"
+              onsubmit="return confirm('Remove this video from the class? The video itself is kept.');">
+          <input type="hidden" name="csrf_token" value="{{ csrf }}">
+          <button class="btn-danger" type="submit">Remove from class</button>
+        </form>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<form method="post" action="/classes/{{ item.id }}/trailer" class="card stack">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <label for="trailer">Trailer</label>
+  <div class="inline-row">
+    <select id="trailer" name="video_id">
+      <option value="">No trailer</option>
+      {% for v in videos %}
+        <option value="{{ v.item.id }}" {% if v.is_trailer %}selected{% endif %}>{{ v.item.title }}</option>
+      {% endfor %}
+    </select>
+    <button class="btn-primary" type="submit">Save trailer</button>
+  </div>
+  <p class="muted">Each video can be the trailer for one class only.</p>
+</form>
+{% else %}
+<div class="card empty"><p>This class has no videos yet. Add one below.</p></div>
+{% endif %}
+
+<h2>Add a video</h2>
+<form method="get" action="/classes/{{ item.id }}" class="filters">
+  <input type="hidden" name="tab" value="videos">
+  <label for="vq">Search for a video by title</label>
+  <input id="vq" name="q" type="search" value="{{ video_q }}">
+  <button class="btn" type="submit">Search</button>
+</form>
+{% if addable %}
+<table class="table">
+  <thead><tr><th>Video</th><th></th></tr></thead>
+  <tbody>
+  {% for v in addable %}
+    <tr>
+      <td>{{ v.title }}</td>
+      <td>
+        <form method="post" action="/classes/{{ item.id }}/videos/add" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf }}">
+          <input type="hidden" name="video_id" value="{{ v.id }}">
+          <button class="btn-primary" type="submit">Add to this class</button>
+        </form>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">No videos match. Try another search.</p>
+{% endif %}
+{% endif %}
+
+{% if tab == 'pricing' %}
+<h2>Prices</h2>
+{% if prices %}
+<ul class="plain-list">
+  {% for p in prices %}
+  <li><strong>{{ 'Price for new customers' if p.price_kind == 'fresh' else 'Renewal price' }}:</strong>
+      {{ price_text(p) }}</li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="notice notice-error" role="alert">This class has no price yet, so it can't go live.</div>
+{% endif %}
+
+{% if me_is_superadmin %}
+<form method="post" action="/classes/{{ item.id }}/pricing" class="stack card">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <fieldset class="radio-group">
+    <legend>How do customers pay?</legend>
+    <label><input type="radio" name="access" value="pay_once" {% if prices and prices[0].access_model == 'purchase' %}checked{% endif %}> Pay once, keep for life</label>
+    <label><input type="radio" name="access" value="subscription" {% if prices and prices[0].access_model == 'subscription' %}checked{% endif %}> Pay for a period, then renew</label>
+    <label><input type="radio" name="access" value="free" {% if prices and prices[0].access_model == 'free' %}checked{% endif %}> Free</label>
+  </fieldset>
+  <label for="price">Price for new customers (rupees)</label>
+  <input id="price" name="price" inputmode="decimal" placeholder="for example 1500">
+  <div class="two-up">
+    <div>
+      <label for="period_value">How long access lasts (only for "Pay for a period")</label>
+      <input id="period_value" name="period_value" inputmode="numeric" placeholder="for example 3">
+    </div>
+    <div>
+      <label for="period_unit">Period unit</label>
+      <select id="period_unit" name="period_unit">
+        <option value="months">Months</option>
+        <option value="years">Years</option>
+      </select>
+    </div>
+  </div>
+  <label for="renewal_price">Renewal price for past customers (optional, rupees)</label>
+  <input id="renewal_price" name="renewal_price" inputmode="decimal" placeholder="leave blank to use the price above">
+  <label for="renew_before">Remind customers this many days before renewal (optional)</label>
+  <input id="renew_before" name="renew_before" inputmode="numeric" placeholder="for example 7">
+  <p class="muted">Saving keeps the old price in the history, so nothing is lost.</p>
+  <div class="actions"><button class="btn-primary" type="submit">Save prices</button></div>
+</form>
+{% else %}
+<p class="muted">Only a superadmin can change prices. Ask a superadmin if a price needs to change.</p>
+{% endif %}
+{% endif %}
+
+{% if tab == 'history' %}
+<h2>History</h2>
+{% if history %}
+<ul class="plain-list history">
+  {% for change, _, actor in history %}
+    <li><span class="muted">{{ change.created_at.strftime('%d %b %Y, %H:%M') }}</span>
+      &middot; {{ actor.email }}
+      {% if change.action == 'create' %}created the class
+      {% elif change.action == 'publish' %}made it live
+      {% elif change.action == 'archive' %}removed it from the site
+      {% else %}changed {{ (change.changed_fields or {}).get('fields', [])|join(', ') }}{% endif %}
+    </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="muted">No changes recorded yet.</p>
+{% endif %}
+{% endif %}
+
+</section>
+
+<aside class="class-side">
+  {{ checklist(checks) }}
+  {% if item.status != 'published' %}
+  <p class="muted">Change "Is it live on the site?" on the Details tab, then save. Going live is blocked until the required checks are complete.</p>
+  {% endif %}
+</aside>
+</div>
+{% endblock %}

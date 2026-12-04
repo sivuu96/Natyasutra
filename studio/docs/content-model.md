@@ -128,7 +128,7 @@ CREATE TABLE cnt_item (
 - `starts_at`, `ends_at`: the webinar window for programmes, or the release window for albums. Null otherwise.
 - `max_participants`: for webinars. Null otherwise.
 - `category_id`: for `kind = category` only. Links the category page to its `dim_category` row. Unique, so each category has one page. Decided (decision 16, option B).
-- `trailer_item_id`: the hero teaser, a `cnt_media` item that must also be a member of this collection with `is_preview = 1`. Null when the programme has no teaser. Decided (decision 10, option C). Reverse lookup: "which collections use this video as their hero?" is a query on this column, which has an index.
+- `trailer_item_id`: the hero teaser, a `cnt_media` item that must also be a member of this collection with `is_preview = 1`. Null when the programme has no teaser. Decided (decision 10, option C). Reverse lookup: "which collection uses this video as its hero?" is a query on this column. The column is unique, so a video is the hero of at most one collection.
 
 **Why the nullable columns are acceptable.** There are four nullable columns, and each applies to one kind. Moving them into attributes would make the most common filters (level, webinar time) slow and awkward. A check constraint in application code enforces which kind may set which column.
 
@@ -159,13 +159,13 @@ The trailer link is added after both tables exist, because `cnt_collection` and 
 ```sql
 ALTER TABLE cnt_collection
   ADD COLUMN trailer_item_id BIGINT UNSIGNED NULL,
-  ADD KEY ix_coll_trailer (trailer_item_id),
+  ADD UNIQUE KEY uq_coll_trailer (trailer_item_id),
   ADD CONSTRAINT fk_coll_trailer
     FOREIGN KEY (item_id, trailer_item_id)
     REFERENCES cnt_membership (collection_item_id, item_id);
 ```
 
-Notes: MySQL skips the check when `trailer_item_id` is null. Use the default `RESTRICT` on delete, and clear `trailer_item_id` before removing the membership. `ON DELETE SET NULL` would also null `item_id`. Sharing is allowed: one video can be the hero for several programmes (default, pending confirmation).
+Notes: MySQL skips the check when `trailer_item_id` is null. Use the default `RESTRICT` on delete, and clear `trailer_item_id` before removing the membership. `ON DELETE SET NULL` would also null `item_id`. Sharing is not allowed. One video can be the hero of at most one collection (business answer, decision 10).
 
 **Map from legacy.**
 
@@ -1280,7 +1280,8 @@ The numbers match the review, so references elsewhere in this document still wor
 
 ### 12.3 Recorded
 
-- **Decision 10 (trailers): option C.** Recorded. Sharing a hero teaser across programmes is allowed by default, pending confirmation. Deletes use `RESTRICT`.
+- **Decision 10 (trailers): option C, confirmed.** `trailer_item_id` on `cnt_collection`, `is_preview` on `cnt_membership`. Sharing a hero teaser is not allowed, so the column is unique. Deletes use `RESTRICT`.
+- **Music audio codes.** Confirmed by the business: audio attached to a video (`tb_music` code `2`) inherits the video's price.
 - **Decision 11 (track type): option A.** Recorded. `dim_track_type` is a table, linked from `cnt_media`.
 - **Decision 21 (languages and translations): option A.** Recorded. `cnt_item.language_id` is the teaching language. Translated text is deferred. A class taught in two languages would need option C later.
 - **Decision 20 (contributor registry): option A.** Recorded. `usr_contributors` is owned by usr. Content references it by id. Recorded in ADR-007.
@@ -1303,7 +1304,7 @@ Applied without asking, because each one holds something back or excludes it, ra
 - **Validity anomalies** (34 rows at 30 years, 9 rows at 0 days, 3 with no `valid_type`) are test data. Excluded from the load and listed in the exclusion report.
 - **Item 96** ("Music", live video): its packages price deleted test programme 96. Decided by the business: the item is test data and is deleted. It isn't migrated, so nothing is published for it.
 - **Free class guru names** that don't match a contributor load with no contributor link, and are listed in the report for manual matching.
-- **Trailer sharing** is allowed, and deletes use `RESTRICT` (decision 10).
+- **Trailer sharing** is not allowed (business answer), so `trailer_item_id` is unique. Deletes use `RESTRICT` (decision 10).
 
 Still needing a person: whether code `2` is time-limited as paid product access. The answer received describes the checkout session, not product access, so the question is asked again.
 

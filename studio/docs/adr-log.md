@@ -9,7 +9,7 @@ Format: each record has a status (Accepted, Open), the context, the decision, an
 | 001 | Payments stay in revenue; content references projects | Accepted | Revenue |
 | 002 | Archive the legacy admin menu; design admin navigation afresh | Accepted | Admin |
 | 003 | `tb_product` is the source for `prd_product`; correct PDF section 12.3 | Accepted. Check closed: no other products table | Commerce / product |
-| 004 | Public site navigation design | Accepted for launch, on recommendation | Composer (`cms_`) |
+| 004 | Public site navigation design | Accepted for launch, confirmed by the product owner | Composer (`cms_`) |
 | 005 | Engagement migration: rating codes and activity rows | Accepted: codes mapped, 4 NULL test rows deleted | Engagement (`eng_`) |
 | 006 | Routing of legacy tables outside the content domain | Accepted | Cross-domain |
 | 007 | Contributor registry is owned by usr | Accepted | Identity (`usr_`) |
@@ -172,7 +172,6 @@ Format: each record has a status (Accepted, Open), the context, the decision, an
 
 | Record | Question | Owner |
 |---|---|---|
-| ADR-004 | Public site navigation: launch in code, revisit as data if admins need to edit menus. Still to confirm | Product owner |
 | ADR-008 | Table design for the entitlements record, and the legacy source table for the transaction status codes | Transactions (`txn_`) |
 
 Answered and recorded: ADR-003 (no other products table), ADR-005 (rating item types, approval codes, NULL rows excluded as test data), ADR-008 (expiry, renewal fallback, transaction status codes, checkout time limit).

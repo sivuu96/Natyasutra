@@ -1,68 +1,88 @@
-"""Content editing: listing, changing an item, and writing the history.
+"""Shared helpers for classes and articles: plain-English labels, validation, the change log.
 
-Every change writes one row to log_content_changes with the fields that changed,
-and the values before and after. Publishing and archiving are logged as their own
-actions, so the history reads plainly.
+Classes live in app/classes.py and articles in app/articles.py. Both write through log_change(),
+so every change shows up in the same history.
 """
 
 from datetime import datetime
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import Account, ContentChange, Item
 
-# Plain-English labels, the only words an editor sees.
-KIND_LABELS = {
-    "collection": "Class or course",
-    "media": "Video or track",
-    "article": "News or article",
-    "product": "Product",
-}
 STATUS_LABELS = {
-    "draft": "Not ready (only admins can see it)",
-    "review": "Waiting for review",
+    "draft": "Not ready",
+    "review": "Being checked",
     "published": "Live on the site",
-    "archived": "Removed (kept for records)",
+    "archived": "Removed",
+}
+KIND_LABELS = {
+    "collection": "Class",
+    "media": "Video",
+    "article": "Article",
+    "product": "Product",
 }
 VISIBILITY_LABELS = {
     "public": "Everyone",
     "members": "Signed-in customers only",
-    "hidden": "Nobody, except by direct link",
+    "hidden": "Only people with the link",
 }
-EDITABLE_FIELDS = ("title", "short_description", "status", "visibility")
 
 
 class ValidationError(ValueError):
-    """Raised with a message an editor can read."""
+    """Carries a message an editor can read as it is."""
 
 
-def validate(data: dict[str, str]) -> dict[str, str]:
-    title = (data.get("title") or "").strip()
-    short = (data.get("short_description") or "").strip()
-    status = data.get("status") or ""
-    visibility = data.get("visibility") or ""
-    if not title:
-        raise ValidationError("Please give the item a title.")
-    if len(title) > 255:
-        raise ValidationError("The title is too long. Keep it under 255 characters.")
-    if len(short) > 500:
-        raise ValidationError("The short description is too long. Keep it under 500 characters.")
-    if status not in STATUS_LABELS:
-        raise ValidationError("Please choose a status from the list.")
-    if visibility not in VISIBILITY_LABELS:
-        raise ValidationError("Please choose who can see it from the list.")
-    return {"title": title, "short_description": short, "status": status, "visibility": visibility}
+def require_text(value: str | None, label: str, limit: int, required: bool = True) -> str:
+    text = (value or "").strip()
+    if required and not text:
+        raise ValidationError(f"Please fill in {label.lower()}.")
+    if len(text) > limit:
+        raise ValidationError(f"{label} is too long. Keep it under {limit} characters.")
+    return text
 
 
-def list_items(db: Session, query: str = "", status: str = "", limit: int = 100) -> list[Item]:
-    stmt = select(Item).where(Item.deleted_at.is_(None))
-    if query:
-        pattern = f"%{query.strip()}%"
-        stmt = stmt.where(or_(Item.title.like(pattern), Item.slug.like(pattern)))
-    if status in STATUS_LABELS:
-        stmt = stmt.where(Item.status == status)
-    return list(db.execute(stmt.order_by(Item.updated_at.desc(), Item.id.desc()).limit(limit)).scalars())
+def require_choice(value: str | None, choices: dict[str, str], label: str) -> str:
+    if value not in choices:
+        raise ValidationError(f"Please choose {label.lower()} from the list.")
+    return value
+
+
+def log_change(db: Session, item: Item, actor: Account, changed: dict[str, tuple], action: str | None = None) -> None:
+    """Record one change. changed maps a field name to (before, after)."""
+    if not changed:
+        return
+    if action is None:
+        status_change = changed.get("status")
+        if status_change and status_change[1] == "published":
+            action = "publish"
+        elif status_change and status_change[1] == "archived":
+            action = "archive"
+        else:
+            action = "update"
+    now = datetime.utcnow()
+    item.updated_at = now
+    item.updated_by = actor.id
+    db.add(ContentChange(
+        item_id=item.id,
+        actor_account_id=actor.id,
+        action=action,
+        changed_fields={"fields": list(changed)},
+        before_json={k: _jsonable(v[0]) for k, v in changed.items()},
+        after_json={k: _jsonable(v[1]) for k, v in changed.items()},
+        created_at=now,
+    ))
+
+
+def _jsonable(value):
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    if isinstance(value, (int, float, str, bool)) or value is None:
+        return value
+    return str(value)
 
 
 def counts_by_status(db: Session) -> dict[str, int]:
@@ -73,45 +93,14 @@ def counts_by_status(db: Session) -> dict[str, int]:
     return result
 
 
-def recent_changes(db: Session, limit: int = 8) -> list[tuple[ContentChange, Item, Account]]:
-    rows = db.execute(
-        select(ContentChange, Item, Account)
-        .join(Item, Item.id == ContentChange.item_id)
-        .join(Account, Account.id == ContentChange.actor_account_id)
-        .order_by(ContentChange.created_at.desc(), ContentChange.id.desc()).limit(limit)
-    ).all()
+def recent_changes(db: Session, limit: int = 8, item_id: int | None = None):
+    stmt = (select(ContentChange, Item, Account)
+            .join(Item, Item.id == ContentChange.item_id)
+            .join(Account, Account.id == ContentChange.actor_account_id))
+    if item_id is not None:
+        stmt = stmt.where(ContentChange.item_id == item_id)
+    rows = db.execute(stmt.order_by(ContentChange.created_at.desc(), ContentChange.id.desc()).limit(limit)).all()
     return [(c, i, a) for c, i, a in rows]
-
-
-def update_item(db: Session, item: Item, actor: Account, data: dict[str, str]) -> list[str]:
-    """Apply a validated change and log it. Returns the names of the fields that changed."""
-    new = validate(data)
-    before = {field: getattr(item, field) for field in EDITABLE_FIELDS}
-    changed = [field for field in EDITABLE_FIELDS if (before[field] or "") != (new[field] or "")]
-    if not changed:
-        return []
-
-    for field in changed:
-        setattr(item, field, new[field])
-    now = datetime.utcnow()
-    item.updated_at = now
-    item.updated_by = actor.id
-
-    if "status" in changed:
-        action = {"published": "publish", "archived": "archive"}.get(new["status"], "update")
-    else:
-        action = "update"
-    db.add(ContentChange(
-        item_id=item.id,
-        actor_account_id=actor.id,
-        action=action,
-        changed_fields={"fields": changed},
-        before_json={f: before[f] for f in changed},
-        after_json={f: new[f] for f in changed},
-        created_at=now,
-    ))
-    db.commit()
-    return changed
 
 
 def label_for_status(status: str) -> str:

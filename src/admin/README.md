@@ -1,7 +1,7 @@
 # NatyaSutra admin
 
 A plain web app for the content team: sign in with an email address and a 6-digit code,
-then edit classes and content, see the people credited on them, and manage who can sign in.
+then manage classes (their details, videos, trailer and prices), articles and news, the people credited on them, and who can sign in.
 
 It is built for people who are not technical:
 - Plain words everywhere ("Live on the site", not "published").
@@ -61,11 +61,24 @@ and a sign-in and edit as the row-only app user (`.github/workflows/ci.yml`).
 
 | Path | What it is |
 |---|---|
-| `app/main.py` | Routes and page logic |
+| `app/main.py` | Routes and page logic: Classes (`/classes`), Articles (`/articles`), People, Who can sign in |
 | `app/auth.py` | Email and 6-digit code sign-in, lock-out, expiry, and the login log |
 | `app/security.py` | Code generation, keyed hashing, CSRF tokens, IP hashing |
-| `app/content.py` | Listing and changing items, and writing the change history |
+| `app/classes.py` | Classes: publish checklist, details, videos, trailer, prices |
+| `app/articles.py` | Articles and news: validation and editing |
+| `app/content.py` | Shared labels, validation and the change history |
 | `app/mailer.py` | Sends the code by SMTP (Brevo in production) |
 | `app/models.py` | The tables the app reads and writes, mapped to the DDL in `db/ddl` |
 | `app/templates/` | The pages. Plain HTML with Jinja2 |
 | `app/static/admin.css` | Styles. No build step |
+
+## Classes and articles
+
+- **Classes** have four tabs: Details, Videos, Pricing and History. A checklist beside them shows
+  what is still needed before the class can go live. A class needs a teacher, a live video and a
+  price. A description, a free preview and a trailer are recommended.
+- **Prices** are set by superadmins only. Admins can see them. Each save keeps the old price in the
+  history.
+- **A trailer** belongs to one class only, and must be a video in that class.
+- **Articles and news** are a separate area. Media coverage needs a source name and a link that
+  starts with https://.
