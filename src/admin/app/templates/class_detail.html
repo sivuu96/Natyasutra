@@ -55,6 +55,29 @@
   <p class="hint">Leave empty for a recorded class that people can start at any time.</p>
   {% if 'programme.update' in perms %}<div class="actions"><button class="btn" type="submit">Save dates</button></div>{% endif %}
 </form>
+
+{% if 'programme.publish' in perms %}
+<h2>Remove or delete this class</h2>
+<div class="card stack">
+  {% if item.status != 'archived' %}
+  <p><strong>Remove from the site</strong> hides the class from visitors. It is kept, with its history and sales,
+    and can be brought back by changing "Is it live on the site?".</p>
+  <div>{{ ui.post_button('/classes/' ~ item.id ~ '/remove', 'Remove from the site', 'btn-danger',
+         'Remove this class from the site? It is kept and can be brought back.') }}</div>
+  {% else %}
+  <p>This class is removed from the site. To bring it back, change "Is it live on the site?" above and save.</p>
+  {% endif %}
+  {% if delete_blockers %}
+  <p class="muted">It can't be deleted because it has {{ delete_blockers|join(', ') }}. Removing it keeps those
+    records correct.</p>
+  {% else %}
+  <p><strong>Delete</strong> is for a class made by mistake. It has never been sold, so nothing depends on it.
+    It disappears from the admin and the site.</p>
+  <div>{{ ui.post_button('/classes/' ~ item.id ~ '/delete', 'Delete this class', 'btn-danger',
+         'Delete "' ~ item.title ~ '"? It will disappear from the admin and the site.') }}</div>
+  {% endif %}
+</div>
+{% endif %}
 {% endif %}
 
 {% if tab == 'videos' %}

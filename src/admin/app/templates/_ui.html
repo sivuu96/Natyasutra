@@ -70,7 +70,7 @@
 {% macro status_badge(status) -%}<span class="badge badge-{{ status }}">{{ status_label(status) }}</span>{%- endmacro %}
 
 {% macro post_button(action, text, cls='btn', confirm='', hidden={}) -%}
-<form method="post" action="{{ action }}" class="inline" {% if confirm %}onsubmit="return confirm('{{ confirm|e }}');"{% endif %}>
+<form method="post" action="{{ action }}" class="inline" {% if confirm %}onsubmit="return confirm({{ confirm|tojson|forceescape }});"{% endif %}>
   {{ csrf_input() }}
   {% for k, v in hidden.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
   <button class="{{ cls }}" type="submit">{{ text }}</button>

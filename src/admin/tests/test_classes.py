@@ -141,3 +141,37 @@ def test_bad_price_inputs_get_a_plain_message(db, people):
     with pytest.raises(ValidationError, match="how long access lasts"):
         svc.set_price(db, cls, people["superadmin"], {"access": "subscription", "price": "500",
                                                      "period_value": "", "period_unit": "months"})
+
+
+def test_a_class_never_sold_can_be_deleted(db, people):
+    from app import items
+    cls = make_class(db, people["admin"], "Made by mistake")
+    assert items.delete_blockers(db, cls.id) == []
+    items.delete_item(db, cls, people["admin"])
+    db.expire_all()
+    assert db.get(Item, cls.id).deleted_at is not None  # the row and its history stay
+    assert cls.id not in [r.item.id for r in svc.list_classes(db)]
+    assert cls.id not in [r.item.id for r in svc.list_classes(db, status="archived")]
+    with pytest.raises(LookupError):
+        svc.get_class(db, cls.id)
+    assert db.query(ContentChange).filter_by(item_id=cls.id, action="delete").count() == 1
+
+
+def test_a_sold_class_can_only_be_removed_and_then_leaves_the_main_list(db, world):
+    from app import items
+    cls, admin = world["class"], people_admin(db)
+    blockers = items.delete_blockers(db, cls.id)
+    assert "1 order" in blockers and "1 review" in blockers
+    with pytest.raises(ValidationError) as refused:
+        items.delete_item(db, cls, admin)
+    assert "Remove it from the site instead" in str(refused.value)
+    db.expire_all()
+    assert db.get(Item, cls.id).deleted_at is None
+    items.archive(db, db.get(Item, cls.id), admin)
+    assert cls.id not in [r.item.id for r in svc.list_classes(db)]
+    assert cls.id in [r.item.id for r in svc.list_classes(db, status="archived")]
+
+
+def people_admin(db):
+    from app.models import Account
+    return db.query(Account).filter_by(email="anitha@invis.in").one()

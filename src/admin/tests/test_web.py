@@ -128,3 +128,27 @@ def test_videos_tab_shows_order_preview_trailer_and_price(db, refs):
     assert page.index("Lesson one") < page.index("Lesson two")
     pricing = client.get(f"/classes/{cls.id}?tab=pricing").text
     assert "₹500 for 1 year" in pricing
+
+
+def test_a_class_can_be_removed_or_deleted_from_its_details_tab(db, refs):
+    admin = make_account(db, "anitha@invis.in", "admin")
+    keep = make_class(db, admin, "Guru's Kathak")
+    gone = make_class(db, admin, "Made by mistake")
+    sign_in("anitha@invis.in")
+    details = client.get(f"/classes/{keep.id}").text
+    assert "Remove from the site" in details and "Delete this class" in details
+    assert r"confirm(&#34;Delete \&#34;Guru\u0027s Kathak\&#34;? It will" in details  # quotes can't break the script
+
+    token = token_for(f"/classes/{keep.id}")
+    response = client.post(f"/classes/{keep.id}/remove", data={"csrf_token": token}, follow_redirects=True)
+    assert "Removed from the site" in response.text
+    listed = client.get("/classes").text
+    assert "Guru&#39;s Kathak" not in listed and "Made by mistake" in listed
+    assert "Guru&#39;s Kathak" in client.get("/classes?status=archived").text
+
+    token = token_for(f"/classes/{gone.id}")
+    response = client.post(f"/classes/{gone.id}/delete", data={"csrf_token": token}, follow_redirects=False)
+    assert response.status_code == 303 and response.headers["location"] == "/classes"
+    assert "Made by mistake" in client.get("/classes").text  # the flash names it once
+    assert "Made by mistake" not in client.get("/classes").text
+    assert client.get(f"/classes/{gone.id}").status_code == 404

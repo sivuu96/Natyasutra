@@ -18,8 +18,8 @@ from sqlalchemy.orm import Session
 from app.content import STATUS_LABELS, VISIBILITY_LABELS, ValidationError, log_change, require_choice, require_text
 from app.models import (
     Account, Article, Collection, ContentSection, Contributor, CouponItem, DimCategory, DimLanguage,
-    DimRole, DimSectionType, Item, ItemCategory, ItemContributor, ItemMedia, ItemTag, Media, Membership,
-    OrderItem, Product, Tag,
+    DimRole, DimSectionType, Entitlement, Item, ItemCategory, ItemContributor, ItemMedia, ItemTag, Media,
+    Membership, OrderItem, Payout, Product, RatingReview, Tag,
 )
 
 
@@ -556,6 +556,33 @@ def archive(db: Session, item: Item, actor: Account) -> None:
     if item.status != "archived":
         log_change(db, item, actor, {"status": (item.status, "archived")})
         item.status = "archived"
+    db.commit()
+
+
+def delete_blockers(db: Session, item_id: int) -> list[str]:
+    """Why an item can't be deleted, in plain words. Empty means it has never been sold or used by a customer."""
+    def count(stmt) -> int:
+        return db.execute(stmt).scalar_one()
+    checks = [
+        (count(select(func.count()).select_from(OrderItem).where(OrderItem.item_id == item_id)), "order", "orders"),
+        (count(select(func.count()).select_from(Entitlement).where(Entitlement.item_id == item_id)),
+         "person with access", "people with access"),
+        (count(select(func.count()).select_from(RatingReview).where(RatingReview.item_id == item_id)),
+         "review", "reviews"),
+        (count(select(func.count()).select_from(Payout).where(Payout.project_item_id == item_id)), "payout", "payouts"),
+        (count(select(func.count()).select_from(CouponItem).where(CouponItem.item_id == item_id)), "coupon", "coupons"),
+    ]
+    return [f"{n} {one if n == 1 else many}" for n, one, many in checks if n]
+
+
+def delete_item(db: Session, item: Item, actor: Account) -> None:
+    """Delete an item that was never sold: it leaves the admin and the site. The row and its history stay."""
+    blockers = delete_blockers(db, item.id)
+    if blockers:
+        raise ValidationError(f"This can't be deleted because it has {', '.join(blockers)}. "
+                              "Remove it from the site instead; it is kept with its history.")
+    log_change(db, item, actor, {"status": (item.status, "archived"), "deleted": (None, "yes")}, action="delete")
+    item.status, item.deleted_at = "archived", datetime.utcnow()
     db.commit()
 
 

@@ -14,7 +14,9 @@
   <a href="/classes" class="{{ 'current' if not attention and not status }}">All classes</a>
   <a href="/classes?attention=1" class="{{ 'current' if attention }}">
     Need attention {% if needs_attention %}<span class="count">{{ needs_attention }}</span>{% endif %}</a>
+  <a href="/classes?status=archived" class="{{ 'current' if status == 'archived' and not attention }}">Removed</a>
 </nav>
+{% if not status and not attention %}<p class="muted">Classes removed from the site are not listed here. Open "Removed" to see them.</p>{% endif %}
 
 <form method="get" action="/classes" class="filters">
   <input type="hidden" name="attention" value="{{ '1' if attention else '' }}">

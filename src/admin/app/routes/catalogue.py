@@ -258,6 +258,8 @@ def class_detail(request: Request, item_id: int, tab: str = "details", q: str = 
         extra["video_q"] = q
     if tab == "history":
         extra["history"] = content.recent_changes(db, limit=60, item_id=item_id)
+    if tab == "details":
+        extra["delete_blockers"] = items.delete_blockers(db, item_id)
     return page(request, "class_detail.html", me=me, tab=tab, tabs=CLASS_TABS, base=f"/classes/{item_id}",
                 schedule_fields=SCHEDULE_FIELDS, schedule_values=values_from(detail["collection"], SCHEDULE_FIELDS),
                 **{**detail, **extra})
@@ -278,6 +280,32 @@ def class_save_details(request: Request, item_id: int, form: FormData = Depends(
         _check_publish(request, item, form)
         classes_svc.update_details(db, item, me, form)
     return _class_action(request, db, item_id, "details", save, "Saved.")
+
+
+@router.post("/classes/{item_id}/remove")
+def class_remove(request: Request, item_id: int, form: FormData = Depends(posted),
+                 me: Account = Depends(require(PUBLISH)), db: Session = Depends(get_db)):
+    return _class_action(request, db, item_id, "details", lambda item: items.archive(db, item, me),
+                         "Removed from the site. It is kept, with its history, and can be brought back "
+                         "by changing \"Is it live on the site?\".")
+
+
+@router.post("/classes/{item_id}/delete")
+def class_delete(request: Request, item_id: int, form: FormData = Depends(posted),
+                 me: Account = Depends(require(PUBLISH)), db: Session = Depends(get_db)):
+    try:
+        item = classes_svc.get_class(db, item_id)
+    except LookupError:
+        raise not_found("class")
+    title = item.title
+    try:
+        items.delete_item(db, item, me)
+    except ValidationError as exc:
+        db.rollback()
+        flash(request, str(exc), "error")
+        return redirect(f"/classes/{item_id}?tab=details")
+    flash(request, f"“{title}” has been deleted.")
+    return redirect("/classes")
 
 
 @router.post("/classes/{item_id}/videos/add")

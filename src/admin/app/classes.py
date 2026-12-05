@@ -220,6 +220,8 @@ def list_classes(db: Session, q: str = "", status: str = "", attention_only: boo
         stmt = stmt.where(Item.title.like(f"%{q.strip()}%"))
     if status in STATUS_LABELS:
         stmt = stmt.where(Item.status == status)
+    else:  # removed classes show only when asked for
+        stmt = stmt.where(Item.status != "archived")
     if category_id:
         stmt = stmt.where(Item.id.in_(select(ItemCategory.item_id).where(ItemCategory.category_id == category_id)))
     if teacher_id:
