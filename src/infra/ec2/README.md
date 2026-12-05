@@ -256,6 +256,10 @@ Expected output on dev: `Applied: 001_auth.sql, 002_content.sql, 003_seed.sql`, 
 - A database loaded before the video-audio fix (dev, 2026-12-05) has its audio on videos without
   file names. `db/repair_video_audio.py` fills them in (about 10,300 rows; a second run changes
   nothing). Run it like the load, or with `repair-video-audio` as the first line of the request file.
+- A database loaded before the class-teacher fix (dev, 2026-12-05) has most classes without a main
+  teacher: the old site kept the teacher in `tb_programme_artist`, and the load filed those as
+  co-teachers. `db/repair_class_teachers.py` promotes them (137 classes; a second run changes
+  nothing). Request file action: `repair-class-teachers`.
 - Read `/home/natya/migration-report.json` before go-live: every excluded, held and
   to-review row. The business decisions behind those lists are in
   `studio/docs/content-model.md`. Then drop the legacy copy, which holds personal data, and

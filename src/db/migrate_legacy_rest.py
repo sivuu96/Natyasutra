@@ -357,21 +357,40 @@ def migrate_class_extras(legacy: Connection, target: Connection, ctx: Context, r
         order[item] += 1
         rep.counts["class_extra_section"] += 1
 
-    skipped = 0
-    for a in rows(legacy, "SELECT * FROM tb_programme_artist ORDER BY programme_id, id"):
-        if str(a["status"]) != "1":
-            skipped += 1            # removed in the old admin
-            continue
-        item, person = ctx.item("tb_programme", a["programme_id"]), ctx.person("tb_guru_basics", a["guru_id"])
-        if item is None or person is None:
-            rep.exclude("tb_programme_artist", a["id"], "programme or guru not loaded")
-            continue
-        primary = target.execute(text(
-            "SELECT 1 FROM cnt_item_contributor WHERE item_id = :i AND contributor_id = :c AND role_id = :r"),
-            {"i": item, "c": person, "r": ctx.roles["primary"]}).first()
-        if not primary and credit(target, ctx, item, person, "co_teacher", 1):
-            rep.counts["class_co_teacher"] += 1
-    rep.counts["skipped_removed_co_teacher_links"] = skipped
+    # Teachers. tb_programme.guru_id is empty on most classes; the old site kept the teacher in
+    # tb_programme_artist. The first active link becomes the main teacher when the class has none.
+    skipped = rows(legacy, "SELECT COUNT(*) AS n FROM tb_programme_artist WHERE status <> 1")[0]["n"]
+    for programme_id, links in teacher_links(legacy).items():
+        item = ctx.item("tb_programme", programme_id)
+        for link_id, guru_id in links:
+            person = ctx.person("tb_guru_basics", guru_id)
+            if item is None or person is None:
+                rep.exclude("tb_programme_artist", link_id, "programme or guru not loaded")
+                continue
+            if main_teacher(target, ctx, item) is None:
+                credit(target, ctx, item, person, "primary", 0)
+                rep.counts["class_teacher_from_links"] += 1
+                if len(links) > 1:
+                    rep.flag("tb_programme", programme_id, f"{len(links)} teachers linked and none named as main; "
+                                                           "the first linked was made the main teacher. Check it")
+            elif main_teacher(target, ctx, item) != person and credit(target, ctx, item, person, "co_teacher", 1):
+                rep.counts["class_co_teacher"] += 1
+    rep.counts["skipped_removed_co_teacher_links"] = int(skipped)
+
+
+def teacher_links(legacy: Connection) -> dict[int, list[tuple[int, int]]]:
+    """Each class's active teacher links, oldest first: {programme_id: [(link_id, guru_id), ...]}."""
+    links: dict[int, list[tuple[int, int]]] = defaultdict(list)
+    for a in rows(legacy, "SELECT id, programme_id, guru_id FROM tb_programme_artist WHERE status = 1 "
+                          "ORDER BY programme_id, id"):
+        links[int(a["programme_id"])].append((int(a["id"]), int(a["guru_id"])))
+    return links
+
+
+def main_teacher(target: Connection, ctx: Context, item_id: int) -> int | None:
+    row = target.execute(text("SELECT contributor_id FROM cnt_item_contributor WHERE item_id = :i AND role_id = :r"),
+                         {"i": item_id, "r": ctx.roles["primary"]}).first()
+    return row[0] if row else None
 
 
 def migrate_free_classes(legacy: Connection, target: Connection, ctx: Context, rep: Report) -> None:

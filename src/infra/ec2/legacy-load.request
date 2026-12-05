@@ -1,6 +1,7 @@
-repair-video-audio
+repair-class-teachers
 # Pushing a change to this file on v1 (dev) or main (production) runs the action on line 1 on that
 # branch's instance: .github/workflows/legacy-load.yml.
-#   load                the second legacy load (refuses to run twice)
-#   repair-video-audio  gives the audio on videos their file names (safe to repeat)
-# Dev: load run 2026-12-05; repair-video-audio requested 2026-12-05.
+#   load                   the second legacy load (refuses to run twice)
+#   repair-video-audio     gives the audio on videos their file names (safe to repeat)
+#   repair-class-teachers  makes each class's linked teacher its main teacher (safe to repeat)
+# Dev: load and repair-video-audio run 2026-12-05; repair-class-teachers requested 2026-12-05.

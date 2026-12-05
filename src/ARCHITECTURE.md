@@ -555,6 +555,10 @@ and the audio on videos (about 420) load with storage keys `legacy/<area>/<file 
 themselves still have to be copied over (open questions, "Legacy data: action items").
 `db/repair_video_audio.py` fills in the audio keys on a database loaded before they were kept.
 
+**A class's teacher is in `tb_programme_artist`.** `tb_programme.guru_id` is empty on 146 of 184
+classes. The second load makes the first active link the main teacher when a class has none, and
+the rest co-teachers. `db/repair_class_teachers.py` does the same on a database loaded before that.
+
 The rules behind both loads are in `studio/docs/content-model.md`, section 6.
 
 ## 8. Deploying a change

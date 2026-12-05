@@ -112,7 +112,8 @@ jobs:
           print({key: len(value) for key, value in report.items() if isinstance(value, list)})
           counts = report["counts"]
           for key in ("album", "track", "split_rule", "coupon", "photo_gallery", "product", "contributor_profile",
-                      "country", "dance_form_page", "item_image", "video_trailer", "cms_archive_menu"):
+                      "country", "dance_form_page", "item_image", "video_trailer", "cms_archive_menu",
+                      "class_teacher_from_links"):
               assert counts.get(key), f"the second load loaded no {key}"
           PY
           # It must refuse to run twice.

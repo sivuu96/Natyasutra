@@ -26,6 +26,8 @@ from app.security import csrf_matches, new_csrf_token
 
 HERE = Path(__file__).parent
 templates = Jinja2Templates(directory=HERE / "templates")
+# A missing value prints nothing, not the word "None". Set before any template is compiled.
+templates.env.finalize = lambda value: "" if value is None else value
 
 
 def _static_url(name: str) -> str:

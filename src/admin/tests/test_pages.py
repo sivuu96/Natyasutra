@@ -1,6 +1,8 @@
 """Every page opens, with real-looking data behind it, for a superadmin and for a plain admin."""
 
+import html
 import re
+from urllib.parse import urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
@@ -55,17 +57,71 @@ def pages(w) -> list[str]:
     return paths
 
 
+# What a reader must never see. Checked on the text the browser shows, without tags or form fields.
+DISPLAY_BUGS = {
+    # A template tag that wasn't run.
+    "template syntax": re.compile(r"\{\{|\{%"),
+    # A dict key that shares a method's name (now.items) prints the method; other Python reprs.
+    "python object": re.compile(r"built-in method|bound method|<function |object at 0x|Decimal\(|datetime\.(date|datetime)\("),
+    # A missing value joined into text with ~ (a plain None prints nothing). "None ticked" is real text.
+    "missing value": re.compile(r"\bNone\b(?! ticked| on file)|\bUndefined\b|\bnan\b"),
+    # Markup built as a string is escaped, and shows as text.
+    "escaped markup": re.compile(r"<\s*/?\s*(input|button|form|select|label|span|div|p|br|a|strong|em|li|iframe)\b[^>]*>", re.I),
+    # Text escaped twice shows its entities.
+    "entity": re.compile(r"&(amp|lt|gt|quot|nbsp|#\d+|#x[0-9a-f]+);", re.I),
+    # UTF-8 read as Latin-1.
+    "mojibake": re.compile(r"Ã.|â€|�"),
+}
+
+
+def display_bugs(page: str) -> list[str]:
+    text = re.sub(r"<(script|style|textarea|select)\b.*?</\1>", " ", page, flags=re.S | re.I)
+    text = html.unescape(re.sub(r"<[^>]+>", " ", text))
+    found = []
+    for name, rx in DISPLAY_BUGS.items():
+        for m in rx.finditer(text):
+            found.append(f"{name}: ...{' '.join(text[max(0, m.start() - 50):m.end() + 50].split())}...")
+    return found
+
+
+def test_display_checks_catch_the_bugs_they_are_for():
+    assert display_bugs("<p>&lt;built-in method items of dict object at 0x7e&gt;</p>")
+    assert display_bugs('<p>&lt;input type="hidden" name="status"&gt;</p>')
+    assert display_bugs("<p>Paid 20 Jun 2023, reference None</p>")
+    assert display_bugs("<p>Tom &amp;amp; Jerry</p>") and display_bugs("<p>CafÃ©</p>")
+    assert not display_bugs('<p>None ticked means any state.</p><textarea>&lt;p&gt;</textarea><input value="None">')
+
+
 def test_every_page_opens_for_a_superadmin(db, world):
     sign_in("sudheesh@invis.in")
     for path in pages(world):
         response = client.get(path)
         assert response.status_code == 200, f"{path}: {response.status_code} {response.text[:300]}"
-        assert "{{" not in response.text and "{%" not in response.text, path
-        assert ">None<" not in response.text and "Undefined" not in response.text, path
-        # A dict key that shares a method's name (now.items) prints the method instead of the value.
-        assert "built-in method" not in response.text and "bound method" not in response.text, path
-        # Markup built as a string gets escaped and shows up as text on the page.
-        assert not re.search(r"&lt;(input|button|form|select|label|span|div)\b", response.text), path
+        assert not display_bugs(response.text), (path, display_bugs(response.text))
+
+
+def test_every_linked_page_reads_cleanly(db, world):
+    """Follows the links on every page, as a person would, up to 5 pages per kind of address."""
+    sign_in("sudheesh@invis.in")
+    queue, seen, per_kind = list(pages(world)), set(), {}
+    while queue:
+        path = queue.pop(0)
+        parts = urlsplit(path)
+        kind = re.sub(r"\d+", "N", parts.path) + "?" + re.sub(r"=[^&]*", "", parts.query)
+        if path in seen or per_kind.get(kind, 0) >= 5:
+            continue
+        seen.add(path)
+        per_kind[kind] = per_kind.get(kind, 0) + 1
+        response = client.get(path)
+        assert response.status_code == 200, f"{path}: {response.status_code}"
+        if "text/html" not in response.headers.get("content-type", ""):
+            continue
+        assert not display_bugs(response.text), (path, display_bugs(response.text))
+        for href in re.findall(r'href="(/[^"#]*)"', response.text):
+            href = html.unescape(href)
+            if not re.match(r"/(logout|static)|.*\.csv", href):
+                queue.append(href)
+    assert len(seen) > 100, len(seen)
 
 
 def test_sales_export_is_a_csv(db, world):

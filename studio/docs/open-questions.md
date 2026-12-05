@@ -176,7 +176,7 @@ per table, so they are listed separately at the end.
 | 9 | Class packages with no validity, or zero | Without one, access would never end, or end at once | The validity for each |
 | 7 | Revenue split settings that end the day before they start | They never applied on the old site, and the new database rejects them | Confirm they can be dropped |
 
-**To review: 439 entries, all loaded.**
+**To review: 441 entries, all loaded.**
 
 | Rows | What | What to do |
 |---|---|---|
@@ -184,12 +184,20 @@ per table, so they are listed separately at the end.
 | 18 | Revenue split settings that take 100% or more off the top (for example 122%), leaving nothing to share | Did the old site apply off-the-top heads one after another, or each from the full price? (21) |
 | 13 | Album packages with no rupee price | Loaded as inactive. Price them, or leave them off |
 | 15 | Coupons: none had a code on the old site, so each got `LEGACY<id>`; 4 were given to chosen students who aren't in the dump | Set real codes before use; assign the 4 again |
+| 2 | Classes with several teachers linked and none named as main (legacy 42 with 6, legacy 58 with 2) | The first linked was made the main teacher. Check it is the right one |
 | 24 | Free classes whose typed teacher or dance form matches nothing in our lists | Set the teacher and dance form on each class |
 | 8 | Gallery videos with no link | Find the link, or remove them |
 | 3 | Pages with a YouTube link in their text | Add the video as media on the page |
 | 3 | The students in the dump | Their old passwords are not carried over. They must set a new one |
 | 1 | A music category code used twice | Renamed with a number; rename it if it matters |
 | 4 | Files still on the old server: images, photos, tracks, and audio on videos | Part B |
+
+**Classes that still show "needs attention".** The first loads left most classes with no main teacher,
+because the old site kept the teacher in `tb_programme_artist`, not on the class. That is fixed (175 of 177
+classes now have one). What remains reflects the old site's content, not the migration: 55 draft classes
+with no live video, 10 published classes whose packages have no rupee price (the Held table), 11 free
+classes whose typed teacher matched no one, and 2 classes with no teacher in the old data ("Webinar", a
+draft, and an archived class).
 
 *Asking:* the decisions in the Held table, and confirming video 3 as test data. The rest are content tasks for
 the team, done in the admin. *Affects:* the two load scripts and their reports.
