@@ -42,6 +42,14 @@ The numbers point to the questions below that would settle each one.
   needed once customers can sign in.
 - Discussions and evaluations: on hold (33).
 
+**Found when checking the finished model against the plan and vision** (entries 49 to 55)
+- Fields the PDF names for content that no table has: guru lineage and teaching style, article author and
+  difficulty, and the learning-state fit that feeds the recommendation score (49 to 51).
+- Not built, by decision or by omission: MFA and token tables, a consent history, a saved wishlist, and the
+  PDF's other log tables (52 to 55).
+- Also still open from the same check: discussions and evaluations (33), renewal reminders (14), refunds (15),
+  stock (17) and the archive list (39).
+
 **Differences from the architecture PDF**
 - 99 tables here against the PDF's 113. The PDF's full list is in an addendum that is not in the repository (2).
 - The archive has 8 tables, not 16 (39).
@@ -175,3 +183,38 @@ The numbers point to the questions below that would settle each one.
 47. **Journey steps.** *Today:* defined in code, as the PDF says. *Asking:* when do they become a table that
     the business can edit?
 48. **The conversation agent.** Its configuration table is deferred in the PDF, and is not created.
+
+## Gaps found against the plan and vision
+
+Found by checking the finished 99-table model against the architecture PDF and the auth design. Entries 33, 14,
+15, 17 and 39 above cover the other gaps from the same check.
+
+49. **Guru lineage, specialisations and teaching style.** The PDF's content model lists them for a guru, and its
+    guru block shows "biography, lineage, teaching philosophy". *Today:* `usr_contributor_profiles` has a short
+    biography, longer text is in `usr_contributor_descriptions`, and the dance forms taught are in
+    `usr_contributor_categories`. Lineage and teaching style have no field. *Asking:* do they need their own fields,
+    for example to search or filter on, or are they sections of the biography? *Affects:*
+    `usr_contributor_profiles`.
+50. **Article author and difficulty.** The PDF's article lists both. *Today:* `cnt_article` has neither. The
+    contributor roles have no `author` role, and only classes carry a level. *Asking:* is the author a
+    contributor from our list, or free text? Does an article's difficulty use the same levels as classes?
+    *Affects:* `cnt_article`, `dim_contributor_role`.
+51. **Learning-state fit for content.** The recommendation score gives `learning_state_fit` 25% of its weight, and
+    the PDF lists it, with `beginner_friendly`, as metadata for content. It marks both as deferred for programmes
+    and videos until the content strategy is decided. *Today:* neither is modelled. Popularity comes from
+    `cnt_item_stats`. *Asking:* once the content strategy is decided, should the fit be a link between an item and
+    the learning states it suits, or an attribute? *Affects:* `cnt_attribute`, `dim_attribute_key`, or a new link table.
+52. **MFA and tokens.** The auth design had `usr_mfa_factors`, `usr_mfa_recovery_codes` and `usr_tokens`, with
+    two-factor sign-in required for admins and contributors. *Today:* none exists. You decided the emailed PIN is
+    enough for admins. *Asking:* is it also enough for contributors when they start signing in? Customer sign-up,
+    activation and password reset will need `usr_tokens` when the customer site is built.
+53. **Consent history.** The auth design asks for a consent record and a retention rule. *Today:* a status and a
+    timestamp on each visitor, and a proposed 12 months. *Asking:* do we need a history of consent changes (what
+    was agreed, when, and under which version of the policy)? *Affects:* `ctx_visitors`.
+54. **Saved wishlist.** The PDF records wishlist adds and removals as signals. *Today:* they would be events in
+    `eng_events`, and no table holds a saved wishlist. *Asking:* does a wishlist need to persist and show on the
+    site? If so it needs a table.
+55. **Other log tables.** The PDF's audit logs total six, and it names login history, activity and order status
+    history. *Today:* four, `log_login_attempts`, `log_admin_actions`, `log_content_changes` and
+    `log_order_status`, with customer activity in `eng_events`. *Asking:* what are the other logs the PDF counts?
+    The addendum that lists them is missing (2).
