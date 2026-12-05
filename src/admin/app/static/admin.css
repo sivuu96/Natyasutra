@@ -181,7 +181,14 @@ button[disabled] { opacity: 0.45; cursor: not-allowed; }
 .hint { color: var(--muted); font-size: 0.92rem; margin: 0.1rem 0 0; }
 .req { color: var(--error); }
 label.check { display: flex; align-items: center; gap: 0.5rem; font-weight: 500; margin-top: 0.4rem; }
-label.check input, .checks input { width: auto; }
+label.check input:not([type="checkbox"]), .checks input:not([type="checkbox"]) { width: auto; }
+input[type="checkbox"], input[type="radio"] {
+  width: 1.4rem; min-width: 0; height: 1.4rem; margin: 0; padding: 0; flex: none;
+  accent-color: var(--brand); cursor: pointer;
+}
+label.check { cursor: pointer; }
+/* In a filter bar, sit level with the fields and clear of the button. */
+.filters label.check { align-self: end; min-height: 3.1rem; margin: 0 0.6rem; }
 fieldset.checks { border: 2px solid var(--line); border-radius: 8px; padding: 0.6rem 0.9rem; display: flex; flex-wrap: wrap; gap: 0.2rem 1.2rem; }
 .filters > div { display: flex; flex-direction: column; gap: 0.2rem; }
 .inline-row .grow { flex: 1; }
