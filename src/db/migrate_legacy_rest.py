@@ -492,19 +492,26 @@ def migrate_music(legacy: Connection, target: Connection, ctx: Context, rep: Rep
 
     # The audio attached to videos (decision 1, option A): its own media row, linked to the video.
     order: dict[int, int] = defaultdict(int)
+    audio_files: set[str] = set()
     for m in rows(legacy, "SELECT * FROM tb_music ORDER BY item_id, id"):
         video = ctx.item("tb_video", m["item_id"]) if str(m["item_type"]) == "1" else None
         if video is None:
             rep.exclude("tb_music", m["id"], f"video {m['item_id']} not loaded (test video)")
             continue
         source, ref = r.url_source(m["url"])
+        key = None
+        if ref is None and (name := r.bare_file_name(m["url"])):
+            source, key = "upload", _file_key("audio", name)   # a file on the old server
+            audio_files.add(key)
         audio = new_media(target, ctx, "audio", source, _text(m["title"], 255) or f"Audio {m['id']}", m["status"],
-                          "tb_music", m["id"], external_ref=ref)
+                          "tb_music", m["id"], external_ref=ref, storage_key=key)
         target.execute(text(
             "INSERT INTO cnt_item_media (item_id, media_id, role, display_order) VALUES (:i, :m, 'audio', :o)"),
             {"i": video, "m": audio, "o": order[video]})
         order[video] += 1
         rep.counts["video_audio"] += 1
+    rep.flag("tb_music", None, f"{len(audio_files)} audio files on videos are still on the old server (storage keys "
+                               "legacy/audio/...). Copy them to the new file store; confirm their folder there")
 
     # Listening history. Rows with a user would be playlists, but those users are not in the dump.
     events, missing_users = [], 0

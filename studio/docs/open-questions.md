@@ -13,17 +13,9 @@ Read this first. These are the places where a table may be built on a guess, or 
 The numbers point to the questions below that would settle each one.
 
 **Not yet checked**
-- **No MySQL run.** None of `004` to `014` has been applied to a MySQL server by this work. The tests check the
-  files without a database (shape, keys, seed data, parsing as MySQL). The CI job on real MySQL 8.4 is the first
-  real test, and a file that fails partway leaves partial tables behind, because MySQL does not roll back schema
-  changes.
-- **The legacy load covers what the dump holds.** `db/migrate_legacy.py` and `db/migrate_legacy_rest.py` load
-  every table with data, except those linked to students or purchases that the dump doesn't have, and 20 failed
-  password sign-ins (no matching outcome in the new sign-in log, and mostly IP addresses). The 3,984 image,
-  photo and track files are referenced as `legacy/<area>/<file>` and still have to be copied from the old server. Old split
-  settings that take 100% or more off the top (18 of them, "Marketing Expense" at 100%) load as they were and
-  are listed in the report: did the old site apply off-the-top deductions one after another, or each from the
-  full price? Coupons had no codes, so each got a `LEGACY<id>` code.
+- **The legacy load covers what the dump holds.** Both loads have run on real MySQL 8.4, in CI and on dev. What
+  is still missing (business data, media files) and every row set aside, with the reason, are in "Legacy data:
+  action items" below.
 - **No real order history** (question 1). Orders, payments and revenue are designed from column layouts and can
   only be tested on generated rows.
 
@@ -59,6 +51,149 @@ The numbers point to the questions below that would settle each one.
 - The archive has 8 tables, not 16 (39).
 - Journey steps and the conversation agent's configuration are deliberately not tables, as the PDF says (47, 48).
 
+## Legacy data: action items
+
+Where the move from the old database stands, and what is needed to finish it. Both loads have run on dev
+(5 December 2026): 9,369 rows from `db/migrate_legacy.py` and 34,312 from `db/migrate_legacy_rest.py`. Every
+row in the dump was either loaded or listed in a report with its reason (part C). Three things remain: the
+business data the dump doesn't have (A), the media files (B), and decisions on the rows set aside (C).
+
+### A. Data the admin needs that the dump doesn't have
+
+The dump has the catalogue but not the business history. It has 3 of the old site's students and no orders,
+payments, revenue or bank details. You hold this data separately. To make every admin screen work, we need the
+tables below. The easiest form is the same tables from the old site's live database, exported like the dump. If
+some come from somewhere else (a payment gateway report, the accounts), the minimum fields are listed.
+
+**Keep the old student ids.** About 2,600 rows already in the dump (coupon assignments, reviews, playlists,
+certificates) point at students by their old id. They load as soon as students with those ids exist. If the
+customer list comes without the old ids, those rows can't be matched.
+
+In order of priority:
+
+| Admin screen | What it needs | Old site table | Minimum fields, if not from the old database | Fills |
+|---|---|---|---|---|
+| Customers | Every student | `tb_student` (ids up to 6,873; the dump has 3) | old id, name, email, phone, country, state, joined on, active or not | `usr_accounts`, `usr_profiles` |
+| Orders | Every purchase, and what was in it | `tb_purchase_new`, `tb_purchase_items` (both empty in the dump) | order id, student id, date, each item bought (class package, album, product), price in INR or USD, coupon, status | `txn_order`, `txn_order_item` |
+| Orders: payments | Each payment and its outcome | `tb_transaction_log` (empty) | order id, gateway, gateway payment id, amount, currency, status, date | `txn_payment`, `log_order_status` |
+| Access | Who can watch what, and until when | Worked out from the purchase items and the packages already loaded | from orders: start and expiry per item, if they differ from the package validity | `txn_entitlement` |
+| Revenue per sale, Sales payouts | How each sale was split, and what was paid out | `tb_revenue_generate`, `tb_revenue_generate_sub` (empty) | sale, payee (guru or artist), head, share, amount, paid or not, paid on | `rev_revenue_entry`, `rev_revenue_line`, `rev_payout` |
+| Payee bank details | Where gurus and artists are paid | `tb_guru_bank` (empty) | contributor, account name, bank, account number, IFSC. Send these through a secure channel, never email or chat | `usr_bank_accounts` |
+| Reviews | Reviews by students | `tb_rating_review`: 163 rows waiting | none: they load once the students exist | `eng_rating_review` |
+| Coupons | Which students each coupon was given to | `tb_coupon_student_link`: 1,786 rows waiting | none: they load once the students exist | `txn_coupon_account` |
+| Playlists | Students' saved music | `tb_music_list`: 591 rows waiting | none: they load once the students exist | `cnt_collection` (playlist) |
+| Certificates | Certificates downloaded | `tb_certificate_download`: 20 rows waiting | none: need the students and purchases | `eng_certificate_download` |
+| Shipments | Deliveries of physical products | `tb_delivery_address`, `tb_delivery_details`, `tb_shipping_details`, `tb_product_delivery`: 64 rows waiting | none: need the purchases | `txn_delivery_address`, `txn_shipment` |
+| Sign-in history | Past sign-ins | `tb_student_login_log` (empty) | optional; useful only for support | `log_login_attempts` |
+
+Not needed: `tb_cart` (20 abandoned carts from 2019 with no account) and the 20 failed password sign-ins.
+
+*Asking:* (a) a full export of the live database now, so the loads can be extended and tested against real
+orders; (b) a fresh one at go-live, which both loads run against into a clean database. *Affects:*
+`db/migrate_legacy.py`, `db/migrate_legacy_rest.py`, and question 1.
+
+### B. Media files: why none have been copied yet
+
+The new database knows every file, but the files themselves have not moved. There are three reasons:
+
+1. **The dump is the database only.** It holds each file's name, such as `Sivoham.mp3`, not the file. The files
+   are in the old web server's upload folders, and we have no access to that server.
+2. **Their new home isn't set up.** The plan (engineering synopsis, "Relational and object storage") puts files
+   in S3, with an inventory recording each file's legacy location and new key. No bucket exists yet. Creating one
+   per environment, deciding who can read it, and serving it through Cloudflare are a setup task of their own.
+3. **The database is ready for them.** Every file is recorded with the key `legacy/<area>/<file name>`. If the
+   files are copied into the bucket under the same keys, nothing in the database has to change.
+
+Videos are not part of this. The 4,629 class and gallery videos are links to YouTube, Vimeo or a player, and
+stay where they are.
+
+| Files | How many | Key | Shown on |
+|---|---|---|---|
+| Video thumbnails and images | 3,493 | `legacy/video/...` | videos |
+| Class images | 349 | `legacy/programme/...` | classes |
+| Gallery photos and covers | 107 | `legacy/gallery/...` | photo galleries |
+| Article images | 49 | `legacy/article/...` | articles |
+| Album covers | 49 | `legacy/music/...` | albums |
+| Dance-form page images | 27 | `legacy/category/...` | dance-form pages |
+| Product images | 5 | `legacy/product/...` | products |
+| Page images | 3 | `legacy/page/...` | pages |
+| Music tracks | 568 (used by 8,988 tracks) | `legacy/music/...` | albums |
+| Audio on videos | about 420 (used by 10,311 audio rows) | `legacy/audio/...` | videos |
+
+About 5,070 files in all. The size is unknown until we see the folders.
+
+**A gap found while writing this, now fixed.** The first version of the second load dropped the file names of
+the audio on videos (`tb_music.url` holds a bare file name, and the load kept only web links). So on dev, about
+10,300 audio rows have no file. The load is fixed, and `db/repair_video_audio.py` fills in the missing names on
+dev without reloading.
+
+Rows that have no usable file or link, for someone to check against the old site:
+- 53 audio rows on videos with no file name, and 9 whose name has no extension (such as `sundara-syama`).
+- 350 videos whose embed code has no player link.
+- 8 gallery videos with no link.
+
+*Asking:* (a) access to the old server's upload folders, or an archive of them; (b) which folder holds each
+kind of file, especially the audio on videos; (c) agreement to create the S3 bucket for dev now and production
+later. With those, a copy script can check every key against the files and report the missing ones before
+anything goes live.
+
+### C. Rows set aside on purpose, and why
+
+The loads sort the rows they don't take as-is into three lists. **Excluded:** not loaded, and not meant to be.
+**Held:** not loaded until someone decides. **To review:** loaded, but someone should look. The full lists, with
+each row's legacy id, are in the two reports on the instance (`/home/natya/migration-report.json` and
+`/home/natya/migration-report-rest.json`). Decision numbers point to `content-model.md`, section 12.
+
+**Excluded: 1,454 report entries.** The rows tied to students or purchases missing from the dump count as one entry
+per table, so they are listed separately at the end.
+
+| Rows | What | Why |
+|---|---|---|
+| 1,296 | Audio rows on video 3 (`tb_music`) | Video 3 is a test video (your answer), so its audio goes with it. *Check:* that many audio rows on one test video is unusual. Please confirm video 3 is a test |
+| 36 | Class packages on test items (`tb_cost_package`) | They price test videos or a test class (items 1, 2 and 96) |
+| 7, 4, 3 | Test classes, test videos, and the class-video links to them | Your answer: test data |
+| 7, 7 | Class descriptions and class gurus of those test classes | Their class was not loaded |
+| 43 | Inactive dance-form cover images | Decision 16: only the 9 active ones load |
+| 3 + 12 | Test products ("test", "testing", "test31") with their images, videos, descriptions and price | Decision 7 |
+| 1 + 2 | Test project, and its 2 payments | Decision 4 |
+| 1 + 1 | Test free class ("test title") and its video | Decision 19 |
+| 1 | Test coupon | Test data |
+| 2 | Profiles of two test gurus | Test data. The gurus load, so existing links still work, but they get no public profile |
+| 4 | Reviews with no item type | Test rows |
+| 2, 2 | Album-artist links and split settings whose album, artist or class was not loaded | Nothing to link to |
+| 6 | Deleted album packages | Deleted on the old site |
+| 3 | Album packages with no album | Nothing to price |
+| 1 | A deleted class package | Deleted on the old site |
+| 20 | Failed password sign-ins | The new sign-in log has no outcome for a wrong password, and the rows are mostly IP addresses, which the privacy rule doesn't keep |
+| 20 | Carts | Abandoned in 2019, with no account |
+| 2,624 rows | Playlists, coupon assignments, reviews, certificates and deliveries of students or purchases not in the dump (part A) | Nothing to attach them to yet. They load when the full export arrives |
+
+**Held: 87 rows.**
+
+| Rows | What | Why | Decision needed |
+|---|---|---|---|
+| 71 | Class packages with no rupee price | Every price needs a rupee amount; a zero would make the class free | Give them a price, or confirm they are retired |
+| 9 | Class packages with no validity, or zero | Without one, access would never end, or end at once | The validity for each |
+| 7 | Revenue split settings that end the day before they start | They never applied on the old site, and the new database rejects them | Confirm they can be dropped |
+
+**To review: 439 entries, all loaded.**
+
+| Rows | What | What to do |
+|---|---|---|
+| 350 | Videos whose embed code has no player link | Find the link on the old site, or retire the video |
+| 18 | Revenue split settings that take 100% or more off the top (for example 122%), leaving nothing to share | Did the old site apply off-the-top heads one after another, or each from the full price? (21) |
+| 13 | Album packages with no rupee price | Loaded as inactive. Price them, or leave them off |
+| 15 | Coupons: none had a code on the old site, so each got `LEGACY<id>`; 4 were given to chosen students who aren't in the dump | Set real codes before use; assign the 4 again |
+| 24 | Free classes whose typed teacher or dance form matches nothing in our lists | Set the teacher and dance form on each class |
+| 8 | Gallery videos with no link | Find the link, or remove them |
+| 3 | Pages with a YouTube link in their text | Add the video as media on the page |
+| 3 | The students in the dump | Their old passwords are not carried over. They must set a new one |
+| 1 | A music category code used twice | Renamed with a number; rename it if it matters |
+| 4 | Files still on the old server: images, photos, tracks, and audio on videos | Part B |
+
+*Asking:* the decisions in the Held table, and confirming video 3 as test data. The rest are content tasks for
+the team, done in the admin. *Affects:* the two load scripts and their reports.
+
 ## Across all phases
 
 1. **Real order history.** The legacy dump has no rows in `tb_purchase_new`, `tb_purchase_items` or
@@ -66,30 +201,8 @@ The numbers point to the questions below that would settle each one.
    have only been tested on generated rows. *Asking:* when a production export of orders, payments and
    transactions is available, we will test the load against it. *Affects:* `007_commerce.sql`, `008_revenue.sql`.
 
-   **What the dump does not have, table by table.** The dump holds 3 of the old site's students, so everything that
-   belongs to the others can't be loaded either. Until a full export arrives, these admin screens stay empty or
-   nearly empty: Orders, Access, Revenue per sale, Sales payouts, Carts, Shipments, Certificates, and most of
-   Customers and Reviews.
+   What the dump lacks, and what each admin screen needs, is in "Legacy data: action items", part A.
 
-   | Legacy table | Rows in the dump | Why it can't load | New table it would fill |
-   |---|---|---|---|
-   | `tb_purchase_new` | 0 | Empty | `txn_order`, `txn_payment` |
-   | `tb_purchase_items` | 0 | Empty | `txn_order_item`, `txn_entitlement` |
-   | `tb_transaction_log` | 0 | Empty | `txn_payment`, `log_order_status` |
-   | `tb_revenue_generate`, `tb_revenue_generate_sub` | 0 | Empty | `rev_revenue_entry`, `rev_revenue_line` |
-   | `tb_guru_bank` | 0 | Empty | `usr_bank_accounts` |
-   | `tb_student` | 3 | Only 3 students; the other tables point at thousands more (ids up to 6,873) | `usr_accounts`, `usr_profiles` |
-   | `tb_rating_review` | 169 | 163 are by students not in the dump (2 loaded, 4 test rows) | `eng_rating_review` |
-   | `tb_certificate_download` | 20 | Students and purchases not in the dump | `eng_certificate_download` |
-   | `tb_coupon_student_link` | 1,786 | Students not in the dump | `txn_coupon_account` |
-   | `tb_music_list` (rows with a user) | 591 | Students not in the dump, so no playlists | `cnt_collection` (playlist) |
-   | `tb_delivery_address` | 2 | Student not in the dump | `txn_delivery_address` |
-   | `tb_delivery_details`, `tb_shipping_details`, `tb_product_delivery` | 2, 20, 40 | Linked to purchases | `txn_shipment` |
-   | `tb_cart` | 20 | 2019 carts with no account | `txn_cart` |
-   | `tb_student_login_log` | 0 | Empty | `log_login_attempts` |
-
-   *Asking:* a full export of the old site's database, including all students and the purchase, transaction,
-   revenue and bank tables. With it, the two load scripts can be extended to fill these screens.
 2. **The domain model addendum.** The PDF says the full table list (113 tables) is in a separate addendum. It is
    not in the repository. *Today:* tables are designed from the legacy data and the PDF text, and
    `schema-overview.md` maps our names to the PDF's. *Asking:* if the addendum exists, please share it so we can

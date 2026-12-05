@@ -3,15 +3,17 @@
 #   run from v1   -> GitHub environment "admin-dev"
 #   run from main -> GitHub environment "admin-production"
 # Two ways to start it:
-#   - push a change to src/infra/ec2/legacy-load.request whose first line is "load"
+#   - push a change to src/infra/ec2/legacy-load.request whose first line names the action
 #     (a GitHub environment only accepts its own branch, and a manual run works only
 #     for workflows on the default branch, so this is how dev runs it);
-#   - once this file is on main, run it by hand from the Actions tab and type "load".
+#   - once this file is on main, run it by hand from the Actions tab and type the action.
+# Actions: "load" runs db/migrate_legacy_rest.py; "repair-video-audio" runs
+# db/repair_video_audio.py (for a database loaded before the video-audio fix; safe to repeat).
 # The load refuses to run twice, so running this again changes nothing.
 # The repository is public, so this log shows only totals. The full report and any
 # error stay on the instance: /home/natya/migration-report-rest.json and
 # /home/natya/migration-rest.log. Runbook: src/infra/ec2/README.md.
-name: Legacy load (second part)
+name: Legacy load (second part) and repairs
 
 on:
   push:
@@ -20,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       confirm:
-        description: Type "load" to run the second legacy load on this branch's instance
+        description: Type "load" (the second legacy load) or "repair-video-audio" for this branch's instance
         required: true
 
 permissions:
@@ -53,36 +55,45 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = push ]; then
             CONFIRM=$(head -n 1 src/infra/ec2/legacy-load.request 2>/dev/null | tr -d '[:space:]')
           fi
-          if [ "$CONFIRM" != load ]; then
-            echo "::error::Confirm with load (the input, or the first line of the request file)."; exit 1
-          fi
+          case "$CONFIRM" in
+            load|repair-video-audio) echo "ACTION=$CONFIRM" >> "$GITHUB_ENV" ;;
+            *) echo "::error::Name the action: load or repair-video-audio (the input, or the first line of the request file)."; exit 1 ;;
+          esac
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
 
-      - name: Run the load on the instance
+      - name: Run it on the instance
         env:
           INSTANCE: ${{ vars.EC2_INSTANCE_ID }}
         run: |
           SCRIPT=$(cat <<'SH'
           set -u
-          sudo -u natya bash -c 'set -a; . /etc/natyasutra-migrate.env; set +a; cd /opt/natyasutra/src; DATABASE_URL="$MIGRATE_DATABASE_URL" admin/.venv/bin/python db/migrate_legacy_rest.py --report /home/natya/migration-report-rest.json' 2> /home/natya/migration-rest.log
+          sudo -u natya bash -c 'set -a; . /etc/natyasutra-migrate.env; set +a; cd /opt/natyasutra/src; DATABASE_URL="$MIGRATE_DATABASE_URL" admin/.venv/bin/python __RUN__' 2> /home/natya/migration-rest.log
           status=$?
           if [ "$status" -ne 0 ]; then
-            echo "The load failed. Error type (details in /home/natya/migration-rest.log on the instance):"
+            echo "It failed. Error type (details in /home/natya/migration-rest.log on the instance):"
             grep -oE '^[A-Za-z_.]*(Error|Exception)|already run' /home/natya/migration-rest.log | tail -n 1
             exit "$status"
           fi
-          /opt/natyasutra/src/admin/.venv/bin/python -c 'import json; r = json.load(open("/home/natya/migration-report-rest.json")); print(json.dumps(r["counts"], sort_keys=True))'
+          if [ __ACTION__ = load ]; then
+            /opt/natyasutra/src/admin/.venv/bin/python -c 'import json; r = json.load(open("/home/natya/migration-report-rest.json")); print(json.dumps(r["counts"], sort_keys=True))'
+          fi
           SH
           )
+          case "$ACTION" in
+            load) RUN="db/migrate_legacy_rest.py --report /home/natya/migration-report-rest.json" ;;
+            repair-video-audio) RUN="db/repair_video_audio.py" ;;
+          esac
+          SCRIPT=${SCRIPT//__RUN__/$RUN}
+          SCRIPT=${SCRIPT//__ACTION__/$ACTION}
           PARAMS=$(jq -n --arg cmd "$SCRIPT" '{commands: [$cmd], executionTimeout: ["1800"]}')
           COMMAND_ID=$(aws ssm send-command \
             --instance-ids "$INSTANCE" \
             --document-name AWS-RunShellScript \
-            --comment "Legacy load, second part" \
+            --comment "Legacy data: $ACTION" \
             --parameters "$PARAMS" \
             --query Command.CommandId --output text)
           echo "SSM command $COMMAND_ID"

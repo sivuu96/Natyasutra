@@ -550,8 +550,10 @@ empty, and it holds 3 of the old site's students. So orders, payments, access, r
 sales payouts, carts and certificates stay empty, and 163 of 169 reviews can't load (their
 students aren't there). These need a full export of the old site (open question 1).
 
-**Files are still on the old server.** Tracks, photos and every image (3,984 files) load with
-storage keys `legacy/<area>/<file name>`; the files themselves still have to be copied over.
+**Files are still on the old server.** Images and photos (about 4,080 files), music tracks (568)
+and the audio on videos (about 420) load with storage keys `legacy/<area>/<file name>`; the files
+themselves still have to be copied over (open questions, "Legacy data: action items").
+`db/repair_video_audio.py` fills in the audio keys on a database loaded before they were kept.
 
 The rules behind both loads are in `studio/docs/content-model.md`, section 6.
 

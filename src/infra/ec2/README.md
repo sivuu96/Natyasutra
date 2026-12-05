@@ -249,10 +249,13 @@ Expected output on dev: `Applied: 001_auth.sql, 002_content.sql, 003_seed.sql`, 
 
   Expected output: `Done. 34312 rows loaded`, `Excluded: 1403  Held: 7  To review: 81`. It
   takes a few minutes. It also refuses to run twice and runs in one transaction.
-  Without a shell on the instance, run the **Legacy load (second part)** workflow
-  (`.github/workflows/legacy-load.yml`) from the branch's Actions tab and type `load`. It runs the
-  same command through Systems Manager with the deploy role. Its log shows only totals, because
-  the repository is public; any error stays in `/home/natya/migration-rest.log`.
+  Without a shell on the instance, use `.github/workflows/legacy-load.yml`: set the first line of
+  `src/infra/ec2/legacy-load.request` to `load` and push it to the branch (v1 for dev, main for
+  production). It runs the same command through Systems Manager with the deploy role. Its log shows
+  only totals, because the repository is public; any error stays in `/home/natya/migration-rest.log`.
+- A database loaded before the video-audio fix (dev, 2026-12-05) has its audio on videos without
+  file names. `db/repair_video_audio.py` fills them in (about 10,300 rows; a second run changes
+  nothing). Run it like the load, or with `repair-video-audio` as the first line of the request file.
 - Read `/home/natya/migration-report.json` before go-live: every excluded, held and
   to-review row. The business decisions behind those lists are in
   `studio/docs/content-model.md`. Then drop the legacy copy, which holds personal data, and

@@ -158,3 +158,14 @@ def test_feedback_and_payment_status():
     assert r.feedback_status("0000-00-00 00:00:00", "Thanks") == "replied"
     assert r.feedback_status(None, None) == "new"
     assert r.project_payment_status("1") == "paid" and r.project_payment_status("2") == "cancelled"
+
+
+def test_a_bare_file_name_is_a_file_on_the_old_server():
+    # tb_music.url holds file names for almost every row; links and markup are not files.
+    assert r.bare_file_name(" Sivoham.mp3 ") == "Sivoham.mp3"
+    assert r.bare_file_name("Lament-to-the-Birds.mp3") == "Lament-to-the-Birds.mp3"
+    assert r.bare_file_name("http://natyasutra.subsonic.org/share/CFRcn") is None
+    assert r.bare_file_name("&lt;iframe src=&quot;x&quot;&gt;") is None
+    assert r.bare_file_name("music/a.mp3") is None
+    assert r.bare_file_name("NULL") is None and r.bare_file_name("") is None and r.bare_file_name(None) is None
+    assert r.bare_file_name("no-extension") is None

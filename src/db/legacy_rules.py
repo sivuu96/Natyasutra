@@ -258,6 +258,18 @@ def url_source(url: str | None) -> tuple[str, str | None]:
     return ("external", None)
 
 
+def bare_file_name(url: str | None) -> str | None:
+    """A plain file name such as 'Sivoham.mp3' (a file on the old server), else None.
+
+    tb_music.url holds these for almost every row; a web link or embed markup is not one."""
+    if not url:
+        return None
+    name = unescape(url).strip()
+    if not name or name in ("NULL", "''") or "://" in name or "<" in name or "/" in name or "\\" in name:
+        return None
+    return name if "." in name else None
+
+
 # tb_guru_social_links.social_type, read from the URLs in the dump.
 SOCIAL_TYPES = {"1": "youtube", "2": "facebook", "3": "x", "5": "instagram"}
 

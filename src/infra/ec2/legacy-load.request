@@ -1,5 +1,6 @@
-load
-# Pushing a change to this file on v1 (dev) or main (production) runs the second legacy
-# load on that branch's instance: .github/workflows/legacy-load.yml. The first line must be
-# "load". The load refuses to run twice, so a later change here does nothing harmful.
-# Requested for dev: 2026-12-05
+repair-video-audio
+# Pushing a change to this file on v1 (dev) or main (production) runs the action on line 1 on that
+# branch's instance: .github/workflows/legacy-load.yml.
+#   load                the second legacy load (refuses to run twice)
+#   repair-video-audio  gives the audio on videos their file names (safe to repeat)
+# Dev: load run 2026-12-05; repair-video-audio requested 2026-12-05.
