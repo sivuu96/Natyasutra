@@ -93,3 +93,10 @@ def test_unknown_item_is_a_friendly_404(db, world):
     sign_in("sudheesh@invis.in")
     response = client.get("/music/999999")
     assert response.status_code == 404 and "could not be found" in response.text
+
+
+def test_stylesheet_url_changes_with_its_content():
+    """Browsers keep static files for a week, so the link must change when the file does."""
+    html = client.get("/login").text
+    match = re.search(r'href="(/static/admin\.css\?v=[0-9a-f]{10})"', html)
+    assert match and client.get(match.group(1)).status_code == 200

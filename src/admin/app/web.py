@@ -3,6 +3,7 @@ paging and the audit log."""
 
 from __future__ import annotations
 
+import hashlib
 import math
 import time
 from dataclasses import dataclass
@@ -25,6 +26,16 @@ from app.security import csrf_matches, new_csrf_token
 
 HERE = Path(__file__).parent
 templates = Jinja2Templates(directory=HERE / "templates")
+
+
+def _static_url(name: str) -> str:
+    """/static/<name>?v=<content hash>. nginx lets browsers keep static files for a week, so the
+    hash in the URL is what makes a browser fetch a changed stylesheet after a deploy."""
+    digest = hashlib.sha256((HERE / "static" / name).read_bytes()).hexdigest()[:10]
+    return f"/static/{name}?v={digest}"
+
+
+templates.env.globals["admin_css"] = _static_url("admin.css")
 templates.env.globals.update(
     status_label=content.label_for_status,
     kind_label=content.label_for_kind,
