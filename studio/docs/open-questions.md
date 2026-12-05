@@ -176,7 +176,7 @@ per table, so they are listed separately at the end.
 | 9 | Class packages with no validity, or zero | Without one, access would never end, or end at once | The validity for each |
 | 7 | Revenue split settings that end the day before they start | They never applied on the old site, and the new database rejects them | Confirm they can be dropped |
 
-**To review: 441 entries, all loaded.**
+**To review: 443 entries, all loaded.**
 
 | Rows | What | What to do |
 |---|---|---|
@@ -185,7 +185,9 @@ per table, so they are listed separately at the end.
 | 13 | Album packages with no rupee price | Loaded as inactive. Price them, or leave them off |
 | 15 | Coupons: none had a code on the old site, so each got `LEGACY<id>`; 4 were given to chosen students who aren't in the dump | Set real codes before use; assign the 4 again |
 | 2 | Classes with several teachers linked and none named as main (legacy 42 with 6, legacy 58 with 2) | The first linked was made the main teacher. Check it is the right one |
-| 24 | Free classes whose typed teacher or dance form matches nothing in our lists | Set the teacher and dance form on each class |
+| 13 | Free classes whose typed dance form matches no dance form | Set the dance form on each class |
+| 12 | Teachers typed on 10 free classes who were never gurus or artists on the old site: Anita Ratnam, Manju Barggavee, Bimbavati Devi, Anita Sharma, Kalamandalam Geethanandan, Kalamandalam Sivan Namboodiri (2 classes), Margi Sathi, MSDY Kala Mandali, Inchakkadu Ramachandran Pillai, Kalamandalam Ratheesan, Margi Ramanunni | Add each person under Gurus and artists, then set them on the class. Should they be gurus or artists? |
+| 1 | A free-class teacher matched by a near spelling ("Deepti Omcherry Bhalla" to Dr Deepti Omchery Bhalla) | Check it is the same person |
 | 8 | Gallery videos with no link | Find the link, or remove them |
 | 3 | Pages with a YouTube link in their text | Add the video as media on the page |
 | 3 | The students in the dump | Their old passwords are not carried over. They must set a new one |
@@ -194,10 +196,11 @@ per table, so they are listed separately at the end.
 
 **Classes that still show "needs attention".** The first loads left most classes with no main teacher,
 because the old site kept the teacher in `tb_programme_artist`, not on the class. That is fixed (175 of 177
-classes now have one). What remains reflects the old site's content, not the migration: 55 draft classes
-with no live video, 10 published classes whose packages have no rupee price (the Held table), 11 free
-classes whose typed teacher matched no one, and 2 classes with no teacher in the old data ("Webinar", a
-draft, and an archived class).
+classes now have one). Free classes had only a typed teacher name; lists of names and near spellings now
+match too. What remains reflects the old site's content, not the migration: 55 draft classes with no live
+video, 10 published classes whose packages have no rupee price (the Held table), 9 free classes whose
+teachers were never gurus or artists on the old site (the To review table), and "Webinar", a draft with no
+teacher at all.
 
 *Asking:* the decisions in the Held table, and confirming video 3 as test data. The rest are content tasks for
 the team, done in the admin. *Affects:* the two load scripts and their reports.

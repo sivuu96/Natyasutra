@@ -169,3 +169,25 @@ def test_a_bare_file_name_is_a_file_on_the_old_server():
     assert r.bare_file_name("music/a.mp3") is None
     assert r.bare_file_name("NULL") is None and r.bare_file_name("") is None and r.bare_file_name(None) is None
     assert r.bare_file_name("no-extension") is None
+
+
+def test_a_typed_teacher_field_can_name_several_people():
+    assert r.typed_names("Inchakkadu Ramachandran Pillai, Kalamandalam Ratheesan, Margi Vijayakumar") == [
+        "Inchakkadu Ramachandran Pillai", "Kalamandalam Ratheesan", "Margi Vijayakumar"]
+    assert r.typed_names("Kalamandalam Sivan Namboodiri , Margi Sathi") == ["Kalamandalam Sivan Namboodiri", "Margi Sathi"]
+    assert r.typed_names("Dr. Rajashree Warrier") == ["Dr. Rajashree Warrier"]
+    assert r.typed_names(" , Dr. ,") == []
+    assert r.typed_names("") == [] and r.typed_names(None) == []
+
+
+def test_a_typed_name_matches_exactly_or_by_a_near_spelling_only():
+    known = ["deepti omchery bhalla", "margi vijayakumar", "margi damu", "gopi", "haridas", "invis"]
+    assert r.closest_name("margi vijayakumar", known) == ("margi vijayakumar", False)
+    assert r.closest_name("deepti omcherry bhalla", known) == ("deepti omchery bhalla", True)
+    # Different people who share a word are not matched.
+    assert r.closest_name("margi sathi", known) == (None, False)
+    assert r.closest_name("margi ramanunni", known) == (None, False)
+    assert r.closest_name("sivan namboodiri", known) == (None, False)
+    assert r.closest_name("anita ratnam", known) == (None, False)
+    # Two equally close names: no guess.
+    assert r.closest_name("ab", ["ac", "ad"], cutoff=0.4) == (None, False)

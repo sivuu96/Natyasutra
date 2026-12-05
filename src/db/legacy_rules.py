@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 from datetime import date, datetime
+from difflib import SequenceMatcher
 from html import unescape
 
 # ---- Test data, excluded from the load (business answers, content-model 12.4) ----
@@ -376,6 +377,25 @@ def name_key(name: str | None) -> str:
     "Dr Rajashree Warrier" give the same key. Titles and punctuation are ignored."""
     words = re.findall(r"[a-z0-9]+", unescape(name or "").lower())
     return " ".join(w for w in words if w not in _TITLES)
+
+
+def typed_names(text: str | None) -> list[str]:
+    """The names in a typed teacher field, as typed: "A, B and C" gives three."""
+    parts = re.split(r",|&|/|;|and", unescape(text or ""), flags=re.I)
+    return [" ".join(part.split()) for part in parts if name_key(part)]
+
+
+def closest_name(key: str, known: list[str], cutoff: float = 0.9) -> tuple[str | None, bool]:
+    """The known name key a typed one refers to, and whether it was a near miss.
+
+    Exact first. Otherwise the one known name that is nearly the same spelling ("deepti omcherry
+    bhalla" for "deepti omchery bhalla"), or None when none is close or two are equally close."""
+    if key in known:
+        return key, False
+    scored = sorted(((SequenceMatcher(None, key, k).ratio(), k) for k in known), reverse=True)
+    if not scored or scored[0][0] < cutoff or (len(scored) > 1 and scored[1][0] == scored[0][0]):
+        return None, False
+    return scored[0][1], True
 
 
 def split_problem(off_the_top: float, shares: float) -> str | None:

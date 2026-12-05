@@ -251,15 +251,17 @@ Expected output on dev: `Applied: 001_auth.sql, 002_content.sql, 003_seed.sql`, 
   takes a few minutes. It also refuses to run twice and runs in one transaction.
   Without a shell on the instance, use `.github/workflows/legacy-load.yml`: set the first line of
   `src/infra/ec2/legacy-load.request` to `load` and push it to the branch (v1 for dev, main for
-  production). It runs the same command through Systems Manager with the deploy role. Its log shows
+  production). After that push is deployed, the deploy workflow runs the same command through
+  Systems Manager with the deploy role. Its log shows
   only totals, because the repository is public; any error stays in `/home/natya/migration-rest.log`.
 - A database loaded before the video-audio fix (dev, 2026-12-05) has its audio on videos without
   file names. `db/repair_video_audio.py` fills them in (about 10,300 rows; a second run changes
   nothing). Run it like the load, or with `repair-video-audio` as the first line of the request file.
 - A database loaded before the class-teacher fix (dev, 2026-12-05) has most classes without a main
   teacher: the old site kept the teacher in `tb_programme_artist`, and the load filed those as
-  co-teachers. `db/repair_class_teachers.py` promotes them (137 classes; a second run changes
-  nothing). Request file action: `repair-class-teachers`.
+  co-teachers. `db/repair_class_teachers.py` promotes them (137 classes), and matches free
+  classes' typed teacher names that are lists or near spellings. A second run changes nothing.
+  Request file action: `repair-class-teachers`.
 - Read `/home/natya/migration-report.json` before go-live: every excluded, held and
   to-review row. The business decisions behind those lists are in
   `studio/docs/content-model.md`. Then drop the legacy copy, which holds personal data, and

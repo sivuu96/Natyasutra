@@ -3,9 +3,10 @@
 #   run from v1   -> GitHub environment "admin-dev"
 #   run from main -> GitHub environment "admin-production"
 # Two ways to start it:
-#   - push a change to src/infra/ec2/legacy-load.request whose first line names the action
-#     (a GitHub environment only accepts its own branch, and a manual run works only
-#     for workflows on the default branch, so this is how dev runs it);
+#   - push a change to src/infra/ec2/legacy-load.request whose first line names the action.
+#     deploy.yml then calls this after it has deployed that push, so the instance already has
+#     the scripts the action runs (a GitHub environment only accepts its own branch, and a
+#     manual run works only for workflows on the default branch, so this is how dev runs it);
 #   - once this file is on main, run it by hand from the Actions tab and type the action.
 # Actions: "load" runs db/migrate_legacy_rest.py. For a database loaded before a fix (all safe to
 # repeat): "repair-video-audio" runs db/repair_video_audio.py, "repair-class-teachers" runs
@@ -17,9 +18,11 @@
 name: Legacy load (second part) and repairs
 
 on:
-  push:
-    branches: [main, v1]
-    paths: [src/infra/ec2/legacy-load.request]
+  workflow_call:
+    inputs:
+      action:
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       confirm:
@@ -30,31 +33,23 @@ permissions:
   contents: read
   id-token: write
 
-concurrency:
-  group: deploy-${{ github.ref_name }}   # never at the same time as a deploy
-  cancel-in-progress: false
-
 jobs:
   load:
-    name: Legacy load on ${{ github.ref_name == 'main' && 'admin-production' || 'admin-dev' }}
+    name: ${{ inputs.action || inputs.confirm }} on ${{ github.ref_name == 'main' && 'admin-production' || 'admin-dev' }}
     runs-on: ubuntu-latest
     environment: ${{ github.ref_name == 'main' && 'admin-production' || 'admin-dev' }}
+    # Run by hand, wait for any deploy. Called from deploy.yml, it already runs inside the deploy's
+    # turn, and sharing its group would deadlock.
+    concurrency:
+      group: ${{ github.event_name == 'workflow_dispatch' && format('deploy-{0}', github.ref_name) || format('legacy-{0}', github.run_id) }}
+      cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
-        if: github.event_name == 'push'
-        with:
-          sparse-checkout: src/infra/ec2/legacy-load.request
-          sparse-checkout-cone-mode: false
-
       - name: Check the branch and the confirmation
         env:
-          CONFIRM: ${{ inputs.confirm }}
+          CONFIRM: ${{ inputs.action || inputs.confirm }}
         run: |
           if [ "$GITHUB_REF_NAME" != main ] && [ "$GITHUB_REF_NAME" != v1 ]; then
             echo "::error::Run this from main (production) or v1 (dev)."; exit 1
-          fi
-          if [ "$GITHUB_EVENT_NAME" = push ]; then
-            CONFIRM=$(head -n 1 src/infra/ec2/legacy-load.request 2>/dev/null | tr -d '[:space:]')
           fi
           case "$CONFIRM" in
             load|repair-video-audio|repair-class-teachers) echo "ACTION=$CONFIRM" >> "$GITHUB_ENV" ;;

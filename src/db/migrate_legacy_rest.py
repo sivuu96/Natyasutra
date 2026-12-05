@@ -393,13 +393,38 @@ def main_teacher(target: Connection, ctx: Context, item_id: int) -> int | None:
     return row[0] if row else None
 
 
+def people_by_name(target: Connection) -> dict[str, int]:
+    """Gurus and artists by name key. Gurus are read last, so they win a tie."""
+    return {r.name_key(name): pid for pid, name in target.execute(text(
+        "SELECT id, display_name FROM usr_contributors ORDER BY contributor_type = 'guru', id DESC"))}
+
+
+def credit_typed_teachers(target: Connection, ctx: Context, rep: Report | None, item: int, legacy_id: int,
+                          typed: str | None, people: dict[str, int]) -> int:
+    """Link the people named in a typed teacher field: the first found is the main teacher, the rest
+    co-teachers. Near-miss spellings and names that match no one are flagged. Returns how many linked."""
+    linked = 0
+    known = list(people)
+    for name in r.typed_names(typed):
+        match, near = r.closest_name(r.name_key(name), known)
+        if match is None:
+            if rep:
+                rep.flag("tb_freeclass", legacy_id, f"teacher {name!r} is not a guru or artist on the old site. "
+                                                    "Add the person, then set them on the class")
+            continue
+        role = "co_teacher" if main_teacher(target, ctx, item) else "primary"
+        if credit(target, ctx, item, people[match], role, 0 if role == "primary" else 1):
+            linked += 1
+            if near and rep:
+                rep.flag("tb_freeclass", legacy_id, f"teacher typed as {name!r} was matched to "
+                                                    f"{match.title()!r} by spelling. Check it")
+    return linked
+
+
 def migrate_free_classes(legacy: Connection, target: Connection, ctx: Context, rep: Report) -> None:
     forms = {r.name_key(label): cid for cid, label in target.execute(text(
         "SELECT id, label FROM dim_category WHERE domain = 'dance'"))}
-    people = {}
-    for pid, name in target.execute(text("SELECT id, display_name FROM usr_contributors ORDER BY "
-                                         "contributor_type = 'guru', id DESC")):
-        people[r.name_key(name)] = pid      # gurus are read last, so they win a tie
+    people = people_by_name(target)
     for c in rows(legacy, "SELECT * FROM tb_freeclass ORDER BY id"):
         cid = int(c["id"])
         if cid in r.TEST_FREECLASS_IDS:
@@ -415,10 +440,11 @@ def migrate_free_classes(legacy: Connection, target: Connection, ctx: Context, r
         if not categorise(target, item, category, True) and _text(c["category_text"]):
             rep.flag("tb_freeclass", cid, f"dance form typed as {c['category_text']!r} matches no dance form. "
                                           "Set it on the class")
-        teacher = ctx.person("tb_guru_basics", c["guru_id"]) or people.get(r.name_key(c["guru_text"]))
-        if not credit(target, ctx, item, teacher, "primary") and _text(c["guru_text"]):
-            rep.flag("tb_freeclass", cid, f"teacher typed as {c['guru_text']!r} matches no guru or artist. "
-                                          "Set it on the class")
+        chosen = ctx.person("tb_guru_basics", c["guru_id"])
+        if chosen:
+            credit(target, ctx, item, chosen, "primary")
+        else:
+            credit_typed_teachers(target, ctx, rep, item, cid, c["guru_text"], people)
         rep.counts["free_class"] += 1
 
     for v in rows(legacy, "SELECT * FROM tb_freevideo ORDER BY free_class_id, display_order, id"):
