@@ -80,3 +80,128 @@ def test_statements_parse_as_mysql():
                 sqlglot.parse_one(statement, read="mysql")
             except sqlglot.errors.ParseError as exc:
                 pytest.fail(f"{name} does not parse as MySQL: {exc}\n{statement[:200]}")
+
+
+def _table_sql(table: str) -> str:
+    for statements in statements_by_file().values():
+        for statement in statements:
+            match = CREATE.match(statement)
+            if match and match.group(1) == table:
+                return statement
+    raise AssertionError(f"{table} is not created in any file")
+
+
+def test_orders_carry_tax_on_the_order_and_on_each_line():
+    order, line = _table_sql("txn_order"), _table_sql("txn_order_item")
+    for column in ("tax_inr", "tax_usd"):
+        assert column in order and column in line
+    assert "tax_rate_percent" in line and "tax_label" in line
+
+
+def test_coupon_types_are_percent_and_fixed_amount():
+    coupon = _table_sql("txn_coupon")
+    assert "ENUM('percent','amount')" in coupon
+    assert "discount_percent" in coupon and "discount_amount_inr" in coupon
+
+
+def _column_names(statement: str) -> set[str]:
+    names: set[str] = set()
+    for line in statement.splitlines()[1:]:
+        line = line.strip()
+        match = re.match(r"^(\w+)\s+(?:BIGINT|INT|SMALLINT|TINYINT|CHAR|VARCHAR|VARBINARY|DECIMAL|DATETIME|DATE|"
+                         r"MEDIUMTEXT|LONGTEXT|TEXT|JSON|ENUM|DOUBLE|CHAR)\b", line, re.I)
+        if match:
+            names.add(match.group(1))
+    return names
+
+
+def test_foreign_key_and_key_columns_exist_in_their_own_table():
+    """Catches a typo in a column name inside a FOREIGN KEY, UNIQUE KEY or KEY."""
+    for name, statements in statements_by_file().items():
+        for statement in statements:
+            match = CREATE.match(statement)
+            if not match:
+                continue
+            table, columns = match.group(1), _column_names(statement)
+            for clause in re.findall(r"(?:FOREIGN KEY|UNIQUE KEY \w+|KEY \w+|PRIMARY KEY)\s*\(([^)]*)\)", statement):
+                for column in (c.strip() for c in clause.split(",")):
+                    assert column in columns, f"{name}: {table} uses unknown column {column!r}"
+
+
+def _seed_text(filename: str) -> str:
+    return (DDL_DIR / filename).read_text(encoding="utf-8")
+
+
+def test_composer_seed_references_only_zones_layouts_and_blocks_that_exist():
+    seed = _seed_text("011_composer_seed.sql")
+    no_aliases = re.sub(r"\s+AS\s+\w+", "", seed)  # the first row of each seed names its columns
+    zone_part = no_aliases.split("INSERT IGNORE INTO cms_zone", 1)[1].split("INSERT IGNORE INTO cms_layout", 1)[0]
+    zones = set(re.findall(r"\(\s*'([a-z_]+)',\s*'", zone_part))
+    layout_part = no_aliases.split("INSERT IGNORE INTO cms_layout", 1)[1].split("INSERT IGNORE INTO cms_cta_style", 1)[0]
+    layouts = set(re.findall(r"\(\s*'([a-z_]+)',\s*'[A-Z]", layout_part))
+    block_part = no_aliases.split("INSERT IGNORE INTO cms_block (", 1)[1].split("INSERT IGNORE INTO cms_block_slot", 1)[0]
+    block_rows = re.findall(r"SELECT '([a-z_]+)',\s*'[^']*',\s*'[^']*',\s*'([a-z_]+)',\s*(JSON_ARRAY\([^)]*\)|NULL)", block_part)
+    assert len(zones) == 7 and len(layouts) == 8, (zones, layouts)
+    assert len(block_rows) == 12, f"expected 12 core blocks, found {len(block_rows)}"
+    for slug, layout, zone_json in block_rows:
+        assert layout in layouts, f"block {slug} uses unknown layout {layout}"
+        for zone in re.findall(r"'([a-z_]+)'", zone_json):
+            assert zone in zones, f"block {slug} uses unknown zone {zone}"
+    slugs = {row[0] for row in block_rows}
+    slot_part = no_aliases.split("INSERT IGNORE INTO cms_block_slot", 1)[1].split("INSERT IGNORE INTO cms_block_variant", 1)[0]
+    for block in set(re.findall(r"SELECT '([a-z_]+)', '", slot_part)):
+        assert block in slugs, f"slots are seeded for unknown block {block}"
+
+
+def test_cta_styles_cover_the_five_levels_once():
+    seed = _seed_text("011_composer_seed.sql")
+    levels = re.findall(r"\('(?:ghost|inline|primary|sticky|floating)',\s*'[^']*',\s*(\d),", seed)
+    assert sorted(levels) == ["1", "2", "3", "4", "5"]
+
+
+def test_archive_ddl_matches_its_generator_and_drops_secrets():
+    """012_archive.sql is generated. If the dump or the generator changes, regenerate it."""
+    dump = Path(__file__).resolve().parents[3] / "studio" / "existing-app" / "db.sql"
+    if not dump.exists():
+        pytest.skip("the legacy dump is not in the repository")
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+    import make_archive_ddl
+
+    expected = make_archive_ddl.render(dump.read_text(encoding="utf-8", errors="replace"))
+    actual = (DDL_DIR / "012_archive.sql").read_text(encoding="utf-8")
+    assert actual == expected, "012_archive.sql is out of date. Run db/tools/make_archive_ddl.py"
+    body = "\n".join(line for line in actual.splitlines() if not line.startswith("--"))
+    assert "password" not in body.lower(), "the archive must not keep password columns"
+    assert not re.search(r"\b\w*_ip\b", body), "the archive must not keep IP address columns"
+    assert "DOUBLE" not in body, "money columns must be DECIMAL, not floating point"
+
+
+def test_context_seed_has_the_full_lists_from_the_pdf():
+    seed = _seed_text("014_context_seed.sql")
+
+    def block(table: str) -> str:
+        return seed.split(f"INSERT IGNORE INTO {table}", 1)[1].split("INSERT IGNORE", 1)[0]
+
+    assert re.findall(r"^\s*\((\d), '", block("dim_learning_state"), re.M) == ["1", "2", "3", "4", "5", "6"]
+    assert len(re.findall(r"^\s*\('[a-z-]+',\s*'[A-Z]", block("dim_experience"), re.M)) == 6
+    assert len(re.findall(r"^\s*\('[a-z_]+',\s*'[A-Z]", block("dim_conversion_trigger"), re.M)) == 6
+    dimensions = re.findall(r"^\s*\('([a-z_]+)',\s*'[A-Z]", block("dim_intent_dimension"), re.M)
+    assert "experience" in dimensions and "journey_step" in dimensions and len(dimensions) == 10
+
+
+def test_there_is_no_second_signal_table_and_no_journey_step_table():
+    """The PDF's ctx_signal is eng_events, and journey steps live in code (PDF sections 3.1 and 5.2)."""
+    created = {m.group(1) for statements in statements_by_file().values() for s in statements
+               if (m := CREATE.match(s))}
+    assert "ctx_signal" not in created and "dim_journey_step" not in created
+    assert "eng_events" in created
+
+
+def test_no_statement_contains_an_accidental_bind_parameter():
+    """migrate.py sends each statement through SQLAlchemy text(), which reads :word as a parameter."""
+    from sqlalchemy import text
+
+    for name, statements in statements_by_file().items():
+        for statement in statements:
+            params = list(text(statement)._bindparams)
+            assert not params, f"{name}: {statement[:60]!r} contains bind parameters {params}"

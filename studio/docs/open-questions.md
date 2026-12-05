@@ -1,0 +1,137 @@
+# Open questions for the business
+
+Collected while designing the remaining tables (phases 3 to 7). Nothing here blocks the schema. Each question
+says what the schema does today, so the answer is a change to a default, not a restart. Answers can be
+recorded in `adr-log.md` and the relevant model document.
+
+How to read an entry: **Today** is what the DDL assumes. **Asking** is what we need to know. **Affects** is
+the table or file that changes.
+
+## Across all phases
+
+1. **Real order history.** The legacy dump has no rows in `tb_purchase_new`, `tb_purchase_items` or
+   `tb_transaction_log`. *Today:* orders, payments and revenue tables are designed from the legacy columns and
+   have only been tested on generated rows. *Asking:* when a production export of orders, payments and
+   transactions is available, we will test the load against it. *Affects:* `007_commerce.sql`, `008_revenue.sql`.
+2. **The domain model addendum.** The PDF says the full table list (113 tables) is in a separate addendum. It is
+   not in the repository. *Today:* tables are designed from the legacy data and the PDF text, and
+   `schema-overview.md` maps our names to the PDF's. *Asking:* if the addendum exists, please share it so we can
+   compare.
+
+## Phase 1: people and reference lists (`004_people.sql`)
+
+3. **Gender, age and marital status codes.** *Today:* gender is stored as written in the legacy data.
+   *Asking:* the meaning of the legacy codes (gender 1 and 2, marital status ids), so they can become lists.
+4. **States have no country.** The legacy `tb_states` has no country column. *Today:* `dim_states.country_id` is
+   empty. *Asking:* are all 37 states Indian states? *Affects:* `dim_states`.
+5. **Bank details.** *Today:* the account number is stored encrypted, and only the last four digits show in
+   lists. *Asking:* who holds the encryption key, and who may reveal a full number? *Affects:* `usr_bank_accounts`,
+   the `bank_details.reveal` permission.
+6. **Teacher contact details.** Legacy teacher records hold email, mobile and WhatsApp. *Today:* kept private to
+   the teacher and to admins with permission. *Asking:* is any of it meant to be public?
+7. **Student status codes.** Legacy student status values (0 and 2) are not confirmed. *Today:* migrated customers
+   start as pending and must verify their email.
+
+## Phase 2: access control (`005_access_control.sql`, `006_access_seed.sql`)
+
+8. **Permissions and policies.** *Today:* a starter list of 18 permissions and six policies, from `auth-rbac.md`.
+   *Asking:* please review the list, and say which admins should hold which policy.
+9. **When do policies take over?** *Today:* the admin app still checks only the roles admin and superadmin.
+   *Asking:* when should the screens switch to permissions? *Affects:* the admin app, not the tables.
+
+## Phase 3: products, orders, payments, coupons (`007_commerce.sql`)
+
+10. **Tax.** *Today:* tax is stored per order line (label, rate, amount) and summed on the order, and the order
+    total is subtotal minus discount plus tax. *Asking:* are the prices on classes and products tax-inclusive, or
+    is tax added at checkout? Is there one rate, or does it vary by item or by country? A varying rate needs a
+    rate table.
+11. **Payment gateway.** *Today:* `txn_payment.gateway` is free text. The legacy table has a Razorpay order id.
+    *Asking:* which gateway or gateways will be used?
+12. **Coupon rules we did not carry over.** The legacy coupon has fields for rules such as `valid_for`,
+    `no_classes`, `from_range`, `to_range`, `class_count`, `video_track_type_id` and `subscription_validity`.
+    *Today:* `txn_coupon` models a percent or fixed discount, a date range, an audience and use limits, and links
+    coupons to items. *Asking:* were those other fields in use (for example "valid for N classes")? Four of the 12
+    coupons set `validity_type`. *Affects:* `txn_coupon`.
+13. **Entitlements.** *Today:* access starts when an order line is paid and ends at `access_end`, as decided in
+    ADR-008. *Asking:* what happens if a customer renews before access ends: extend the end date, or start a new
+    period after it? Is there a grace period after expiry?
+14. **Renewal reminders.** The legacy purchase lines hold `renewal_reminder` and `renewed_status`. *Today:* not
+    modelled. *Asking:* should reminders be tracked, and how many are sent?
+15. **Refunds.** *Today:* the order holds a refunded amount, and the `refund.create` permission exists, but there
+    is no refund table. *Asking:* are partial refunds and per-item refunds needed? That needs a refund table.
+16. **Currency.** *Today:* orders carry rupee and dollar amounts. *Asking:* how is the currency chosen (by the
+    customer's country, or by choice)? How are dollar sales paid out to contributors?
+17. **Stock.** The PDF lists stock for physical products. *Today:* there is no stock or inventory table.
+    *Asking:* are stock counts needed, or are the products always available?
+18. **Carts.** All 20 legacy carts have status 2. *Asking:* what does status 2 mean for a cart, and should old
+    carts be loaded at all?
+19. **Order numbers.** *Today:* `txn_order.order_number` is unique text. *Asking:* is there a required format?
+20. **Shipments.** *Today:* one shipment per parcel, with a delivery photo. *Asking:* can one order be sent in
+    several parcels?
+
+## Phase 4: revenue and payouts (`008_revenue.sql`)
+
+21. **What the head codes mean.** The legacy `after_total_deduction` values are `n`, `y` and `g`. *Today:* read as
+    off the top (`n`), a share of what is left (`y`), and taken from a share (`g`, which is TDS). *Asking:* is
+    that right? *Affects:* `rev_deduction_head.stage`.
+22. **When is the split calculated?** *Today:* one revenue entry per order line, calculated when the order is
+    paid. *Asking:* is it calculated per sale or on a schedule? What is the rounding rule? What happens to the
+    split when an order is refunded?
+23. **The admin's share.** In the legacy split, the admin line has no payee (guru id 0). *Today:* no contributor.
+    *Asking:* where does the admin share go, and is it ever paid out?
+24. **Several gurus on one class.** Ten legacy rules have two guru lines. *Asking:* how is the guru share divided
+    between co-teachers, and must the lines add up to the guru percentage?
+25. **TDS rates.** The legacy TDS rate varies (10, 7.5 or 0). *Today:* the rate is on each rule line. *Asking:* is
+    it set per guru, or per class?
+26. **Project payments.** The eight legacy artist payments have `paid_to_id` and `artiste_id` fields whose meaning
+    depends on `paid_artist_type` (`g` or `a`). *Asking:* do `a` payments go to a music artist or to an "other
+    artist"? This sets the contributor each payout links to.
+27. **Payout approval.** *Today:* the database refuses a payout approved by its requester. *Asking:* who approves,
+    and is there an amount above which a second approval is needed?
+28. **Statements.** *Today:* no table for periodic statements to contributors. *Asking:* are they needed?
+
+## Phase 5: engagement (`009_engagement.sql`)
+
+29. **Rating more than once.** In the legacy data, a person rated the same class up to five times. *Today:* no
+    unique key. *Asking:* should a newer rating replace an older one?
+30. **Feedback form codes.** Age, gender and user type are codes (for example age 2 and 3). *Today:* kept as the
+    legacy codes. *Asking:* what do they mean?
+31. **Certificates.** The legacy table only logs downloads. *Today:* the same. *Asking:* is a record of each
+    certificate issued needed, with a number?
+32. **Event volume.** *Today:* `eng_events` is one table. *Asking:* how long are events kept? A long retention
+    would need the table split by month.
+33. **On hold.** Discussions and evaluations are not designed.
+
+## Phase 6: page composer and archive (`010` to `012`)
+
+34. **Zones for each block.** *Today:* blocks are placed in zones from the PDF's tables. The video feature block is
+    not placed anywhere, so it is inactive. *Asking:* which zone does it belong in?
+35. **Slots.** The PDF names slots for 7 of the 12 blocks. *Today:* only those, plus the conversation prompt, are
+    seeded. *Asking:* the design team's slots for the dance form explorer, recommendation, student story and
+    event feature blocks.
+36. **Numbers for the PDF's words.** *Today:* conversion weights are Low 0.2 to High 0.9, and the call-to-action
+    confidence ranges are placed against the PDF's bands. *Asking:* the real numbers.
+37. **Layouts.** Only the card grid has a grid and responsive spec in the PDF. *Asking:* the specs and spacing
+    tokens for the other seven.
+38. **Learning states and confidence per block.** The PDF says blocks carry them but gives no values.
+39. **Which tables are archived.** The PDF says 16. *Today:* eight, because the list of 16 is in the missing
+    addendum: the old admin, menu, banner, what's-new list, settings, FAQ, editor images and the early payment
+    log. *Asking:* is that right?
+40. **What the archive keeps.** *Today:* passwords and raw IP addresses are not kept. Names and emails of staff
+    are. *Asking:* may the archive keep staff names and emails? When may it be dropped?
+41. **Character set.** The legacy dump is Latin-1. *Today:* the archive is utf8mb4. *Asking:* if names with
+    accents or other scripts look wrong after loading, we will need to check how they were stored.
+
+## Phase 7: visitors, intent and profile (`013`, `014`)
+
+42. **Provisional columns.** The PDF names these tables but not their columns. *Today:* columns are read from its
+    text. *Asking:* the intelligence team's list of columns and any extra fields.
+43. **Consent and retention.** *Today:* a consent status per visitor, and a proposed retention of 12 months.
+    *Asking:* what is recorded without consent, and for how long?
+44. **Merging profiles.** *Today:* a visitor profile gains an account id when the person registers. *Asking:* what if
+    the account already has a profile?
+45. **Learning state rules.** *Asking:* what moves a person from one learning state to the next?
+46. **Referral sources.** *Today:* the five examples from the PDF. *Asking:* the real list of sources.
+47. **Journey steps.** *Today:* defined in code, as the PDF says. *Asking:* when do they become a table that
+    the business can edit?
+48. **The conversation agent.** Its configuration table is deferred in the PDF, and is not created.
