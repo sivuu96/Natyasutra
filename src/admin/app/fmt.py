@@ -73,7 +73,10 @@ MEDIA_TYPES = {"video": "Video", "track": "Music track", "photo": "Photo", "docu
 MEDIA_SOURCES = {"youtube": "YouTube", "vimeo": "Vimeo", "embed": "Embed code or player link",
                  "external": "Link to a file", "upload": "Uploaded file"}
 IMAGE_ROLES = {"cover": "Cover", "thumbnail": "Thumbnail", "share": "Social share", "banner": "Banner",
-               "home": "Home page", "profile": "Profile", "audio": "Audio file"}
+               "home": "Home page", "profile": "Profile", "audio": "Audio file", "video": "Video",
+               "trailer": "Trailer", "gallery": "Extra image"}
+# What kind of media file each role holds. Anything not listed is a photo.
+ROLE_MEDIA_TYPES = {"audio": "audio", "video": "video", "trailer": "video"}
 HEAD_STAGES = {"off_the_top": "Taken off the top", "share": "A share of what is left",
                "from_share": "Taken from a share (for example TDS)"}
 COLLECTION_KINDS = {"programme": "Class", "album": "Music album", "playlist": "Customer playlist",

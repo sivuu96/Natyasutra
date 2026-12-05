@@ -506,6 +506,7 @@ Prefixes group the tables: `usr_` people and access, `cnt_` content, `dim_` fixe
 | [db/ddl/012_archive.sql](db/ddl/012_archive.sql) | Legacy rows kept for reference | |
 | [db/ddl/013_context_intent.sql](db/ddl/013_context_intent.sql), [014](db/ddl/014_context_seed.sql) | Visitors, visits, learner profiles, learning states, referral sources | Visitors |
 | [db/ddl/016_admin_indexes.sql](db/ddl/016_admin_indexes.sql) | No new tables: indexes on the columns the admin lists sort by (newest first) | Every list page and the sales reports |
+| [db/ddl/017_media_roles.sql](db/ddl/017_media_roles.sql) | No new tables: `cnt_item_media` can also hold a video, a trailer or an extra image | Images tab on every item |
 
 `cnt_item` is the one table every piece of content has a row in (a class or course, a video
 or track, an article, a product), with its kind, slug, title, status
@@ -527,13 +528,32 @@ file that fails halfway leaves its earlier tables behind: drop them before retry
 
 ### The legacy migration
 
-[db/migrate_legacy.py](db/migrate_legacy.py) ran once on dev. It reads `natya_legacy` (the
-CodeIgniter site's data), applies the business rules in [db/legacy_rules.py](db/legacy_rules.py)
-and writes accounts, contributors, the fixed lists, programmes, videos, collections and
-articles into `natyasutra`, all in one transaction. It refuses to run twice. On dev it loaded
-9,369 rows and set aside 51 excluded, 80 held and 357 to-review rows, all listed in
-`/home/natya/migration-report.json`. The rules behind them are in
-`studio/docs/content-model.md`.
+Two scripts load the old site's data. Both read `natya_legacy` (the CodeIgniter site's data,
+loaded from `studio/existing-app/db.sql`), apply the rules in [db/legacy_rules.py](db/legacy_rules.py),
+write into `natyasutra` in one transaction, refuse to run twice, and write a report of every
+row they excluded, held or want a person to check. CI runs both on real MySQL on every push.
+
+1. [db/migrate_legacy.py](db/migrate_legacy.py): accounts, contributors, the fixed lists,
+   programmes, videos, the collection, articles and prices. On dev it loaded 9,369 rows (51
+   excluded, 80 held, 357 to review; `/home/natya/migration-report.json`).
+2. [db/migrate_legacy_rest.py](db/migrate_legacy_rest.py): everything else the dump holds. Guru and
+   artist profiles, biographies, links and dance forms; class extra sections, co-teachers, free
+   classes; music albums, tracks, album prices, the audio attached to videos and listening history;
+   photo and video galleries; products; projects; dance-form pages; the images, trailers and videos
+   on every item; countries, states and marital statuses; the profiles of the students in the dump;
+   coupons; revenue deduction heads, split rules and project payments; reviews and feedback; and the
+   old site's own tables (admin users, menu, banner, settings, payments) into `cms_archive_*`.
+   34,312 rows (1,403 excluded, 7 held, 81 to review; `/home/natya/migration-report-rest.json`).
+
+**The dump has no sales.** `tb_purchase_new`, `tb_purchase_items` and `tb_transaction_log` are
+empty, and it holds 3 of the old site's students. So orders, payments, access, revenue per sale,
+sales payouts, carts and certificates stay empty, and 163 of 169 reviews can't load (their
+students aren't there). These need a full export of the old site (open question 1).
+
+**Files are still on the old server.** Tracks, photos and every image (3,984 files) load with
+storage keys `legacy/<area>/<file name>`; the files themselves still have to be copied over.
+
+The rules behind both loads are in `studio/docs/content-model.md`, section 6.
 
 ## 8. Deploying a change
 

@@ -17,9 +17,13 @@ The numbers point to the questions below that would settle each one.
   files without a database (shape, keys, seed data, parsing as MySQL). The CI job on real MySQL 8.4 is the first
   real test, and a file that fails partway leaves partial tables behind, because MySQL does not roll back schema
   changes.
-- **The legacy load has not been extended.** `db/migrate_legacy.py` still loads only accounts, contributors,
-  dimensions, programmes, videos, collections, articles and prices. People, orders, revenue, ratings, feedback,
-  certificates and the archive are not loaded, and the load was not run for any of phases 1 to 7.
+- **The legacy load covers what the dump holds.** `db/migrate_legacy.py` and `db/migrate_legacy_rest.py` load
+  every table with data, except those linked to students or purchases that the dump doesn't have, and 20 failed
+  password sign-ins (no matching outcome in the new sign-in log, and mostly IP addresses). The 3,984 image,
+  photo and track files are referenced as `legacy/<area>/<file>` and still have to be copied from the old server. Old split
+  settings that take 100% or more off the top (18 of them, "Marketing Expense" at 100%) load as they were and
+  are listed in the report: did the old site apply off-the-top deductions one after another, or each from the
+  full price? Coupons had no codes, so each got a `LEGACY<id>` code.
 - **No real order history** (question 1). Orders, payments and revenue are designed from column layouts and can
   only be tested on generated rows.
 
@@ -61,6 +65,31 @@ The numbers point to the questions below that would settle each one.
    `tb_transaction_log`. *Today:* orders, payments and revenue tables are designed from the legacy columns and
    have only been tested on generated rows. *Asking:* when a production export of orders, payments and
    transactions is available, we will test the load against it. *Affects:* `007_commerce.sql`, `008_revenue.sql`.
+
+   **What the dump does not have, table by table.** The dump holds 3 of the old site's students, so everything that
+   belongs to the others can't be loaded either. Until a full export arrives, these admin screens stay empty or
+   nearly empty: Orders, Access, Revenue per sale, Sales payouts, Carts, Shipments, Certificates, and most of
+   Customers and Reviews.
+
+   | Legacy table | Rows in the dump | Why it can't load | New table it would fill |
+   |---|---|---|---|
+   | `tb_purchase_new` | 0 | Empty | `txn_order`, `txn_payment` |
+   | `tb_purchase_items` | 0 | Empty | `txn_order_item`, `txn_entitlement` |
+   | `tb_transaction_log` | 0 | Empty | `txn_payment`, `log_order_status` |
+   | `tb_revenue_generate`, `tb_revenue_generate_sub` | 0 | Empty | `rev_revenue_entry`, `rev_revenue_line` |
+   | `tb_guru_bank` | 0 | Empty | `usr_bank_accounts` |
+   | `tb_student` | 3 | Only 3 students; the other tables point at thousands more (ids up to 6,873) | `usr_accounts`, `usr_profiles` |
+   | `tb_rating_review` | 169 | 163 are by students not in the dump (2 loaded, 4 test rows) | `eng_rating_review` |
+   | `tb_certificate_download` | 20 | Students and purchases not in the dump | `eng_certificate_download` |
+   | `tb_coupon_student_link` | 1,786 | Students not in the dump | `txn_coupon_account` |
+   | `tb_music_list` (rows with a user) | 591 | Students not in the dump, so no playlists | `cnt_collection` (playlist) |
+   | `tb_delivery_address` | 2 | Student not in the dump | `txn_delivery_address` |
+   | `tb_delivery_details`, `tb_shipping_details`, `tb_product_delivery` | 2, 20, 40 | Linked to purchases | `txn_shipment` |
+   | `tb_cart` | 20 | 2019 carts with no account | `txn_cart` |
+   | `tb_student_login_log` | 0 | Empty | `log_login_attempts` |
+
+   *Asking:* a full export of the old site's database, including all students and the purchase, transaction,
+   revenue and bank tables. With it, the two load scripts can be extended to fill these screens.
 2. **The domain model addendum.** The PDF says the full table list (113 tables) is in a separate addendum. It is
    not in the repository. *Today:* tables are designed from the legacy data and the PDF text, and
    `schema-overview.md` maps our names to the PDF's. *Asking:* if the addendum exists, please share it so we can

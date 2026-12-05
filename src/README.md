@@ -10,7 +10,7 @@ the database, deploys and security), read [ARCHITECTURE.md](ARCHITECTURE.md).
 | Folder | What it is | Status |
 |---|---|---|
 | `admin/` | The admin app: sign-in by emailed 6-digit code; the catalogue (classes, music, galleries, collections, products, articles, media); gurus, artists and customers; orders, access, coupons and shipments; the revenue split and payouts; reviews and feedback; reports; page blocks; lists, admins and policies | Current |
-| `db/` | MySQL DDL (`db/ddl`), the schema runner (`db/migrate.py`), the legacy data load (`db/migrate_legacy.py`), and the mapping rules (`db/legacy_rules.py`) | Current |
+| `db/` | MySQL DDL (`db/ddl`), the schema runner (`db/migrate.py`), the legacy data loads (`db/migrate_legacy.py`, then `db/migrate_legacy_rest.py`), and the mapping rules (`db/legacy_rules.py`) | Current |
 | `infra/ec2/` | The EC2, nginx and systemd files, the env example, the deploy script, and the deployment guide | Current |
 | `html/` | Static pages built with Tailwind CSS, for Cloudflare Pages | Earlier skeleton |
 | `react/` | Vite and React single-page app, for Cloudflare Pages | Earlier skeleton. Calls an API that is not yet built for MySQL |

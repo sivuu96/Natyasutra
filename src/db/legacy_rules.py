@@ -227,3 +227,154 @@ def role_for_programme_guru() -> str:
 
 def role_for_programme_artist() -> str:
     return "co_teacher"
+
+
+# ======================================================================
+# The second load (migrate_legacy_rest.py): music, galleries, products, projects,
+# free classes, people's profiles, coupons, revenue rules and engagement.
+# ======================================================================
+
+# Test rows, excluded from the load (content-model 6.3 and 6.7).
+TEST_PRODUCT_IDS = {3, 4, 5}          # "test", "testing", "test31"
+TEST_PROJECT_IDS = {1}                # "Test Project"
+TEST_COUPON_IDS = {1}                 # "test coupon"
+TEST_GURU_IDS = {29, 30}              # "test guru 28-12-2022", "tes test"
+
+
+def url_source(url: str | None) -> tuple[str, str | None]:
+    """Return (source, external_ref) for a plain URL or for embed markup, escaped or not."""
+    if not url or url in ("NULL", "''"):
+        return ("external", None)
+    text = unescape(url).strip()
+    if "<iframe" in text:
+        return video_source(text)
+    lowered = text.lower()
+    if "youtube" in lowered or "youtu.be" in lowered:
+        return ("youtube", text)
+    if "vimeo" in lowered:
+        return ("vimeo", text)
+    if lowered.startswith("http"):
+        return ("external", text)
+    return ("external", None)
+
+
+# tb_guru_social_links.social_type, read from the URLs in the dump.
+SOCIAL_TYPES = {"1": "youtube", "2": "facebook", "3": "x", "5": "instagram"}
+
+
+def social_type(code) -> str:
+    return SOCIAL_TYPES.get(str(code), "other")
+
+
+# tb_revenue_deduction_heads.after_total_deduction: n is taken from the sale first, y is a share
+# of what is left, g is taken from the guru's share (TDS).
+HEAD_STAGES = {"n": "off_the_top", "y": "share", "g": "from_share"}
+
+
+def head_stage(after_total_deduction) -> str | None:
+    return HEAD_STAGES.get(str(after_total_deduction or "").strip().lower())
+
+
+def head_code(title: str, legacy_id) -> str:
+    """A short code from the legacy title: "Payment Gateway Charge" -> payment_gateway_charge."""
+    return slugify(title, f"head-{legacy_id}").replace("-", "_")[:40]
+
+
+def head_pays_contributor(title: str, stage: str) -> bool:
+    """The guru's revenue is the line that pays a person. The admin's share stays with NatyaSutra."""
+    return stage == "share" and "guru" in (title or "").lower()
+
+
+def coupon_discount_type(code) -> str | None:
+    """tb_coupon.discount_type: 1 is a percent of the price (with a cap), 2 a fixed amount."""
+    return {"1": "percent", "2": "amount"}.get(str(code))
+
+
+def coupon_status(code) -> str:
+    """tb_coupon.status follows decision 17: 1 public, 0 private, 2 deleted."""
+    return {"1": "active", "0": "inactive", "2": "deleted"}.get(str(code), "inactive")
+
+
+def coupon_code(legacy_code: str | None, legacy_id) -> tuple[str, bool]:
+    """Return (code, was_made_up). Every legacy coupon has a blank code (the old site applied
+    them without one), but the new model needs a unique code to type at checkout."""
+    code = re.sub(r"[^A-Z0-9]", "", (legacy_code or "").upper())
+    if code:
+        return code[:40], False
+    return f"LEGACY{legacy_id}", True
+
+
+def limit_or_none(value) -> int | None:
+    """Legacy usage limits use 0 for 'no limit'."""
+    return int(value) if str(value or "").isdigit() and int(value) > 0 else None
+
+
+def review_moderation(admin_approval) -> str:
+    """tb_rating_review.admin_approval: a approved and shown, p pending, r rejected (ADR-005)."""
+    return {"a": "approved", "r": "rejected"}.get(str(admin_approval or "").lower(), "pending")
+
+
+def music_package_validity(duration, duration_type) -> tuple[str, int | None, str | None]:
+    """Return (access_model, validity_value, validity_unit) for a tb_music_package row.
+
+    A duration of 0 is a one-time purchase, kept for life. Otherwise duration_type 1 is days,
+    2 months and 3 years, as in tb_cost_package (content-model 6.6)."""
+    count = int(duration) if str(duration or "").isdigit() else 0
+    if count <= 0:
+        return ("purchase", None, "lifetime")
+    unit = {"0": "days", "1": "days", "2": "months", "3": "years"}.get(str(duration_type))
+    if unit is None:
+        return ("purchase", None, "lifetime")
+    return ("subscription", count, unit)
+
+
+def millimetres(value, unit_code) -> int | None:
+    """tb_product dimensions. dimention_in 1 is centimetres (the planner is 21 x 14, an A5 page)."""
+    if not str(value or "").isdigit() or int(value) <= 0:
+        return None
+    factor = {"1": 10, "2": 1, "3": 25}.get(str(unit_code), 10)   # 2 millimetres, 3 inches (rounded)
+    return int(value) * factor
+
+
+def grams(value, unit_code) -> int | None:
+    """tb_product weight. weight_in 1 is grams (the planner weighs 320); 2 is kilograms."""
+    if not str(value or "").isdigit() or int(value) <= 0:
+        return None
+    return int(value) * (1000 if str(unit_code) == "2" else 1)
+
+
+def feedback_status(deleted_on, reply_text) -> str:
+    if legacy_datetime(deleted_on):
+        return "deleted"
+    if reply_text and str(reply_text).strip() not in ("", "NULL"):
+        return "replied"
+    return "new"
+
+
+def project_payment_status(status) -> str:
+    """tb_class_music_payment.status: 1 is a payment made, 2 one deleted in the old admin."""
+    return "paid" if str(status) == "1" else "cancelled"
+
+
+_TITLES = {"dr", "guru", "smt", "sri", "shri", "vidushi", "pandit", "kalamandalam"}
+
+
+def name_key(name: str | None) -> str:
+    """A loose key for matching a typed name to a record: "Dr. Rajashree Warrier" and
+    "Dr Rajashree Warrier" give the same key. Titles and punctuation are ignored."""
+    words = re.findall(r"[a-z0-9]+", unescape(name or "").lower())
+    return " ".join(w for w in words if w not in _TITLES)
+
+
+def split_problem(off_the_top: float, shares: float) -> str | None:
+    """Why a legacy split setting needs a person to look at it, or None.
+
+    Some settings take more than 100% off the top (for example "Marketing Expense" at 100% on top
+    of the gateway charge and GST), or share nothing out. The new model takes each off-the-top
+    percent from the full price, so these leave nothing for anyone. Whether the old site applied
+    them one after another is a business question, so they load as they were and are listed."""
+    if off_the_top >= 100:
+        return f"takes {off_the_top:g}% off the top, which leaves nothing to share"
+    if round(shares, 3) != 100:
+        return f"the shares add up to {shares:g}%, not 100%"
+    return None

@@ -89,3 +89,72 @@ def test_languages_map_to_codes():
     assert r.language_code("English") == "en"
     assert r.language_code("Malayalam") == "ml"
     assert r.language_code("Klingon") == "klingon"
+
+
+# ---------- the second load (migrate_legacy_rest.py) ----------
+
+def test_plain_urls_and_escaped_embeds_find_their_source():
+    assert r.url_source("https://www.youtube.com/watch?v=VzA_06FWwZI") == (
+        "youtube", "https://www.youtube.com/watch?v=VzA_06FWwZI")
+    escaped = '&lt;iframe width="560" src="https://www.youtube.com/embed/abc"&gt;&lt;/iframe&gt;'
+    assert r.url_source(escaped) == ("youtube", "https://www.youtube.com/embed/abc")
+    assert r.url_source("http://natyasutra.subsonic.org/share/CFRcn")[0] == "external"
+    assert r.url_source("") == ("external", None)
+    assert r.url_source("qwerty") == ("external", None)
+
+
+def test_social_types_read_from_the_urls_in_the_dump():
+    assert [r.social_type(c) for c in ("1", "2", "3", "5", "9")] == ["youtube", "facebook", "x", "instagram", "other"]
+
+
+def test_deduction_heads_map_to_the_three_stages():
+    assert r.head_stage("n") == "off_the_top"     # gateway charge, GST, marketing
+    assert r.head_stage("y") == "share"           # guru's and admin's revenue
+    assert r.head_stage("g") == "from_share"      # TDS, from the guru's share
+    assert r.head_stage("x") is None
+    assert r.head_code("Payment Gateway Charge", 1) == "payment_gateway_charge"
+    assert r.head_pays_contributor("Guru's Revenue", "share")
+    assert not r.head_pays_contributor("Admin's Revenue", "share")
+    assert not r.head_pays_contributor("TDS", "from_share")
+
+
+def test_coupons_without_a_code_get_a_marked_one():
+    assert r.coupon_code("", 7) == ("LEGACY7", True)
+    assert r.coupon_code("diwali 25", 7) == ("DIWALI25", False)
+    assert r.coupon_discount_type("1") == "percent" and r.coupon_discount_type("2") == "amount"
+    assert r.coupon_status("2") == "deleted" and r.coupon_status("0") == "inactive"
+    assert r.limit_or_none("0") is None and r.limit_or_none("1") == 1
+
+
+def test_review_moderation_codes():
+    assert [r.review_moderation(c) for c in ("a", "p", "r", None)] == ["approved", "pending", "rejected", "pending"]
+
+
+def test_music_package_validity():
+    assert r.music_package_validity("0", "0") == ("purchase", None, "lifetime")
+    assert r.music_package_validity("1", "3") == ("subscription", 1, "years")
+    assert r.music_package_validity("1", "2") == ("subscription", 1, "months")
+
+
+def test_product_sizes_are_converted():
+    assert r.grams("320", "1") == 320 and r.grams("2", "2") == 2000 and r.grams("0", "1") is None
+    assert r.millimetres("21", "1") == 210 and r.millimetres(None, "1") is None
+
+
+def test_typed_names_match_records_despite_titles_and_dots():
+    assert r.name_key("Dr. Rajashree Warrier") == r.name_key("Dr Rajashree Warrier")
+    assert r.name_key("Guru Dr Pali Chandra") == r.name_key("Pali Chandra")
+    assert r.name_key("Deepti Omcherry Bhalla") != r.name_key("Dr Deepti Omchery Bhalla")
+
+
+def test_split_settings_that_leave_nothing_are_reported():
+    assert r.split_problem(42, 100) is None                     # 4 + 18 + 20 off the top, 40 + 60 shared
+    assert "122%" in r.split_problem(122, 0)                     # marketing 100% on top of the rest
+    assert "0%" in r.split_problem(42, 0)
+
+
+def test_feedback_and_payment_status():
+    assert r.feedback_status("2021-02-22 06:55:53", None) == "deleted"
+    assert r.feedback_status("0000-00-00 00:00:00", "Thanks") == "replied"
+    assert r.feedback_status(None, None) == "new"
+    assert r.project_payment_status("1") == "paid" and r.project_payment_status("2") == "cancelled"

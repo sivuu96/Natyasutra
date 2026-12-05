@@ -103,6 +103,24 @@ jobs:
           print({key: len(value) for key, value in report.items() if isinstance(value, list)})
           assert sum(report["counts"].values()) > 0, "the legacy load loaded nothing"
           PY
+          # The second load: music, galleries, products, profiles, coupons, revenue rules, reviews.
+          LEGACY_DATABASE_URL="$LEGACY_URL" DATABASE_URL="$MIGRATE_URL" \
+            python db/migrate_legacy_rest.py --report migration-report-rest.json
+          python - <<'PY'
+          import json
+          report = json.load(open("migration-report-rest.json"))
+          print({key: len(value) for key, value in report.items() if isinstance(value, list)})
+          counts = report["counts"]
+          for key in ("album", "track", "split_rule", "coupon", "photo_gallery", "product", "contributor_profile",
+                      "country", "dance_form_page", "item_image", "video_trailer", "cms_archive_menu"):
+              assert counts.get(key), f"the second load loaded no {key}"
+          PY
+          # It must refuse to run twice.
+          if LEGACY_DATABASE_URL="$LEGACY_URL" DATABASE_URL="$MIGRATE_URL" \
+               python db/migrate_legacy_rest.py --report again.json 2> again.txt; then
+            echo "::error::the second load ran twice"; exit 1
+          fi
+          grep -q "already run" again.txt
 
       - name: Add a CI superadmin
         run: |

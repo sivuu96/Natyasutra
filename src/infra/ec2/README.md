@@ -237,6 +237,18 @@ Expected output on dev: `Applied: 001_auth.sql, 002_content.sql, 003_seed.sql`, 
   the staff in `SEED_ADMINS` in `db/migrate_legacy.py`. Without it, add the first superadmin
   with SQL (a `usr_accounts` row with `status = 'active'`, then a `usr_account_roles` row with
   `role = 'superadmin'`).
+- The second load, `db/migrate_legacy_rest.py`, loads the rest of the dump (music, galleries,
+  products, projects, free classes, profiles, countries and states, dance-form pages, item images
+  and videos, coupons, revenue split rules, project payments, reviews, feedback, and the old
+  site's own tables into `cms_archive_*`). It needs `017_media_roles.sql`, so deploy first. Run it
+  after the first load, the same way:
+
+  ```bash
+  sudo -u natya bash -c 'set -a; . /etc/natyasutra-migrate.env; set +a; cd /opt/natyasutra/src; DATABASE_URL="$MIGRATE_DATABASE_URL" admin/.venv/bin/python db/migrate_legacy_rest.py --report /home/natya/migration-report-rest.json'
+  ```
+
+  Expected output: `Done. 34312 rows loaded`, `Excluded: 1403  Held: 7  To review: 81`. It
+  takes a few minutes. It also refuses to run twice and runs in one transaction.
 - Read `/home/natya/migration-report.json` before go-live: every excluded, held and
   to-review row. The business decisions behind those lists are in
   `studio/docs/content-model.md`. Then drop the legacy copy, which holds personal data, and

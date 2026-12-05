@@ -100,3 +100,13 @@ def test_stylesheet_url_changes_with_its_content():
     html = client.get("/login").text
     match = re.search(r'href="(/static/admin\.css\?v=[0-9a-f]{10})"', html)
     assert match and client.get(match.group(1)).status_code == 200
+
+
+def test_a_trailer_or_video_attached_to_an_item_is_a_video(db, world):
+    from app import items
+    from app.models import ItemMedia, Media
+    items.add_image(db, world["product"], world["boss"], "trailer", url="https://www.youtube.com/embed/abc")
+    items.add_image(db, world["product"], world["boss"], "cover", url="https://files.example/cover.jpg")
+    kinds = {link.role: db.get(Media, link.media_id).media_type
+             for link in db.query(ItemMedia).filter(ItemMedia.item_id == world["product"].id)}
+    assert kinds == {"trailer": "video", "cover": "photo"}
