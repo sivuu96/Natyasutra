@@ -7,6 +7,46 @@ recorded in `adr-log.md` and the relevant model document.
 How to read an entry: **Today** is what the DDL assumes. **Asking** is what we need to know. **Affects** is
 the table or file that changes.
 
+## Where the design may be wrong, and known gaps
+
+Read this first. These are the places where a table may be built on a guess, or where something is missing.
+The numbers point to the questions below that would settle each one.
+
+**Not yet checked**
+- **No MySQL run.** None of `004` to `014` has been applied to a MySQL server by this work. The tests check the
+  files without a database (shape, keys, seed data, parsing as MySQL). The CI job on real MySQL 8.4 is the first
+  real test, and a file that fails partway leaves partial tables behind, because MySQL does not roll back schema
+  changes.
+- **The legacy load has not been extended.** `db/migrate_legacy.py` still loads only accounts, contributors,
+  dimensions, programmes, videos, collections, articles and prices. People, orders, revenue, ratings, feedback,
+  certificates and the archive are not loaded, and the load was not run for any of phases 1 to 7.
+- **No real order history** (question 1). Orders, payments and revenue are designed from column layouts and can
+  only be tested on generated rows.
+
+**Built on a reading of the data that may be wrong**
+- The revenue head codes `n`, `y` and `g` read as off the top, a share, and taken from a share (21).
+- Coupon rules: the legacy coupon has about ten fields that `txn_coupon` does not carry. If any was in use, the
+  new table loses a rule (12).
+- Coupon discount types (1 percent, 2 fixed amount) come from you, but have not been checked against real coupons.
+- The revenue entry is one per order line, calculated at payment. That timing is my assumption (22).
+- Entitlements start at payment and end automatically. Early renewal and grace periods are not decided (13).
+- Ratings have no one-per-person rule, because the legacy data repeats them (29).
+- Phase 7 columns are read from the PDF's prose. The PDF names the tables but not their columns (42).
+
+**Missing tables and fields**
+- Refunds: the `refund.create` permission exists, and there is no refund table (15).
+- Stock for physical products: the PDF lists it, and there is no table (17).
+- A tax-rate table, if tax varies by item or country (10).
+- Statements to contributors (28), and any currency conversion for dollar sales (16).
+- `usr_tokens` for customer activation and password reset: left out because only admins sign in today. It is
+  needed once customers can sign in.
+- Discussions and evaluations: on hold (33).
+
+**Differences from the architecture PDF**
+- 99 tables here against the PDF's 113. The PDF's full list is in an addendum that is not in the repository (2).
+- The archive has 8 tables, not 16 (39).
+- Journey steps and the conversation agent's configuration are deliberately not tables, as the PDF says (47, 48).
+
 ## Across all phases
 
 1. **Real order history.** The legacy dump has no rows in `tb_purchase_new`, `tb_purchase_items` or
