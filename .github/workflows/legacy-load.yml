@@ -2,6 +2,11 @@
 # through AWS Systems Manager with the deploy role, as deploy.yml does.
 #   run from v1   -> GitHub environment "admin-dev"
 #   run from main -> GitHub environment "admin-production"
+# Two ways to start it:
+#   - push a change to src/infra/ec2/legacy-load.request whose first line is "load"
+#     (a GitHub environment only accepts its own branch, and a manual run works only
+#     for workflows on the default branch, so this is how dev runs it);
+#   - once this file is on main, run it by hand from the Actions tab and type "load".
 # The load refuses to run twice, so running this again changes nothing.
 # The repository is public, so this log shows only totals. The full report and any
 # error stay on the instance: /home/natya/migration-report-rest.json and
@@ -9,6 +14,9 @@
 name: Legacy load (second part)
 
 on:
+  push:
+    branches: [main, v1]
+    paths: [src/infra/ec2/legacy-load.request]
   workflow_dispatch:
     inputs:
       confirm:
@@ -29,6 +37,12 @@ jobs:
     runs-on: ubuntu-latest
     environment: ${{ github.ref_name == 'main' && 'admin-production' || 'admin-dev' }}
     steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'push'
+        with:
+          sparse-checkout: src/infra/ec2/legacy-load.request
+          sparse-checkout-cone-mode: false
+
       - name: Check the branch and the confirmation
         env:
           CONFIRM: ${{ inputs.confirm }}
@@ -36,8 +50,11 @@ jobs:
           if [ "$GITHUB_REF_NAME" != main ] && [ "$GITHUB_REF_NAME" != v1 ]; then
             echo "::error::Run this from main (production) or v1 (dev)."; exit 1
           fi
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            CONFIRM=$(head -n 1 src/infra/ec2/legacy-load.request 2>/dev/null | tr -d '[:space:]')
+          fi
           if [ "$CONFIRM" != load ]; then
-            echo "::error::Type load to confirm."; exit 1
+            echo "::error::Confirm with load (the input, or the first line of the request file)."; exit 1
           fi
 
       - uses: aws-actions/configure-aws-credentials@v4
