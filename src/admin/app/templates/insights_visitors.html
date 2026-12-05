@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% from "_period.html" import period_picker %}
+{% block title %}Visitors{% endblock %}
+{% block content %}
+<h1>Visitors</h1>
+<p class="lead">{{ period_obj.label }}. Visits to the site, where they came from, and how many bought something.</p>
+{{ period_picker('/insights/visitors', preset, date_from, date_to, PRESETS) }}
+{% if not total %}
+{{ ui.empty('No visits recorded in this period. Visits are recorded once the new site is live.') }}
+{% else %}
+<div class="metrics">
+  <div class="metric"><span class="metric-label">Visits</span><span class="metric-value">{{ total }}</span><span class="metric-note">by {{ people }} visitors</span></div>
+  <div class="metric"><span class="metric-label">Visits that bought</span><span class="metric-value">{{ converted }}</span><span class="metric-note">{{ '%.1f'|format(100 * converted / total) }}% of visits</span></div>
+  <div class="metric"><span class="metric-label">Left after one page</span><span class="metric-value">{{ bounced }}</span><span class="metric-note">{{ '%.0f'|format(100 * bounced / total) }}% of visits</span></div>
+</div>
+<div class="two-up">
+  <div><h2>Where they came from</h2><table class="table"><thead><tr><th>Source</th><th>Visits</th><th>Bought</th></tr></thead><tbody>
+    {% for name, n, c in sources %}<tr><td>{{ name }}</td><td>{{ n }}</td><td>{{ c or 0 }}</td></tr>{% endfor %}</tbody></table></div>
+  <div><h2>Devices</h2><table class="table"><tbody>{% for name, n, c in devices %}<tr><td>{{ name|capitalize }}</td><td>{{ n }}</td><td>{{ c or 0 }} bought</td></tr>{% endfor %}</tbody></table>
+    <h2>Countries</h2><table class="table"><tbody>{% for name, n, c in countries %}<tr><td>{{ name or 'Unknown' }}</td><td>{{ n }}</td><td>{{ c or 0 }} bought</td></tr>{% endfor %}</tbody></table></div>
+</div>
+<h2>First page seen</h2>
+<table class="table"><tbody>{% for url, n, c in landing %}<tr><td class="small">{{ url }}</td><td>{{ n }}</td><td>{{ c or 0 }} bought</td></tr>{% endfor %}</tbody></table>
+{% if states %}<h2>Learners by stage</h2><table class="table"><tbody>{% for name, n in states %}<tr><td>{{ name }}</td><td>{{ n }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+{% endif %}
+{% endblock %}

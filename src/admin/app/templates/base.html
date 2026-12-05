@@ -3,31 +3,45 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}NatyaSutra admin{% endblock %}</title>
+  <title>{% block title %}NatyaSutra admin{% endblock %} · NatyaSutra admin</title>
   <link rel="stylesheet" href="/static/admin.css">
 </head>
-<body>
+<body class="{{ 'with-nav' if nav else 'no-nav' }}">
+<a class="skip" href="#main">Skip to the page</a>
 <header class="topbar">
   <a class="brand" href="/">NatyaSutra admin</a>
-  {% if me is defined and me %}
-  <nav aria-label="Main">
-    <a href="/">Home</a>
-    <a href="/classes">Classes</a>
-    <a href="/articles">Articles and news</a>
-    <a href="/people">People</a>
-    {% if me_is_superadmin is defined and me_is_superadmin %}<a href="/admins">Who can sign in</a>{% endif %}
-  </nav>
+  {% if nav %}
+  <form method="get" action="/search" class="topsearch" role="search">
+    <label for="top-q" class="sr-only">Search everything</label>
+    <input id="top-q" name="q" type="search" placeholder="Search classes, people, customers, orders" value="{{ q if q is defined and current_path == '/search' else '' }}">
+  </form>
+  <span class="who muted">{{ me.email if me is defined and me else '' }}{% if me_is_superadmin %} · superadmin{% endif %}</span>
   <form method="post" action="/logout" class="inline">
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
     <button class="link" type="submit">Sign out</button>
   </form>
   {% endif %}
 </header>
-<main class="page">
-  {% for m in messages %}
-    <div class="notice {{ 'notice-error' if m.kind == 'error' else 'notice-ok' }}" role="status">{{ m.message }}</div>
-  {% endfor %}
-  {% block content %}{% endblock %}
-</main>
+<div class="shell">
+  {% if nav %}
+  <nav class="sidebar" aria-label="Main">
+    {% for group, entries in nav %}
+      {% if group %}<p class="nav-group">{{ group }}</p>{% endif %}
+      <ul>
+      {% for label, path in entries %}
+        {% set here = (current_path == path) or (path != '/' and current_path.startswith(path + '/') and not (path == '/revenue' and current_path.startswith('/revenue/rules'))) %}
+        <li><a href="{{ path }}" {% if here %}class="current" aria-current="page"{% endif %}>{{ label }}</a></li>
+      {% endfor %}
+      </ul>
+    {% endfor %}
+  </nav>
+  {% endif %}
+  <main class="page" id="main">
+    {% for m in messages %}
+      <div class="notice {{ 'notice-error' if m.kind == 'error' else 'notice-ok' }}" role="{{ 'alert' if m.kind == 'error' else 'status' }}">{{ m.message }}</div>
+    {% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+</div>
 </body>
 </html>

@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Lists{% endblock %}
+{% block content %}
+<h1>Lists</h1>
+<p class="lead">The choices offered in forms across the admin and the site. Values are never deleted, because records point at them: make a value inactive instead.</p>
+<div class="tiles">
+  {% for name, spec in specs.items() %}
+  <a class="tile" href="/settings/lists/{{ name }}"><span class="tile-title">{{ spec.title }}</span><span class="tile-text">{{ counts.get(name, 0) }} values. {{ spec.help }}</span></a>
+  {% endfor %}
+</div>
+{% endblock %}

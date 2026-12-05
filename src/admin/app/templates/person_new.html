@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}Add a person{% endblock %}
+{% block content %}
+<p><a href="/people">&larr; Gurus and artists</a></p>
+<h1>Add a guru, artist or producer</h1>
+<form method="post" action="/people/new" class="stack card narrow-form">
+  {{ ui.csrf_input() }}
+  {{ ui.fields(fields, values) }}
+  <div class="actions"><button class="btn-primary" type="submit">Add</button></div>
+</form>
+{% endblock %}

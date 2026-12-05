@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}Access{% endblock %}
+{% block content %}
+<div class="heading-row"><div><h1>Access</h1><p class="lead">Who can watch what, and until when. Change access here for scholarships, extensions and mistakes.</p></div></div>
+<nav class="segmented" aria-label="Show">
+  <a href="/access?state=active" class="{{ 'current' if state == 'active' and not ending }}">Active</a>
+  <a href="/access?state=active&ending=7" class="{{ 'current' if ending }}">Ending in 7 days</a>
+  <a href="/access?state=ended" class="{{ 'current' if state == 'ended' }}">Ended</a>
+  <a href="/access?state=revoked" class="{{ 'current' if state == 'revoked' }}">Taken away</a>
+  <a href="/access?state=" class="{{ 'current' if not state }}">All</a>
+</nav>
+<form method="get" class="filters">
+  <input type="hidden" name="state" value="{{ state }}"><input type="hidden" name="ending" value="{{ ending }}">
+  <div><label for="q">Customer email or title</label><input id="q" name="q" type="search" value="{{ q }}"></div>
+  <button class="btn" type="submit">Show</button>
+</form>
+{% if paged.rows %}
+<table class="table">
+  <thead><tr><th>Customer</th><th>Item</th><th>From</th><th>Until</th><th>State</th><th></th></tr></thead>
+  <tbody>{% for e, c, it in paged.rows %}{% set st = access_state(e) %}
+    <tr><td>{% if 'customer.view' in perms %}<a href="/customers/{{ c.id }}?tab=access">{{ c.email }}</a>{% else %}{{ mask_email(c.email) }}{% endif %}</td>
+      <td>{{ it.title }}</td><td>{{ e.access_start|day }}</td><td>{{ e.access_end|day if e.access_end else 'For life' }}</td>
+      <td>{{ label(ENTITLEMENT_STATUS, st) }}{% if not e.order_item_id %} <span class="muted">(given by hand)</span>{% endif %}</td>
+      <td>{% if 'entitlement.update' in perms %}<details><summary>Change</summary>
+        <form method="post" action="/access/{{ e.id }}/change" class="stack">{{ ui.csrf_input() }}
+          <label>New end date (empty for life)<input type="date" name="end" value="{{ e.access_end|iso if e.access_end else '' }}"></label>
+          <label>Why<input name="reason" required maxlength="200"></label><button class="btn" type="submit">Save</button></form>
+        {% if st == 'active' %}<form method="post" action="/access/{{ e.id }}/take" class="stack">{{ ui.csrf_input() }}
+          <label>Why it is taken away<input name="reason" required maxlength="200"></label><button class="btn-danger" type="submit">Take away</button></form>{% endif %}
+      </details>{% endif %}</td></tr>
+  {% endfor %}</tbody>
+</table>
+{{ ui.pager(paged) }}
+{% else %}{{ ui.empty('Nothing matches.') }}{% endif %}
+
+{% if 'entitlement.update' in perms %}
+<div class="two-up">
+<form method="post" action="/access/give" class="card stack">
+  {{ ui.csrf_input() }}
+  <h2>Give access without a sale</h2>
+  <label for="ge">Customer's email</label><input id="ge" name="email" type="email" required>
+  <label for="gi">To</label><select id="gi" name="item_id" required><option value="">Choose</option>{% for it in choices %}<option value="{{ it.id }}">{{ it.title }}</option>{% endfor %}</select>
+  <label for="gd">Until (empty for life)</label><input id="gd" name="end" type="date">
+  <label for="gr">Why</label><input id="gr" name="reason" required maxlength="200">
+  <div class="actions"><button class="btn-primary" type="submit">Give access</button></div>
+</form>
+<div class="card stack">
+  <h2>Tidy up</h2>
+  <p>{{ overdue }} access records have passed their end date but are still marked active. The site already treats them as ended.</p>
+  {% if overdue %}{{ ui.post_button('/access/close-ended', 'Mark them as ended', 'btn') }}{% endif %}
+</div>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,8 +1,9 @@
 """End-to-end check of a running admin app, used by CI against real MySQL.
 
 Signs in with an emailed PIN (read from the app's log: with SMTP_HOST empty and
-APP_ENV=development the app logs the PIN instead of sending it), opens every main page,
-edits the details of one class, and checks the change shows in the class's history.
+APP_ENV=development the app logs the PIN instead of sending it), opens every page in the sidebar
+and the first record of each list, edits the details of one class, and checks the change shows
+in the class's history. The admin must be a superadmin, so every page is allowed.
 
 Usage: python admin_smoke.py <base-url> <app-log-path> <admin-email>
 """
@@ -75,8 +76,28 @@ def main(base: str, log_path: str, email: str) -> None:
     old = client.get("/content", follow_redirects=False)
     check(old.status_code == 303 and old.headers.get("location") == "/classes",
           "the old /content address redirects to /classes")
-    for path in ("/classes", "/articles", "/people", "/admins"):
+    for path in ("/classes", "/articles", "/people", "/admins", "/search?q=ka", "/music", "/galleries",
+                 "/collections", "/products", "/media", "/media?unused=1", "/customers", "/orders", "/orders/new",
+                 "/access", "/coupons", "/shipments", "/carts", "/revenue", "/revenue/rules", "/payouts", "/reviews",
+                 "/feedback", "/certificates", "/insights/sales", "/insights/sales?period=this_year",
+                 "/insights/catalogue", "/insights/visitors", "/site", "/settings/lists",
+                 "/settings/lists/categories", "/settings/lists/countries", "/activity",
+                 "/activity?view=content", "/activity?view=signins"):
         check(client.get(path).status_code == 200, f"{path} opens")
+    check(client.get("/insights/sales.csv").headers.get("content-type", "").startswith("text/csv"),
+          "the sales summary downloads as CSV")
+
+    # open the first record of each list that has one (runs the MySQL queries behind each record page)
+    for listing, pattern in (("/music", r'href="(/music/\d+)"'), ("/galleries", r'href="(/galleries/\d+)"'),
+                             ("/collections", r'href="(/collections/\d+)"'), ("/products", r'href="(/products/\d+)"'),
+                             ("/media", r'href="(/media/\d+)"'), ("/people", r'href="(/people/\d+)"'),
+                             ("/customers", r'href="(/customers/\d+)"'), ("/orders", r'href="(/orders/\d+)"'),
+                             ("/coupons", r'href="(/coupons/\d+)"'), ("/payouts?status=", r'href="(/payouts/\d+)"'),
+                             ("/revenue/rules?active=", r'href="(/revenue/rules/\d+)"'),
+                             ("/site", r'href="(/site/blocks/\d+)"'), ("/feedback?status=", r'href="(/feedback/\d+)"')):
+        found = re.search(pattern, client.get(listing).text)
+        if found:
+            check(client.get(found.group(1)).status_code == 200, f"{found.group(1)} opens")
 
     listing = client.get("/classes").text
     match = re.search(r'href="/classes/(\d+)"', listing)
@@ -102,7 +123,7 @@ def main(base: str, log_path: str, email: str) -> None:
     history = client.get(f"/classes/{class_id}?tab=history").text
     check("changed" in history and "title" in history, "the change appears in the class history")
 
-    for tab in ("videos", "pricing"):
+    for tab in ("videos", "pricing", "images", "people", "categories", "more", "sales", "reviews"):
         check(client.get(f"/classes/{class_id}?tab={tab}").status_code == 200, f"the {tab} tab opens")
 
     article = re.search(r'href="/articles/(\d+)"', client.get("/articles").text)

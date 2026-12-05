@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}Confirm it's you{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>Confirm it's you</h1>
+  <p class="lead">Changing prices, refunds, payouts, bank details and admin access needs a fresh code. It lasts 10 minutes.</p>
+  <form method="post" action="/confirm/send" class="stack">
+    {{ ui.csrf_input() }}<input type="hidden" name="next" value="{{ next }}">
+    <button class="{{ 'btn' if sent else 'btn-primary' }}" type="submit">{{ 'Send a new code' if sent else 'Email me a code' }}</button>
+  </form>
+  {% if sent %}
+  <form method="post" action="/confirm" class="stack">
+    {{ ui.csrf_input() }}<input type="hidden" name="next" value="{{ next }}">
+    <label for="pin">6-digit code</label>
+    <input id="pin" name="pin" class="code-input" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required autofocus>
+    <button class="btn-primary" type="submit">Confirm</button>
+  </form>
+  {% endif %}
+  <p><a href="{{ next }}">Go back</a></p>
+</section>
+{% endblock %}

@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}Order {{ order.order_number }}{% endblock %}
+{% block content %}
+<p><a href="/orders">&larr; Orders</a></p>
+<h1>Order {{ order.order_number }}</h1>
+<p class="lead">{{ label(ORDER_STATUS, order.status) }} · {{ order.created_at|when }} ·
+  {% if 'customer.view' in perms %}<a href="/customers/{{ customer.id }}">{{ customer.email }}</a>{% else %}{{ mask_email(customer.email) }}{% endif %}{% if profile and profile.full_name %} ({{ profile.full_name }}){% endif %}</p>
+<div class="class-layout">
+<section class="class-main">
+<h2>What was bought</h2>
+<table class="table">
+  <thead><tr><th>Item</th><th>New or renewal</th><th>Access</th><th>Qty</th><th>Amount</th></tr></thead>
+  <tbody>{% for line, it in lines %}
+    <tr><td><a href="/items/{{ it.id }}">{{ it.title }}</a></td><td>{{ 'Renewal' if line.price_kind == 'renewal' else 'New' }}</td>
+      <td>{% if line.validity_unit == 'lifetime' or not line.validity_unit %}For life{% else %}{{ line.validity_value }} {{ line.validity_unit }}{% endif %}</td>
+      <td>{{ line.quantity }}</td><td>{{ cur(line.line_total_usd if order.currency == 'USD' else line.line_total_inr, order.currency, 2) }}</td></tr>
+  {% endfor %}</tbody>
+  <tfoot>
+    {% set usd = order.currency == 'USD' %}
+    <tr><td colspan="4">Subtotal</td><td>{{ cur(order.subtotal_usd if usd else order.subtotal_inr, order.currency, 2) }}</td></tr>
+    {% if (order.discount_usd if usd else order.discount_inr) %}<tr><td colspan="4">Discount{% if coupon %} (coupon <a href="/coupons/{{ coupon.id }}">{{ coupon.code }}</a>){% endif %}</td><td>− {{ cur(order.discount_usd if usd else order.discount_inr, order.currency, 2) }}</td></tr>{% endif %}
+    {% if (order.tax_usd if usd else order.tax_inr) %}<tr><td colspan="4">Tax</td><td>{{ cur(order.tax_usd if usd else order.tax_inr, order.currency, 2) }}</td></tr>{% endif %}
+    <tr><th colspan="4">Total</th><th>{{ cur(total, order.currency, 2) }}</th></tr>
+    {% if refunded %}<tr><td colspan="4">Refunded</td><td>− {{ cur(refunded, order.currency, 2) }}</td></tr>{% endif %}
+  </tfoot>
+</table>
+
+<h2>Payments</h2>
+{% if payments %}<table class="table"><thead><tr><th>When</th><th>How</th><th>Reference</th><th>Amount</th><th>Status</th></tr></thead><tbody>
+  {% for p in payments %}<tr><td>{{ p.created_at|when }}</td><td>{{ p.gateway|capitalize }}</td><td>{{ p.gateway_payment_id or p.gateway_order_id or '—' }}</td><td>{{ cur(p.amount, p.currency, 2) }}</td><td>{{ label(PAYMENT_STATUS, p.status) }}</td></tr>{% endfor %}
+</tbody></table>{% else %}<p class="muted">No payment yet.</p>{% endif %}
+
+<h2>Access given</h2>
+{% if access %}<ul class="plain-list">{% for e, it in access %}<li>{{ it.title }}: {{ e.access_start|day }} to {{ e.access_end|day if e.access_end else 'for life' }} · {{ label(ENTITLEMENT_STATUS, e.status) }}</li>{% endfor %}</ul>
+{% else %}<p class="muted">None.</p>{% endif %}
+
+{% if 'payout.view' in perms %}
+<h2>Revenue split</h2>
+{% if revenue %}{% for entry, parts in revenue %}
+<table class="table"><caption>{{ cur(entry.gross_amount, entry.currency, 2) }} {{ '(reversed)' if entry.status != 'calculated' else '' }}</caption><tbody>
+  {% for rl, head, person in parts %}<tr><td>{{ head.title }}</td><td>{{ person.display_name if person else '' }}</td><td>{{ cur(rl.amount, entry.currency, 2) }}</td></tr>{% endfor %}
+</tbody></table>
+{% endfor %}{% else %}<p class="muted">Not worked out. {% if order.status == 'paid' %}The item may have no split rule: see <a href="/revenue">Revenue</a>.{% endif %}</p>{% endif %}
+{% endif %}
+
+{% if address or shipments %}
+<h2>Delivery</h2>
+{% if address %}<p>{{ address.recipient_name }}<br>{{ address.address_line }}{% if address.landmark %}, {{ address.landmark }}{% endif %}<br>{{ address.city or '' }} {{ address.state_text or '' }} {{ address.pincode or '' }}<br>{{ address.phone_country_code or '' }} {{ address.phone or '' }}</p>{% endif %}
+{% for s in shipments %}<p>{{ label(SHIPMENT_STATUS, s.status) }}{% if s.tracking_number %} · tracking {{ s.tracking_number }}{% endif %}{% if s.shipped_on %} · sent {{ s.shipped_on|day }}{% endif %}{% if s.delivered_on %} · delivered {{ s.delivered_on|day }}{% endif %} · <a href="/shipments?status=">Shipments</a></p>{% endfor %}
+{% endif %}
+
+<h2>History</h2>
+<ul class="plain-list history">{% for log, actor in history %}
+  <li><span class="muted">{{ log.created_at|when }}</span> · {{ label(ORDER_STATUS, log.from_status) if log.from_status else 'New' }} → {{ label(ORDER_STATUS, log.to_status) }}{% if actor %} · by {{ actor.email }}{% endif %}</li>
+{% endfor %}</ul>
+</section>
+
+<aside class="class-side stack">
+{% if order.status in UNPAID and 'order.update' in perms %}
+  <form method="post" action="/orders/{{ order.id }}/paid" class="card stack">{{ ui.csrf_input() }}
+    <h2>Mark as paid</h2>
+    <p class="hint">Only after checking the money arrived, at the gateway or in the bank.</p>
+    <label for="ref">Payment reference</label><input id="ref" name="reference" required maxlength="100">
+    <button class="btn-primary" type="submit">Mark as paid</button></form>
+  <div class="card">{{ ui.post_button('/orders/' ~ order.id ~ '/cancel', 'Cancel the order', 'btn-danger', 'Cancel this unpaid order?') }}</div>
+{% endif %}
+{% if order.status in ('paid', 'refunded') and refunded < total and 'refund.create' in perms %}
+  <form method="post" action="/orders/{{ order.id }}/refund" class="card stack" onsubmit="return confirm('Record this refund?');">{{ ui.csrf_input() }}
+    <h2>Refund</h2>
+    <label for="amt">Amount (empty for the rest: {{ cur(total - refunded, order.currency, 2) }})</label><input id="amt" name="amount" inputmode="decimal">
+    <label class="check"><input type="checkbox" name="take_access" value="1"> Also take away access</label>
+    <p class="hint">This records the refund. Send the money back through the gateway or bank too.</p>
+    <button class="btn-danger" type="submit">Record refund</button></form>
+{% endif %}
+{% if order.status == 'paid' and address and not shipments and 'order.update' in perms %}
+  <div class="card">{{ ui.post_button('/orders/' ~ order.id ~ '/shipment', 'Add to parcels to send', 'btn') }}</div>
+{% endif %}
+</aside>
+</div>
+{% endblock %}

@@ -1,24 +1,35 @@
 {% extends "base.html" %}
-{% block title %}People{% endblock %}
+{% import "_ui.html" as ui with context %}
+{% block title %}Gurus and artists{% endblock %}
 {% block content %}
-<h1>People</h1>
-<p class="lead">Gurus, artists and producers credited on classes and music. To change a name or a profile, contact the team that manages profiles.</p>
+<div class="heading-row">
+  <div><h1>Gurus and artists</h1><p class="lead">Gurus, artists and producers: their profiles, the dance forms they teach, what they are credited on, and their bank details for payouts.</p></div>
+  {% if 'contributor.update' in perms %}<a class="btn-primary" href="/people/new">Add a person</a>{% endif %}
+</div>
 <form method="get" action="/people" class="filters">
-  <label for="q">Search by name</label>
-  <input id="q" name="q" type="search" value="{{ q }}">
-  <button class="btn-primary" type="submit">Search</button>
+  <div><label for="q">Search by name</label><input id="q" name="q" type="search" value="{{ q }}"></div>
+  <div><label for="type">What they are</label><select id="type" name="type"><option value="">Anyone</option>
+    {% for k, v in TYPES.items() %}<option value="{{ k }}" {% if type == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+  <div><label for="form">Dance form</label><select id="form" name="form"><option value="">Any</option>
+    {% for c in dance_forms %}<option value="{{ c.id }}" {% if form == c.id|string %}selected{% endif %}>{{ c.label }}</option>{% endfor %}</select></div>
+  <div><label for="status">Status</label><select id="status" name="status"><option value="">Any</option>
+    <option value="active" {% if status == 'active' %}selected{% endif %}>Active</option>
+    <option value="inactive" {% if status == 'inactive' %}selected{% endif %}>Inactive</option></select></div>
+  <button class="btn-primary" type="submit">Show</button>
 </form>
 {% if people %}
 <table class="table">
-  <thead><tr><th>Name</th><th>Type</th><th>Status</th></tr></thead>
+  <thead><tr><th>Name</th><th>What they are</th><th>Dance forms</th><th>Credited on</th><th>Status</th></tr></thead>
   <tbody>
   {% for person in people %}
-    <tr><td>{{ person.display_name }}</td><td>{{ person.contributor_type|capitalize }}</td>
-        <td>{{ 'Active' if person.status == 'active' else 'Inactive' }}</td></tr>
+    <tr><td><a href="/people/{{ person.id }}"><strong>{{ person.display_name }}</strong></a></td>
+      <td>{{ label(TYPES, person.contributor_type) }}</td>
+      <td>{{ forms.get(person.id, [])|join(', ') or '—' }}</td>
+      <td>{{ credits.get(person.id, 0) }}</td>
+      <td>{{ 'Active' if person.status == 'active' else 'Inactive' }}</td></tr>
   {% endfor %}
   </tbody>
 </table>
-{% else %}
-<p>No one matches that search.</p>
-{% endif %}
+{{ ui.pager(paged) }}
+{% else %}{{ ui.empty('No one matches that search.') }}{% endif %}
 {% endblock %}

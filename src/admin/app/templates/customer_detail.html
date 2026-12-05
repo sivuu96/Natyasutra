@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}{{ account.email }}{% endblock %}
+{% block content %}
+<p><a href="/customers">&larr; Customers</a></p>
+<h1>{{ profile.full_name or account.email }}</h1>
+<p class="lead">{{ account.email }} · {{ label(ACCOUNT_STATUS, account.status) }}{% if account.email_verified_at %} · email checked{% endif %} · joined {{ account.created_at|day }}{% if account.last_login_at %} · last signed in {{ account.last_login_at|day }}{% endif %}</p>
+{% set shown = tabs|reject('equalto', 'signins')|list if 'audit.view' not in perms else tabs %}
+{{ ui.tabs(base, shown, tab, {'orders': counts.orders, 'access': counts.access, 'activity': counts.reviews}) }}
+
+{% if tab == 'profile' %}
+<div class="class-layout">
+<section class="class-main">
+<form method="post" action="/customers/{{ account.id }}/profile" class="stack card">
+  {{ ui.csrf_input() }}
+  <div class="two-up">{{ ui.fields(fields, values) }}</div>
+  {% if 'customer.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save</button></div>{% endif %}
+</form>
+{% if interests or learner %}
+<h2>What they are interested in</h2>
+<p>{% for link, cat in interests %}{{ ui.badge(cat.label) }} {% else %}—{% endfor %}</p>
+{% if learner %}<p class="muted">Learning for {{ 'a child' if learner.for_self_or_child == 'child' else 'themselves' }} · mostly on {{ learner.primary_device }} · {{ learner.visit_count }} visits, {{ learner.purchase_count }} purchases.</p>{% endif %}
+{% endif %}
+</section>
+<aside class="class-side">
+  {% if 'customer.update' in perms %}
+  <div class="card stack">
+    <h2>Account</h2>
+    <form method="post" action="/customers/{{ account.id }}/status" class="stack">
+      {{ ui.csrf_input() }}
+      <label for="act">Change</label>
+      <select id="act" name="action" required><option value="">Choose</option>
+        {% for k, (text, needs, to) in ACCOUNT_ACTIONS.items() if (not needs or needs == account.status) and to != account.status %}<option value="{{ k }}">{{ text }}</option>{% endfor %}
+      </select>
+      <label for="why">Why</label><input id="why" name="reason" maxlength="200" required>
+      <button class="btn" type="submit">Save</button>
+    </form>
+    <form method="post" action="/customers/{{ account.id }}/email" class="stack">
+      {{ ui.csrf_input() }}
+      <label for="ne">Change the email to</label><input id="ne" name="email" type="email" required>
+      <label for="nw">Why</label><input id="nw" name="reason" maxlength="200" required>
+      <button class="btn" type="submit">Change email</button>
+    </form>
+    <p class="hint">Accounts are never deleted, so their orders stay. Close an account instead.</p>
+  </div>
+  {% endif %}
+  {% if 'order.update' in perms %}<p><a class="btn" href="/orders/new?email={{ account.email|urlencode }}">Record a sale for them</a></p>{% endif %}
+</aside>
+</div>
+{% endif %}
+
+{% if tab == 'orders' %}
+<h2>Orders</h2>
+{% if orders %}<table class="table"><thead><tr><th>Date</th><th>Order</th><th>Status</th><th>Total</th></tr></thead><tbody>
+  {% for o, _ in orders %}<tr><td>{{ o.created_at|day }}</td><td><a href="/orders/{{ o.id }}">{{ o.order_number }}</a></td><td>{{ label(ORDER_STATUS, o.status) }}</td>
+    <td>{{ cur(o.total_usd if o.currency == 'USD' else o.total_inr, o.currency, 2) }}</td></tr>{% endfor %}
+</tbody></table>{% else %}<p class="muted">No orders.</p>{% endif %}
+{% endif %}
+
+{% if tab == 'access' %}
+<h2>What they can watch</h2>
+{% if access %}<table class="table"><thead><tr><th>Item</th><th>From</th><th>Until</th><th>State</th><th></th></tr></thead><tbody>
+  {% for e, _, it in access %}{% set st = access_state(e) %}<tr><td>{{ it.title }}</td><td>{{ e.access_start|day }}</td><td>{{ e.access_end|day if e.access_end else 'For life' }}</td>
+    <td>{{ label(ENTITLEMENT_STATUS, st) }}{% if not e.order_item_id %} <span class="muted">(given by hand)</span>{% endif %}</td>
+    <td>{% if 'entitlement.update' in perms %}
+      <details><summary>Change</summary>
+        <form method="post" action="/access/{{ e.id }}/change" class="stack">{{ ui.csrf_input() }}<input type="hidden" name="back" value="{{ base }}?tab=access">
+          <label>New end date (empty for life)<input type="date" name="end" value="{{ e.access_end|iso if e.access_end else '' }}"></label>
+          <label>Why<input name="reason" required maxlength="200"></label><button class="btn" type="submit">Save</button></form>
+        {% if st == 'active' %}<form method="post" action="/access/{{ e.id }}/take" class="stack">{{ ui.csrf_input() }}<input type="hidden" name="back" value="{{ base }}?tab=access">
+          <label>Why it is taken away<input name="reason" required maxlength="200"></label><button class="btn-danger" type="submit">Take away access</button></form>{% endif %}
+      </details>{% endif %}</td></tr>{% endfor %}
+</tbody></table>{% else %}<p class="muted">Nothing yet.</p>{% endif %}
+{% if 'entitlement.update' in perms %}
+<form method="post" action="/access/give" class="card stack">
+  {{ ui.csrf_input() }}<input type="hidden" name="email" value="{{ account.email }}">
+  <h3>Give access without a sale</h3>
+  <div class="two-up">
+    <div class="field"><label for="gi">To</label><select id="gi" name="item_id" required><option value="">Choose</option>{% for it in choices %}<option value="{{ it.id }}">{{ it.title }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="ge">Until (empty for life)</label><input id="ge" name="end" type="date"></div>
+  </div>
+  <label for="gr">Why</label><input id="gr" name="reason" required maxlength="200" placeholder="For example: scholarship, or replaced a lost purchase">
+  <div class="actions"><button class="btn-primary" type="submit">Give access</button></div>
+</form>
+{% endif %}
+{% endif %}
+
+{% if tab == 'activity' %}
+<h2>Reviews</h2>
+{% if reviews %}<table class="table"><tbody>{% for r, it in reviews %}<tr><td>{{ r.created_at|day }}</td><td>{{ it.title }}</td><td>{{ r.rating }} stars</td><td>{{ r.review_text or '' }}</td><td>{{ 'Hidden' if r.deleted_at else label(REVIEW_STATUS, r.moderation_status) }}</td></tr>{% endfor %}</tbody></table>
+{% else %}<p class="muted">No reviews.</p>{% endif %}
+<h2>Feedback</h2>
+{% if feedback %}<ul class="plain-list">{% for f in feedback %}<li><a href="/feedback/{{ f.id }}">{{ f.created_at|day }}: {{ (f.comments or f.suggestion or '')|truncate(80) }}</a> · {{ label(FEEDBACK_STATUS, f.status) }}</li>{% endfor %}</ul>
+{% else %}<p class="muted">No feedback.</p>{% endif %}
+<h2>Certificates</h2>
+{% if certificates %}<ul class="plain-list">{% for c in certificates %}<li>{{ c.downloaded_at|day }}: {{ c.name_on_certificate }}</li>{% endfor %}</ul>
+{% else %}<p class="muted">No certificates downloaded.</p>{% endif %}
+{% endif %}
+
+{% if tab == 'signins' %}
+<h2>Sign-ins</h2>
+{% if signins %}<table class="table"><thead><tr><th>When</th><th>Result</th><th>Browser</th></tr></thead><tbody>
+  {% for s in signins %}<tr><td>{{ s.created_at|when }}</td><td>{{ s.outcome|replace('_', ' ') }}</td><td class="small">{{ (s.user_agent or '')|truncate(70) }}</td></tr>{% endfor %}
+</tbody></table>{% else %}<p class="muted">No sign-ins recorded.</p>{% endif %}
+{% endif %}
+{% endblock %}

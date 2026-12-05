@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}{{ account.email }}{% endblock %}
+{% block content %}
+<p><a href="/admins">&larr; Admins and policies</a></p>
+<h1>{{ account.email }}</h1>
+<p class="lead">{{ 'Superadmin' if is_super else 'Admin' }} · {{ label(ACCOUNT_STATUS, account.status) }}{% if account.last_login_at %} · last signed in {{ account.last_login_at|when }}{% endif %}</p>
+<div class="class-layout">
+<section class="class-main">
+<h2>Policies</h2>
+{% if assignments %}
+<table class="table"><thead><tr><th>Policy</th><th>Given</th><th>Ends</th><th>Why</th><th></th></tr></thead><tbody>
+  {% for a, policy, by in assignments %}<tr class="{{ 'inactive' if a.revoked_at }}"><td>{{ policy.name }}</td><td>{{ a.granted_at|day }}{% if by %} by {{ by.email }}{% endif %}</td>
+    <td>{{ a.expires_at|day if a.expires_at else '—' }}</td><td>{{ a.reason or '' }}</td>
+    <td>{% if a.revoked_at %}Taken away {{ a.revoked_at|day }}{% else %}{{ ui.post_button('/admins/' ~ account.id ~ '/policies/' ~ a.id ~ '/remove', 'Take away', 'btn-danger') }}{% endif %}</td></tr>{% endfor %}
+</tbody></table>
+{% else %}<p class="muted">No policies, so {{ 'everything' if is_super else 'everything except sensitive permissions' }}.</p>{% endif %}
+{% if not is_super %}
+<form method="post" action="/admins/{{ account.id }}/policies" class="card stack">
+  {{ ui.csrf_input() }}
+  <h3>Give a policy</h3>
+  <div class="two-up">
+    <div class="field"><label for="pp">Policy</label><select id="pp" name="policy_id" required><option value="">Choose</option>{% for policy, codes in policies %}<option value="{{ policy.id }}">{{ policy.name }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="pe">Ends (optional)</label><input id="pe" name="expires" type="datetime-local"></div>
+  </div>
+  <label for="pr">Why</label><input id="pr" name="reason" required maxlength="255">
+  <div class="actions"><button class="btn-primary" type="submit">Give policy</button></div>
+</form>
+{% endif %}
+</section>
+<aside class="class-side stack">
+  <div class="card"><h2>What they can do</h2>
+    <ul class="plain-list small">{% for code in effective %}<li>{{ PERMISSIONS[code][0] }}{{ ' ⚠' if PERMISSIONS[code][1] }}</li>{% endfor %}</ul></div>
+  {% if me_is_superadmin and account.id != me.id %}
+  <div class="card">{{ ui.post_button('/admins/' ~ account.id ~ '/superadmin', 'Stop being a superadmin' if is_super else 'Make a superadmin', 'btn-danger' if is_super else 'btn', 'Are you sure?', {'make': '0' if is_super else '1'}) }}</div>
+  {% endif %}
+  <p><a href="/activity?who={{ account.id }}">See what they did</a></p>
+</aside>
+</div>
+{% endblock %}

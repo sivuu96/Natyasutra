@@ -1,0 +1,107 @@
+{# Shared pieces. Import with: {% import "_ui.html" as ui with context %} #}
+
+{% macro csrf_input() -%}<input type="hidden" name="csrf_token" value="{{ csrf }}">{%- endmacro %}
+
+{% macro field(f, value=None, prefix='') -%}
+{% set fid = prefix ~ f.name %}
+{% if f.kind == 'bool' %}
+  <label class="check"><input type="checkbox" id="{{ fid }}" name="{{ f.name }}" value="1" {% if value %}checked{% endif %}> {{ f.label }}</label>
+{% elif f.kind == 'multi' %}
+  <fieldset class="checks"><legend>{{ f.label }}</legend>
+  {% for key, text in f.choices.items() %}
+    <label class="check"><input type="checkbox" name="{{ f.name }}" value="{{ key }}" {% if value and (key in value or key|string in value) %}checked{% endif %}> {{ text }}</label>
+  {% endfor %}
+  </fieldset>
+{% else %}
+  <label for="{{ fid }}">{{ f.label }}{% if f.required %} <span class="req" aria-hidden="true">*</span>{% endif %}</label>
+  {% if f.kind == 'textarea' or f.kind == 'json' %}
+    <textarea id="{{ fid }}" name="{{ f.name }}" rows="{{ 6 if f.kind == 'json' or (f.max or 0) > 600 else 3 }}" {% if f.max %}maxlength="{{ f.max }}"{% endif %} {% if f.required %}required{% endif %} placeholder="{{ f.placeholder }}">{{ value if value is not none else '' }}</textarea>
+  {% elif f.kind == 'choice' %}
+    <select id="{{ fid }}" name="{{ f.name }}" {% if f.required %}required{% endif %}>
+      {% if not f.required %}<option value="">Not chosen</option>{% endif %}
+      {% for key, text in f.choices.items() %}
+        <option value="{{ key }}" {% if value is not none and key|string == value|string %}selected{% endif %}>{{ text }}</option>
+      {% endfor %}
+    </select>
+  {% else %}
+    <input id="{{ fid }}" name="{{ f.name }}" value="{{ as_text(value, f.kind) }}"
+      {% if f.kind == 'int' %}inputmode="numeric"{% elif f.kind == 'decimal' %}inputmode="decimal"{% elif f.kind == 'date' %}type="date"{% elif f.kind == 'datetime' %}type="datetime-local"{% elif f.kind == 'email' %}type="email"{% elif f.kind == 'url' %}type="url"{% endif %}
+      {% if f.max and f.kind in ('text', 'email', 'url') %}maxlength="{{ f.max }}"{% endif %} {% if f.required %}required{% endif %} placeholder="{{ f.placeholder }}">
+  {% endif %}
+{% endif %}
+{% if f.help %}<p class="hint">{{ f.help }}</p>{% endif %}
+{%- endmacro %}
+
+{% macro fields(list, values, prefix='') -%}
+{% for f in list %}<div class="field">{{ field(f, values.get(f.name), prefix) }}</div>{% endfor %}
+{%- endmacro %}
+
+{% macro pager(paged) -%}
+{% if paged.total > paged.per_page %}
+<nav class="pager" aria-label="Pages">
+  <span class="muted">{{ paged.first }}–{{ paged.last }} of {{ paged.total }}</span>
+  {% if paged.page > 1 %}<a class="btn" href="{{ request.url.include_query_params(p=paged.page - 1) }}">&larr; Previous</a>{% endif %}
+  <span>Page {{ paged.page }} of {{ paged.pages }}</span>
+  {% if paged.page < paged.pages %}<a class="btn" href="{{ request.url.include_query_params(p=paged.page + 1) }}">Next &rarr;</a>{% endif %}
+</nav>
+{% elif paged.total %}
+<p class="muted small">{{ paged.total }} in all.</p>
+{% endif %}
+{%- endmacro %}
+
+{% macro tabs(base, names, current, counts={}) -%}
+<nav class="tabs" aria-label="Sections">
+  {% for t in names %}
+    <a href="{{ base }}?tab={{ t }}" {% if t == current %}class="current" aria-current="page"{% endif %}>{{ TAB_LABELS.get(t, t|capitalize) }}{% if counts.get(t) %} ({{ counts[t] }}){% endif %}</a>
+  {% endfor %}
+</nav>
+{%- endmacro %}
+
+{% macro segmented(base_args, key, options, current) -%}
+<nav class="segmented" aria-label="Show">
+  {% for value, text in options %}
+    <a href="?{{ key }}={{ value }}{{ base_args }}" {% if value == current %}class="current" aria-current="page"{% endif %}>{{ text }}</a>
+  {% endfor %}
+</nav>
+{%- endmacro %}
+
+{% macro badge(text, tone='') -%}<span class="badge {{ 'badge-' ~ tone if tone }}">{{ text }}</span>{%- endmacro %}
+
+{% macro status_badge(status) -%}<span class="badge badge-{{ status }}">{{ status_label(status) }}</span>{%- endmacro %}
+
+{% macro post_button(action, text, cls='btn', confirm='', hidden={}) -%}
+<form method="post" action="{{ action }}" class="inline" {% if confirm %}onsubmit="return confirm('{{ confirm|e }}');"{% endif %}>
+  {{ csrf_input() }}
+  {% for k, v in hidden.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+  <button class="{{ cls }}" type="submit">{{ text }}</button>
+</form>
+{%- endmacro %}
+
+{% macro empty(text) -%}<div class="card empty"><p>{{ text }}</p></div>{%- endmacro %}
+
+{% macro search_form(q, placeholder='Search', extra='') -%}
+<form method="get" class="filters" role="search">
+  <div><label for="q">{{ placeholder }}</label><input id="q" name="q" type="search" value="{{ q }}"></div>
+  {{ extra }}
+  <button class="btn" type="submit">Show</button>
+</form>
+{%- endmacro %}
+
+{% macro checklist(checks, title='Before this can go live') -%}
+<div class="checklist" aria-label="{{ title }}">
+  <h2>{{ title }}</h2>
+  <ul class="plain-list">
+  {% for c in checks %}
+    <li class="{{ 'check-ok' if c.ok else ('check-missing' if c.blocking else 'check-suggest') }}">
+      <span class="check-mark" aria-hidden="true">{{ '&#10003;' | safe if c.ok else ('&#10007;' | safe if c.blocking else '&#9675;' | safe) }}</span>
+      <span><strong>{{ c.label }}</strong> <em>{{ 'required' if c.blocking else 'recommended' }}</em>
+        {% if not c.ok %}<br><span class="muted">{{ c.help }}</span>{% endif %}</span>
+    </li>
+  {% endfor %}
+  </ul>
+</div>
+{%- endmacro %}
+
+{% macro money_pair(inr_value, usd_value) -%}
+{{ inr_value|inr(2) if inr_value is not none else '' }}{% if usd_value %}{{ ' · ' if inr_value }}{{ usd_value|usd(2) }}{% endif %}
+{%- endmacro %}

@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}Payout to {{ person.display_name }}{% endblock %}
+{% block content %}
+<p><a href="/payouts">&larr; Payouts</a></p>
+<h1>Payout to {{ person.display_name }}: {{ cur(payout.amount, payout.currency, 2) }}</h1>
+<p class="lead">{{ label(PAYOUT_STATUS, payout.status) }} · {{ 'Project fee' ~ (' for ' ~ project.title if project else '') if payout.kind == 'project_fee' else 'Share of sales' }}</p>
+<div class="class-layout">
+<section class="class-main">
+<dl class="facts">
+  <dt>Requested</dt><dd>{{ payout.created_at|when }} by {{ requested_by.email if requested_by else '?' }}</dd>
+  <dt>Approved</dt><dd>{{ (payout.approved_at|when ~ ' by ' ~ approved_by.email) if approved_by else 'Not yet' }}</dd>
+  <dt>Paid</dt><dd>{{ (payout.paid_on|day ~ ', reference ' ~ payout.payment_reference) if payout.paid_on else 'Not yet' }}</dd>
+  <dt>Bank</dt><dd>{% if bank %}{{ bank.holder_name }}, {{ bank.bank_name or '' }} •••• {{ bank.account_last4 }} {{ bank.ifsc or '' }}{% if not bank.is_verified %} {{ ui.badge('Not checked yet', 'draft') }}{% endif %}{% else %}None on file{% endif %}</dd>
+  {% if payout.remarks %}<dt>Notes</dt><dd>{{ payout.remarks }}</dd>{% endif %}
+</dl>
+<h2>What it pays for</h2>
+<table class="table"><thead><tr><th>Sale</th><th>Item</th><th>Amount</th></tr></thead><tbody>
+  {% for pl, rl, entry, oi, o, it in lines %}<tr><td>{% if o %}<a href="/orders/{{ o.id }}">{{ o.order_number }}</a>{% else %}Project fee{% endif %}</td><td>{{ it.title if it else (project.title if project else '') }}</td><td>{{ cur(pl.amount, payout.currency, 2) }}</td></tr>
+  {% else %}<tr><td colspan="3" class="muted">No lines (a cancelled payout frees its sales).</td></tr>{% endfor %}
+</tbody></table>
+</section>
+<aside class="class-side stack">
+{% if payout.status == 'requested' and 'payout.approve' in perms %}
+  {% if payout.requested_by == me.id %}<p class="notice notice-error">You requested this, so someone else must approve it.</p>
+  {% else %}<div class="card">{{ ui.post_button('/payouts/' ~ payout.id ~ '/approve', 'Approve', 'btn-primary', 'Approve this payout?') }}</div>{% endif %}
+{% endif %}
+{% if payout.status == 'approved' and 'payout.approve' in perms %}
+  <form method="post" action="/payouts/{{ payout.id }}/paid" class="card stack">{{ ui.csrf_input() }}
+    <h2>Record the payment</h2>
+    <label for="po">Paid on</label><input id="po" name="paid_on" type="date">
+    <label for="pr">Bank reference</label><input id="pr" name="reference" required maxlength="100">
+    <button class="btn-primary" type="submit">Mark as paid</button></form>
+{% endif %}
+{% if payout.status in ('requested', 'approved') and 'payout.request' in perms %}
+  <form method="post" action="/payouts/{{ payout.id }}/cancel" class="card stack">{{ ui.csrf_input() }}
+    <h2>Cancel</h2><label for="cr">Why</label><input id="cr" name="reason" required maxlength="200">
+    <button class="btn-danger" type="submit">Cancel payout</button></form>
+{% endif %}
+</aside>
+</div>
+{% endblock %}

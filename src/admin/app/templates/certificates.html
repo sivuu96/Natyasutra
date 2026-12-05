@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}Certificates{% endblock %}
+{% block content %}
+<h1>Certificates</h1>
+<p class="lead">Certificates customers downloaded, and the name printed on each.</p>
+{{ ui.search_form(q, 'Email or name on the certificate') }}
+{% if paged.rows %}
+<table class="table"><thead><tr><th>Date</th><th>Customer</th><th>Name printed</th><th>Order</th></tr></thead><tbody>
+  {% for c, acct, o in paged.rows %}<tr><td>{{ c.downloaded_at|day }}</td><td><a href="/customers/{{ acct.id }}">{{ acct.email }}</a></td><td>{{ c.name_on_certificate }}</td>
+    <td>{% if o %}<a href="/orders/{{ o.id }}">{{ o.order_number }}</a>{% else %}—{% endif %}</td></tr>{% endfor %}
+</tbody></table>
+{{ ui.pager(paged) }}
+{% else %}{{ ui.empty('No certificates yet.') }}{% endif %}
+{% endblock %}

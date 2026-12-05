@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}Products{% endblock %}
+{% block content %}
+<div class="heading-row">
+  <div><h1>Products</h1><p class="lead">Books, planners and merchandise. Parcels are sent from Sales &gt; Shipments.</p></div>
+  {% if 'programme.update' in perms %}<a class="btn-primary" href="/products/new">Add a product</a>{% endif %}
+</div>
+<form method="get" class="filters">
+  <div><label for="q">Search by name or stock code</label><input id="q" name="q" type="search" value="{{ q }}"></div>
+  <div><label for="status">Status</label>
+    <select id="status" name="status"><option value="">Any</option>
+    {% for code, text in STATUS_LABELS.items() %}<option value="{{ code }}" {% if status == code %}selected{% endif %}>{{ text }}</option>{% endfor %}</select></div>
+  <button class="btn-primary" type="submit">Show</button>
+</form>
+{% if paged.rows %}
+<table class="table">
+  <thead><tr><th>Product</th><th>Stock code</th><th>Price</th><th>Weight</th><th>Status</th></tr></thead>
+  <tbody>{% for item, product in paged.rows %}
+    <tr><td><a href="/products/{{ item.id }}"><strong>{{ item.title }}</strong></a></td><td>{{ product.sku }}</td>
+      <td>{{ summaries.get(item.id) }}</td><td>{{ (product.weight_g ~ ' g') if product.weight_g else '—' }}</td>
+      <td>{{ ui.status_badge(item.status) }}</td></tr>
+  {% endfor %}</tbody>
+</table>
+{{ ui.pager(paged) }}
+{% else %}{{ ui.empty('No products yet.' if not q else 'Nothing matches.') }}{% endif %}
+{% endblock %}

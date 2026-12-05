@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}Revenue{% endblock %}
+{% block content %}
+<div class="heading-row"><div><h1>Revenue</h1><p class="lead">How each sale was split, what each guru and artist has earned, and what is still owed to them.</p></div></div>
+
+<h2>What is owed</h2>
+{% if balances %}
+<table class="table">
+  <thead><tr><th>Person</th><th>Currency</th><th>Earned (after TDS)</th><th>In a payout</th><th>Paid</th><th>Still owed</th><th></th></tr></thead>
+  <tbody>{% for b in balances %}
+    <tr><td><a href="/people/{{ b.contributor_id }}?tab=work">{{ b.name }}</a></td><td>{{ b.currency }}</td>
+      <td>{{ cur(b.earned, b.currency, 2) }}</td><td>{{ cur(b.waiting, b.currency, 2) }}</td><td>{{ cur(b.paid, b.currency, 2) }}</td>
+      <td><strong>{{ cur(b.owed, b.currency, 2) }}</strong></td>
+      <td>{% if b.owed > 0 and 'payout.request' in perms %}<a class="btn" href="/payouts/new?person={{ b.contributor_id }}&currency={{ b.currency }}">Request payout</a>{% endif %}</td></tr>
+  {% endfor %}</tbody>
+</table>
+{% else %}<p class="muted">No earnings worked out yet.</p>{% endif %}
+
+{% if missing %}
+<h2>Paid sales with no split <span class="count">{{ missing|length }}</span></h2>
+<p class="muted">These items had no split rule on the day of the sale. Add a rule on <a href="/revenue/rules">Split rules</a>, then work them out.</p>
+<table class="table"><tbody>{% for oi, o, it in missing %}
+  <tr><td>{{ o.created_at|day }}</td><td><a href="/orders/{{ o.id }}">{{ o.order_number }}</a></td><td>{{ it.title }}</td>
+    <td>{{ cur(oi.line_total_usd if o.currency == 'USD' else oi.line_total_inr, o.currency, 2) }}</td></tr>{% endfor %}</tbody></table>
+{% if 'revenue.manage' in perms %}<p>{{ ui.post_button('/revenue/calculate', 'Work out the split for these sales', 'btn-primary') }}</p>{% endif %}
+{% endif %}
+
+<h2>Sales and their split</h2>
+<form method="get" class="filters">
+  <div><label for="person">Person</label><select id="person" name="person"><option value="">Everyone</option>
+    {% for p in people %}<option value="{{ p.id }}" {% if person == p.id|string %}selected{% endif %}>{{ p.display_name }}</option>{% endfor %}</select></div>
+  <div><label for="df">From</label><input id="df" name="date_from" type="date" value="{{ date_from }}"></div>
+  <div><label for="dt">To</label><input id="dt" name="date_to" type="date" value="{{ date_to }}"></div>
+  <button class="btn" type="submit">Show</button>
+</form>
+{% if paged.rows %}
+<table class="table">
+  <thead><tr><th>Sale</th><th>Item</th><th>Amount</th><th>Split</th></tr></thead>
+  <tbody>{% for entry, oi, o, it in paged.rows %}
+    <tr><td><a href="/orders/{{ o.id }}">{{ o.order_number }}</a><br><span class="muted small">{{ o.created_at|day }}</span></td>
+      <td>{{ it.title }}</td>
+      <td>{{ cur(entry.gross_amount, entry.currency, 2) }}{% if entry.status != 'calculated' %}<br>{{ ui.badge('Reversed', 'archived') }}{% endif %}</td>
+      <td class="small">{% for rl, head, who in lines.get(entry.id, []) %}{{ head.title }}{% if who %} ({{ who.display_name }}){% endif %}: {{ cur(rl.amount, entry.currency, 2) }}<br>{% endfor %}</td></tr>
+  {% endfor %}</tbody>
+</table>
+{{ ui.pager(paged) }}
+{% else %}{{ ui.empty('No sales have been split yet.') }}{% endif %}
+{% endblock %}

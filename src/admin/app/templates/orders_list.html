@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}Orders{% endblock %}
+{% block content %}
+<div class="heading-row">
+  <div><h1>Orders</h1><p class="lead">Every order from the site, and sales recorded here.</p></div>
+  {% if 'order.update' in perms %}<a class="btn-primary" href="/orders/new">Record a sale</a>{% endif %}
+</div>
+{% if stuck %}<p class="notice notice-error">{{ stuck }} orders are at the payment page. <a href="/orders?status=at_gateway">See them</a>: check with the gateway, then mark them paid or cancel them.</p>{% endif %}
+<form method="get" class="filters">
+  <div><label for="q">Order number or email</label><input id="q" name="q" type="search" value="{{ q }}"></div>
+  <div><label for="status">Status</label><select id="status" name="status"><option value="">Any</option>
+    {% for k, v in ORDER_STATUS.items() %}<option value="{{ k }}" {% if status == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+  <div><label for="currency">Paid in</label><select id="currency" name="currency"><option value="">Either</option>
+    {% for k, v in CURRENCIES.items() %}<option value="{{ k }}" {% if currency == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+  <div><label for="df">From</label><input id="df" name="date_from" type="date" value="{{ date_from }}"></div>
+  <div><label for="dt">To</label><input id="dt" name="date_to" type="date" value="{{ date_to }}"></div>
+  <button class="btn-primary" type="submit">Show</button>
+</form>
+{% if paged.rows %}
+<table class="table">
+  <thead><tr><th>Date</th><th>Order</th><th>Customer</th><th>What</th><th>Total</th><th>Status</th></tr></thead>
+  <tbody>{% for o, c in paged.rows %}
+    <tr><td class="nowrap">{{ o.created_at|when }}</td><td><a href="/orders/{{ o.id }}"><strong>{{ o.order_number }}</strong></a></td>
+      <td>{% if 'customer.view' in perms %}<a href="/customers/{{ c.id }}">{{ c.email }}</a>{% else %}{{ mask_email(c.email) }}{% endif %}</td>
+      <td>{{ titles.get(o.id, [])|join(', ')|truncate(80) }}</td>
+      <td class="nowrap">{{ cur(o.total_usd if o.currency == 'USD' else o.total_inr, o.currency, 2) }}</td>
+      <td>{{ label(ORDER_STATUS, o.status) }}</td></tr>
+  {% endfor %}</tbody>
+</table>
+{{ ui.pager(paged) }}
+{% else %}{{ ui.empty('No orders match.') }}{% endif %}
+{% endblock %}

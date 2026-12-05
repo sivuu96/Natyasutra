@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}Reviews{% endblock %}
+{% block content %}
+<div class="heading-row"><div><h1>Reviews</h1><p class="lead">Ratings and reviews from customers. A review shows on the site only after it is approved.</p></div></div>
+<nav class="segmented" aria-label="Show">
+  {% for k, v in [('pending', 'Waiting'), ('approved', 'Shown on the site'), ('rejected', 'Rejected'), ('hidden', 'Hidden')] %}
+  <a href="/reviews?state={{ k }}" class="{{ 'current' if state == k }}">{{ v }}{% if counts.get(k) %} ({{ counts[k] }}){% endif %}</a>
+  {% endfor %}
+</nav>
+<form method="get" class="filters">
+  <input type="hidden" name="state" value="{{ state }}">
+  <div><label for="q">Search text, title or email</label><input id="q" name="q" type="search" value="{{ q }}"></div>
+  <div><label for="rating">Stars</label><select id="rating" name="rating"><option value="">Any</option>{% for n in range(5, 0, -1) %}<option value="{{ n }}" {% if rating == n|string %}selected{% endif %}>{{ n }}</option>{% endfor %}</select></div>
+  <button class="btn" type="submit">Show</button>
+</form>
+{% if paged.rows %}
+<table class="table"><thead><tr><th>Date</th><th>For</th><th>Stars</th><th>Review</th><th></th></tr></thead><tbody>
+  {% for r, it, author in paged.rows %}{% set back = '/reviews?state=' ~ state %}
+  <tr><td>{{ r.created_at|day }}</td><td><a href="{{ urls[it.id] }}?tab=reviews">{{ it.title }}</a></td>
+    <td><span aria-label="{{ r.rating }} stars">{{ '★' * r.rating }}{{ '☆' * (5 - r.rating) }}</span></td>
+    <td>{{ r.review_text or '—' }}<br><span class="muted small">{% if 'customer.view' in perms %}<a href="/customers/{{ author.id }}">{{ author.email }}</a>{% else %}{{ mask_email(author.email) }}{% endif %}</span></td>
+    <td class="nowrap">
+      {% if state in ('pending', 'rejected') and 'feedback.respond' in perms %}{{ ui.post_button('/reviews/' ~ r.id ~ '/approve', 'Approve', 'btn-primary', '', {'back': back}) }}{% endif %}
+      {% if state == 'pending' and 'feedback.hide' in perms %}{{ ui.post_button('/reviews/' ~ r.id ~ '/reject', 'Reject', 'btn-danger', '', {'back': back}) }}{% endif %}
+      {% if state == 'approved' and 'feedback.hide' in perms %}{{ ui.post_button('/reviews/' ~ r.id ~ '/hide', 'Hide', 'btn-danger', 'Hide this review from the site?', {'back': back}) }}{% endif %}
+      {% if state == 'hidden' and 'feedback.respond' in perms %}{{ ui.post_button('/reviews/' ~ r.id ~ '/restore', 'Bring back', 'btn', '', {'back': back}) }}{% endif %}
+    </td></tr>
+  {% endfor %}
+</tbody></table>
+{{ ui.pager(paged) }}
+{% else %}{{ ui.empty('Nothing here.') }}{% endif %}
+{% endblock %}

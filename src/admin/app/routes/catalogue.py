@@ -1,0 +1,708 @@
+"""Catalogue pages: classes, music albums, galleries, collections and projects, products, articles,
+the media library, and the tabs every item shares (images, people, categories, more, history)."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import HTMLResponse
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app import articles as articles_svc
+from app import catalogue, community, content, items, pricing
+from app import classes as classes_svc
+from app.content import STATUS_LABELS, ValidationError
+from app.db import get_db
+from app.forms import Field, parse, values_from
+from app.models import Account, Collection, DimArticleType, Item, Order, OrderItem, RatingReview
+from app.web import (
+    FormData, can, flash, int_or_none, not_found, page, paginate, posted, redirect, require, run,
+)
+
+router = APIRouter()
+VIEW, EDIT, PUBLISH = "programme.view", "programme.update", "programme.publish"
+
+
+# ---------- shared tabs ----------
+
+def tab_context(db: Session, item: Item, tab: str, q: str = "") -> dict:
+    ctx: dict = {}
+    if tab == "images":
+        ctx.update(images=items.images(db, item.id), image_choices=items.image_choices(db, q), image_q=q)
+    elif tab == "people":
+        ctx.update(credits=items.credits(db, item.id), roles=items.roles(db), all_people=items.contributors(db))
+    elif tab == "categories":
+        ctx.update(item_categories=items.item_categories(db, item.id), all_categories=items.categories(db))
+    elif tab == "more":
+        ctx.update(languages=items.languages(db), tags=", ".join(t.label for t in items.tags_for(db, item.id)))
+    elif tab == "history":
+        ctx.update(history=content.recent_changes(db, limit=60, item_id=item.id))
+    elif tab == "pricing":
+        ctx.update(prices=pricing.active_prices(db, item.id), price_history=pricing.price_history(db, item.id),
+                   price_summary=pricing.price_summary(db, item.id), PERIOD_UNITS=pricing.PERIOD_UNITS)
+    elif tab == "sales":
+        rows = [tuple(r) for r in db.execute(
+            select(OrderItem, Order, Account).join(Order, Order.id == OrderItem.order_id)
+            .join(Account, Account.id == Order.account_id)
+            .where(OrderItem.item_id == item.id, Order.status.in_(("paid", "refunded")))
+            .order_by(Order.created_at.desc()).limit(100)).all()]
+        totals = db.execute(select(func.count(), func.sum(OrderItem.line_total_inr), func.sum(OrderItem.line_total_usd))
+                            .join(Order, Order.id == OrderItem.order_id)
+                            .where(OrderItem.item_id == item.id, Order.status.in_(("paid", "refunded")))).one()
+        ctx.update(sales=rows, sales_totals={"count": totals[0], "inr": totals[1] or 0, "usd": totals[2] or 0})
+    elif tab == "reviews":
+        ctx.update(reviews=[tuple(r) for r in db.execute(
+            select(RatingReview, Account).join(Account, Account.id == RatingReview.account_id)
+            .where(RatingReview.item_id == item.id).order_by(RatingReview.created_at.desc()).limit(100)).all()],
+            rating=community.rating_summary(db, item.id))
+    return ctx
+
+
+def _item_or_404(db: Session, item_id: int) -> Item:
+    try:
+        return items.get_item(db, item_id)
+    except LookupError:
+        raise not_found("item")
+
+
+def _back(db: Session, item: Item, tab: str) -> str:
+    return f"{items.item_url(db, item)}?tab={tab}"
+
+
+def _check_publish(request: Request, item: Item, form) -> None:
+    if form.get("status") == "published" and item.status != "published" and not can(request, PUBLISH):
+        raise ValidationError("You don't have permission to make things live. Ask a catalogue manager.")
+
+
+@router.get("/items/{item_id}")
+def item_open(item_id: int, me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+    """Any item by its number: goes to its own page."""
+    return redirect(items.item_url(db, _item_or_404(db, item_id)))
+
+
+@router.post("/items/{item_id}/images/add")
+def image_add(request: Request, item_id: int, form: FormData = Depends(posted), me: Account = Depends(require(EDIT)),
+              db: Session = Depends(get_db)):
+    item = _item_or_404(db, item_id)
+    return run(request, db, _back(db, item, "images"), lambda: items.add_image(
+        db, item, me, form.get("role"), media_id=int_or_none(form.get("media_id")), url=form.get("url"),
+        alt_text=(form.get("alt_text") or "").strip()[:255] or None), "Image added.")
+
+
+@router.post("/items/{item_id}/images/remove")
+def image_remove(request: Request, item_id: int, form: FormData = Depends(posted), me: Account = Depends(require(EDIT)),
+                 db: Session = Depends(get_db)):
+    item = _item_or_404(db, item_id)
+    return run(request, db, _back(db, item, "images"), lambda: items.remove_image(
+        db, item, me, int_or_none(form.get("media_id")) or 0, form.get("role") or ""), "Image removed. The file is kept in the library.")
+
+
+@router.post("/items/{item_id}/credits/add")
+def credit_add(request: Request, item_id: int, form: FormData = Depends(posted), me: Account = Depends(require(EDIT)),
+               db: Session = Depends(get_db)):
+    item = _item_or_404(db, item_id)
+    return run(request, db, _back(db, item, "people"), lambda: items.add_credit(
+        db, item, me, int_or_none(form.get("contributor_id")), int_or_none(form.get("role_id"))), "Credit added.")
+
+
+@router.post("/items/{item_id}/credits/remove")
+def credit_remove(request: Request, item_id: int, form: FormData = Depends(posted), me: Account = Depends(require(EDIT)),
+                  db: Session = Depends(get_db)):
+    item = _item_or_404(db, item_id)
+    return run(request, db, _back(db, item, "people"), lambda: items.remove_credit(
+        db, item, me, int_or_none(form.get("contributor_id")) or 0, int_or_none(form.get("role_id")) or 0), "Credit removed.")
+
+
+@router.post("/items/{item_id}/categories/{action}")
+def category_change(request: Request, item_id: int, action: str, form: FormData = Depends(posted),
+                    me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
+    item = _item_or_404(db, item_id)
+    category_id = int_or_none(form.get("category_id"))
+    actions = {
+        "add": lambda: items.add_category(db, item, me, category_id, form.get("primary") == "1"),
+        "remove": lambda: items.remove_category(db, item, me, category_id or 0),
+        "primary": lambda: items.make_primary_category(db, item, me, category_id or 0),
+    }
+    if action not in actions:
+        raise not_found("page")
+    return run(request, db, _back(db, item, "categories"), actions[action], "Categories saved.")
+
+
+@router.post("/items/{item_id}/more")
+def more_save(request: Request, item_id: int, form: FormData = Depends(posted), me: Account = Depends(require(EDIT)),
+              db: Session = Depends(get_db)):
+    item = _item_or_404(db, item_id)
+    return run(request, db, _back(db, item, "more"), lambda: items.update_more(db, item, me, form),
+               lambda changed: "Saved." if changed else "Nothing has changed.")
+
+
+SCHEDULE_FIELDS = [Field("starts_at", "Starts", "datetime"), Field("ends_at", "Ends", "datetime"),
+                   Field("max_participants", "Most participants", "int", min=1, max=65000)]
+
+
+@router.post("/items/{item_id}/schedule")
+def schedule_save(request: Request, item_id: int, form: FormData = Depends(posted), me: Account = Depends(require(EDIT)),
+                  db: Session = Depends(get_db)):
+    item = _item_or_404(db, item_id)
+    collection = db.get(Collection, item.id)
+    if collection is None:
+        raise not_found("collection")
+
+    def save():
+        data = parse(SCHEDULE_FIELDS, form)
+        if data["starts_at"] and data["ends_at"] and data["ends_at"] <= data["starts_at"]:
+            raise ValidationError("The end must be after the start.")
+        from app.forms import apply
+        changed = apply(collection, data)
+        content.log_change(db, item, me, changed)
+        db.commit()
+        return changed
+    return run(request, db, _back(db, item, "details"), save, lambda c: "Dates saved." if c else "Nothing has changed.")
+
+
+@router.post("/items/{item_id}/members/{action}")
+def members_change(request: Request, item_id: int, action: str, form: FormData = Depends(posted),
+                   me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
+    item = _item_or_404(db, item_id)
+    ckind = items.collection_kind(db, item.id)
+    ctype = items.COLLECTION_TYPES.get(ckind)
+    if ctype is None or ckind == "playlist":
+        raise HTTPException(status_code=400, detail="This can't be changed here.")
+    member_id = int_or_none(form.get("member_id")) or 0
+    actions = {
+        "add": (lambda: items.add_member(db, item, me, member_id, ctype.member_types), "Added."),
+        "remove": (lambda: items.remove_member(db, item, me, member_id), "Removed. The item itself is kept."),
+        "move": (lambda: items.move_member(db, item, me, member_id, form.get("direction") or ""), None),
+        "preview": (lambda: items.toggle_preview(db, item, me, member_id), None),
+    }
+    if action not in actions:
+        raise not_found("page")
+    fn, ok = actions[action]
+    return run(request, db, _back(db, item, "members"), fn, ok)
+
+
+@router.post("/items/{item_id}/pricing")
+def price_save(request: Request, item_id: int, form: FormData = Depends(posted),
+               me: Account = Depends(require("price.update")), db: Session = Depends(get_db)):
+    item = _item_or_404(db, item_id)
+    return run(request, db, _back(db, item, "pricing"), lambda: pricing.set_price(db, item, me, form),
+               "Price saved. The old price is kept in the history.")
+
+
+@router.post("/items/{item_id}/archive")
+def item_archive(request: Request, item_id: int, form: FormData = Depends(posted),
+                 me: Account = Depends(require(PUBLISH)), db: Session = Depends(get_db)):
+    item = _item_or_404(db, item_id)
+    return run(request, db, _back(db, item, "details"), lambda: items.archive(db, item, me),
+               "Removed from the site. It is kept, with its history, and can be brought back by changing its status.")
+
+
+# ---------- classes ----------
+
+CLASS_TABS = ("details", "videos", "pricing", "images", "people", "categories", "more", "sales", "reviews", "history")
+
+
+@router.get("/content")
+def content_redirect():
+    return redirect("/classes")
+
+
+@router.get("/classes", response_class=HTMLResponse)
+def classes_list(request: Request, q: str = "", status: str = "", attention: str = "", category: str = "",
+                 teacher: str = "", free: str = "", p: str = "1", me: Account = Depends(require(VIEW)),
+                 db: Session = Depends(get_db)):
+    rows = classes_svc.list_classes(db, q, status, attention_only=attention == "1",
+                                    category_id=int_or_none(category), teacher_id=int_or_none(teacher),
+                                    free_only=free == "1")
+    number = max(1, int_or_none(p) or 1)
+    from app.web import Page
+    paged = Page(rows=rows[(number - 1) * 50: number * 50], total=len(rows), page=number, per_page=50)
+    return page(request, "classes_list.html", me=me, rows=paged.rows, paged=paged, q=q, status=status,
+                attention=attention == "1",
+                needs_attention=len(rows) if attention == "1" else classes_svc.count_attention(db),
+                category=category, teacher=teacher, free=free == "1",
+                categories=items.categories(db, "dance"), teachers=items.contributors(db, ("guru",)))
+
+
+@router.get("/classes/new", response_class=HTMLResponse)
+def class_new_form(request: Request, me: Account = Depends(require(EDIT))):
+    return page(request, "class_new.html", me=me)
+
+
+@router.post("/classes/new")
+def class_new(request: Request, form: FormData = Depends(posted), me: Account = Depends(require(EDIT)),
+              db: Session = Depends(get_db)):
+    try:
+        item = classes_svc.create_class(db, me, form.get("title") or "")
+    except ValidationError as exc:
+        db.rollback()
+        flash(request, str(exc), "error")
+        return redirect("/classes/new")
+    flash(request, "The class has been created as Not ready. Add its details and videos next.")
+    return redirect(f"/classes/{item.id}?tab=details")
+
+
+@router.get("/classes/{item_id}", response_class=HTMLResponse)
+def class_detail(request: Request, item_id: int, tab: str = "details", q: str = "",
+                 me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+    try:
+        detail = classes_svc.class_detail(db, item_id)
+    except LookupError:
+        raise not_found("class")
+    tab = tab if tab in CLASS_TABS else "details"
+    extra = tab_context(db, detail["item"], tab, q)
+    if tab == "videos":
+        extra["addable"] = classes_svc.addable_videos(db, item_id, q)
+        extra["video_q"] = q
+    if tab == "history":
+        extra["history"] = content.recent_changes(db, limit=60, item_id=item_id)
+    return page(request, "class_detail.html", me=me, tab=tab, tabs=CLASS_TABS, base=f"/classes/{item_id}",
+                schedule_fields=SCHEDULE_FIELDS, schedule_values=values_from(detail["collection"], SCHEDULE_FIELDS),
+                **{**detail, **extra})
+
+
+def _class_action(request: Request, db: Session, item_id: int, tab: str, fn, ok: str | None = None):
+    try:
+        item = classes_svc.get_class(db, item_id)
+    except LookupError:
+        raise not_found("class")
+    return run(request, db, f"/classes/{item_id}?tab={tab}", lambda: fn(item), ok)
+
+
+@router.post("/classes/{item_id}/details")
+def class_save_details(request: Request, item_id: int, form: FormData = Depends(posted),
+                       me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
+    def save(item):
+        _check_publish(request, item, form)
+        classes_svc.update_details(db, item, me, form)
+    return _class_action(request, db, item_id, "details", save, "Saved.")
+
+
+@router.post("/classes/{item_id}/videos/add")
+def class_add_video(request: Request, item_id: int, form: FormData = Depends(posted),
+                    me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
+    video_id = form.get("video_id") or ""
+    if not video_id.isdigit():
+        flash(request, "Please choose a video from the list.", "error")
+        return redirect(f"/classes/{item_id}?tab=videos")
+    return _class_action(request, db, item_id, "videos",
+                         lambda item: classes_svc.add_video(db, item, int(video_id), me), "Video added.")
+
+
+@router.post("/classes/{item_id}/videos/{video_id}/move")
+def class_move_video(request: Request, item_id: int, video_id: int, form: FormData = Depends(posted),
+                     me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
+    return _class_action(request, db, item_id, "videos",
+                         lambda item: classes_svc.move_video(db, item, video_id, form.get("direction") or "", me))
+
+
+@router.post("/classes/{item_id}/videos/{video_id}/preview")
+def class_toggle_preview(request: Request, item_id: int, video_id: int, form: FormData = Depends(posted),
+                         me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
+    return _class_action(request, db, item_id, "videos",
+                         lambda item: classes_svc.toggle_preview(db, item, video_id, me))
+
+
+@router.post("/classes/{item_id}/videos/{video_id}/remove")
+def class_remove_video(request: Request, item_id: int, video_id: int, form: FormData = Depends(posted),
+                       me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
+    return _class_action(request, db, item_id, "videos", lambda item: classes_svc.remove_video(db, item, video_id, me),
+                         "Video removed from this class. The video itself is kept.")
+
+
+@router.post("/classes/{item_id}/videos/{video_id}/rename")
+def class_rename_video(request: Request, item_id: int, video_id: int, form: FormData = Depends(posted),
+                       me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
+    return _class_action(request, db, item_id, "videos",
+                         lambda item: classes_svc.rename_video(db, item, video_id, form.get("title") or "", me),
+                         "Video title saved.")
+
+
+@router.post("/classes/{item_id}/trailer")
+def class_set_trailer(request: Request, item_id: int, form: FormData = Depends(posted),
+                      me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
+    target = int(form["video_id"]) if (form.get("video_id") or "").isdigit() else None
+    return _class_action(request, db, item_id, "videos", lambda item: classes_svc.set_trailer(db, item, target, me),
+                         "Trailer saved." if target else "Trailer removed.")
+
+
+@router.post("/classes/{item_id}/pricing")
+def class_set_price(request: Request, item_id: int, form: FormData = Depends(posted),
+                    me: Account = Depends(require("price.update")), db: Session = Depends(get_db)):
+    return _class_action(request, db, item_id, "pricing", lambda item: classes_svc.set_price(db, item, me, form),
+                         "Price saved. The old price is kept in the history.")
+
+
+# ---------- albums, galleries, collections, projects ----------
+
+def _ctype(kind: str) -> items.CollectionType:
+    return items.COLLECTION_TYPES[kind]
+
+
+def _collection_list(request, db, me, kinds: tuple[str, ...], title: str, path: str, q: str, status: str, kind: str, p):
+    stmt = (select(Item, Collection).join(Collection, Collection.item_id == Item.id)
+            .where(Item.deleted_at.is_(None), Collection.kind.in_((kind,) if kind in kinds else kinds)))
+    if q.strip():
+        stmt = stmt.where(Item.title.like(f"%{q.strip()}%"))
+    if status:
+        stmt = stmt.where(Item.status == status)
+    paged = paginate(db, stmt.order_by(Item.updated_at.desc(), Item.id.desc()), p, scalars=False)
+    ids = [i.id for i, _ in paged.rows] or [0]
+    from app.models import Membership
+    counts = dict(db.execute(select(Membership.collection_item_id, func.count())
+                             .where(Membership.collection_item_id.in_(ids)).group_by(Membership.collection_item_id)).all())
+    return page(request, "collections_list.html", me=me, paged=paged, counts=counts, q=q, status=status,
+                kind=kind, kinds=kinds, title=title, path=path, types=items.COLLECTION_TYPES,
+                summaries=pricing.price_summaries(db, [i.id for i, c in paged.rows
+                                                      if items.COLLECTION_TYPES[c.kind].priced]))
+
+
+@router.get("/music", response_class=HTMLResponse)
+def music_list(request: Request, q: str = "", status: str = "", p: str = "1", me: Account = Depends(require(VIEW)),
+               db: Session = Depends(get_db)):
+    return _collection_list(request, db, me, ("album",), "Music", "/music", q, status, "album", p)
+
+
+@router.get("/galleries", response_class=HTMLResponse)
+def galleries_list(request: Request, q: str = "", status: str = "", p: str = "1",
+                   me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+    return _collection_list(request, db, me, ("gallery",), "Galleries", "/galleries", q, status, "gallery", p)
+
+
+@router.get("/collections", response_class=HTMLResponse)
+def collections_list(request: Request, q: str = "", status: str = "", kind: str = "", p: str = "1",
+                     me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+    return _collection_list(request, db, me, ("project", "collection", "category", "playlist"),
+                            "Collections and projects", "/collections", q, status, kind, p)
+
+
+def _new_form(request, me, db, kind):
+    ctype = _ctype(kind)
+    if not ctype.can_create:
+        raise HTTPException(status_code=400, detail="These are made by customers, not in the admin.")
+    from app.models import DimCategory
+    taken = select(Collection.category_id).where(Collection.category_id.is_not(None))
+    free_forms = list(db.execute(select(DimCategory).where(DimCategory.domain == "dance",
+                                                           DimCategory.id.not_in(taken))
+                                 .order_by(DimCategory.label)).scalars()) if kind == "category" else []
+    return page(request, "collection_new.html", me=me, ctype=ctype, free_forms=free_forms)
+
+
+def _create(request, db, me, kind, form):
+    ctype = _ctype(kind)
+    try:
+        item = items.create_collection(db, me, kind, form.get("title") or "", int_or_none(form.get("category_id")))
+    except ValidationError as exc:
+        db.rollback()
+        flash(request, str(exc), "error")
+        return redirect(f"{ctype.path}/new?kind={kind}")
+    flash(request, f"The {ctype.label.lower()} has been created as Not ready.")
+    return redirect(f"{ctype.path}/{item.id}")
+
+
+@router.get("/music/new", response_class=HTMLResponse)
+def music_new_form(request: Request, me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
+    return _new_form(request, me, db, "album")
+
+
+@router.post("/music/new")
+def music_new(request: Request, form: FormData = Depends(posted), me: Account = Depends(require(EDIT)),
+              db: Session = Depends(get_db)):
+    return _create(request, db, me, "album", form)
+
+
+@router.get("/galleries/new", response_class=HTMLResponse)
+def gallery_new_form(request: Request, me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
+    return _new_form(request, me, db, "gallery")
+
+
+@router.post("/galleries/new")
+def gallery_new(request: Request, form: FormData = Depends(posted), me: Account = Depends(require(EDIT)),
+                db: Session = Depends(get_db)):
+    return _create(request, db, me, "gallery", form)
+
+
+@router.get("/collections/new", response_class=HTMLResponse)
+def collection_new_form(request: Request, kind: str = "collection", me: Account = Depends(require(EDIT)),
+                        db: Session = Depends(get_db)):
+    if kind not in ("project", "collection", "category"):
+        kind = "collection"
+    return _new_form(request, me, db, kind)
+
+
+@router.post("/collections/new")
+def collection_new(request: Request, form: FormData = Depends(posted), me: Account = Depends(require(EDIT)),
+                   db: Session = Depends(get_db)):
+    kind = form.get("kind") if form.get("kind") in ("project", "collection", "category") else "collection"
+    return _create(request, db, me, kind, form)
+
+
+def _collection_detail(request, db, me, item_id, kinds, tab, q):
+    try:
+        item = items.get_item(db, item_id, "collection")
+    except LookupError:
+        raise not_found("item")
+    collection = db.get(Collection, item.id)
+    if collection is None or collection.kind not in kinds:
+        raise not_found("item")
+    ctype = _ctype(collection.kind)
+    tab = tab if tab in ctype.tabs else "details"
+    ctx = tab_context(db, item, tab, q)
+    if tab == "members":
+        ctx.update(members=items.members(db, item.id), addable=items.addable(db, item.id, ctype.member_types, q),
+                   member_q=q)
+    if tab == "details":
+        ctx["description"] = items.description_text(db, item.id)
+    checks = []
+    if ctype.priced:
+        checks = [classes_svc.Check("Has a price", pricing.has_price(db, item.id), True, "Set it on the Pricing tab."),
+                  classes_svc.Check("Has tracks", bool(items.members(db, item.id)), True, "Add them on the Tracks tab.")]
+    owner = db.get(Account, item.created_by) if collection.kind == "playlist" and item.created_by else None
+    return page(request, "collection_detail.html", me=me, item=item, collection=collection, ctype=ctype, tab=tab,
+                base=f"{ctype.path}/{item.id}", schedule_fields=SCHEDULE_FIELDS,
+                schedule_values=values_from(collection, SCHEDULE_FIELDS), checks=checks, owner=owner,
+                read_only=collection.kind == "playlist", **ctx)
+
+
+@router.get("/music/{item_id}", response_class=HTMLResponse)
+def music_detail(request: Request, item_id: int, tab: str = "details", q: str = "",
+                 me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+    return _collection_detail(request, db, me, item_id, ("album",), tab, q)
+
+
+@router.get("/galleries/{item_id}", response_class=HTMLResponse)
+def gallery_detail(request: Request, item_id: int, tab: str = "details", q: str = "",
+                   me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+    return _collection_detail(request, db, me, item_id, ("gallery",), tab, q)
+
+
+@router.get("/collections/{item_id}", response_class=HTMLResponse)
+def collection_detail(request: Request, item_id: int, tab: str = "details", q: str = "",
+                      me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+    return _collection_detail(request, db, me, item_id, ("project", "collection", "category", "playlist"), tab, q)
+
+
+@router.post("/items/{item_id}/details")
+def item_details_save(request: Request, item_id: int, form: FormData = Depends(posted),
+                      me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
+    """Details for albums, galleries, collections and projects."""
+    item = _item_or_404(db, item_id)
+    ckind = items.collection_kind(db, item.id)
+    if ckind not in items.COLLECTION_TYPES or ckind == "playlist":
+        raise HTTPException(status_code=400, detail="This can't be changed here.")
+    ctype = _ctype(ckind)
+
+    def check():
+        missing = []
+        if ctype.priced and not pricing.has_price(db, item.id):
+            missing.append("a price")
+        if ctype.priced and not items.members(db, item.id):
+            missing.append("tracks")
+        return missing
+
+    def save():
+        _check_publish(request, item, form)
+        return items.update_basics(db, item, me, form, publish_check=check)
+    return run(request, db, _back(db, item, "details"), save, lambda c: "Saved." if c else "Nothing has changed.")
+
+
+# ---------- products ----------
+
+PRODUCT_TABS = ("details", "images", "pricing", "people", "categories", "more", "sales", "reviews", "history")
+
+
+@router.get("/products", response_class=HTMLResponse)
+def products_list(request: Request, q: str = "", status: str = "", p: str = "1", me: Account = Depends(require(VIEW)),
+                  db: Session = Depends(get_db)):
+    paged = paginate(db, catalogue.products_query(q, status), p, scalars=False)
+    return page(request, "products_list.html", me=me, paged=paged, q=q, status=status,
+                summaries=pricing.price_summaries(db, [i.id for i, _ in paged.rows]))
+
+
+@router.get("/products/new", response_class=HTMLResponse)
+def product_new_form(request: Request, me: Account = Depends(require(EDIT))):
+    return page(request, "product_new.html", me=me)
+
+
+@router.post("/products/new")
+def product_new(request: Request, form: FormData = Depends(posted), me: Account = Depends(require(EDIT)),
+                db: Session = Depends(get_db)):
+    try:
+        item = catalogue.create_product(db, me, form.get("title") or "", form.get("sku") or "")
+    except ValidationError as exc:
+        db.rollback()
+        flash(request, str(exc), "error")
+        return redirect("/products/new")
+    flash(request, "The product has been created as Not ready.")
+    return redirect(f"/products/{item.id}")
+
+
+@router.get("/products/{item_id}", response_class=HTMLResponse)
+def product_detail(request: Request, item_id: int, tab: str = "details", q: str = "",
+                   me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+    try:
+        item, product = catalogue.get_product(db, item_id)
+    except LookupError:
+        raise not_found("product")
+    tab = tab if tab in PRODUCT_TABS else "details"
+    fields = catalogue.product_fields()
+    return page(request, "product_detail.html", me=me, item=item, product=product, tab=tab, tabs=PRODUCT_TABS,
+                base=f"/products/{item.id}", fields=fields, values=values_from(product, fields),
+                description=items.description_text(db, item.id), checks=catalogue.product_checks(db, item, product),
+                **tab_context(db, item, tab, q))
+
+
+@router.post("/products/{item_id}/details")
+def product_save(request: Request, item_id: int, form: FormData = Depends(posted), me: Account = Depends(require(EDIT)),
+                 db: Session = Depends(get_db)):
+    try:
+        item, product = catalogue.get_product(db, item_id)
+    except LookupError:
+        raise not_found("product")
+
+    def save():
+        _check_publish(request, item, form)
+        facts = catalogue.update_product_facts(db, me, item, product, parse(catalogue.product_fields(), form))
+        missing = lambda: [c.label for c in catalogue.product_checks(db, item, product) if c.blocking and not c.ok]  # noqa: E731
+        return items.update_basics(db, item, me, form, publish_check=missing, extra=facts)
+    return run(request, db, f"/products/{item_id}?tab=details", save, lambda c: "Saved." if c else "Nothing has changed.")
+
+
+# ---------- articles and pages ----------
+
+ARTICLE_TABS = ("details", "images", "people", "categories", "more", "history")
+
+
+@router.get("/articles", response_class=HTMLResponse)
+def articles_list(request: Request, q: str = "", status: str = "", type: str = "", p: str = "1",
+                  me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+    from app.models import Article
+    stmt = (select(Item, Article, DimArticleType.code).join(Article, Article.item_id == Item.id)
+            .outerjoin(DimArticleType, DimArticleType.id == Article.article_type_id)
+            .where(Item.kind == "article", Item.deleted_at.is_(None)))
+    if q.strip():
+        stmt = stmt.where(Item.title.like(f"%{q.strip()}%"))
+    if status in STATUS_LABELS:
+        stmt = stmt.where(Item.status == status)
+    if type:
+        stmt = stmt.where(DimArticleType.code == type)
+    paged = paginate(db, stmt.order_by(Item.updated_at.desc(), Item.id.desc()), p, scalars=False)
+    types = {t.code: t.label for t in db.execute(select(DimArticleType).order_by(DimArticleType.label)).scalars()}
+    return page(request, "articles_list.html", me=me, rows=paged.rows, paged=paged, q=q, status=status, type=type,
+                types={**types, **articles_svc.ARTICLE_TYPES})
+
+
+@router.get("/articles/new", response_class=HTMLResponse)
+def article_new_form(request: Request, me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
+    return page(request, "article_edit.html", me=me, item=None, article=None, body="", tab="details", tabs=ARTICLE_TABS,
+                options=articles_svc.article_options(db), history=[])
+
+
+@router.post("/articles/new")
+def article_new(request: Request, form: FormData = Depends(posted), me: Account = Depends(require(EDIT)),
+                db: Session = Depends(get_db)):
+    try:
+        if form.get("status") == "published" and not can(request, PUBLISH):
+            raise ValidationError("You don't have permission to make things live. Ask a catalogue manager.")
+        item = articles_svc.create_article(db, me, form)
+    except ValidationError as exc:
+        db.rollback()
+        flash(request, str(exc), "error")
+        return redirect("/articles/new")
+    flash(request, "Article saved.")
+    return redirect(f"/articles/{item.id}")
+
+
+@router.get("/articles/{item_id}", response_class=HTMLResponse)
+def article_edit_form(request: Request, item_id: int, tab: str = "details", q: str = "",
+                      me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+    try:
+        item, article = articles_svc.get_article(db, item_id)
+    except LookupError:
+        raise not_found("article")
+    tab = tab if tab in ARTICLE_TABS else "details"
+    type_code = db.execute(select(DimArticleType.code).where(DimArticleType.id == article.article_type_id)).scalar()
+    return page(request, "article_edit.html", me=me, item=item, article=article, article_type_code=type_code,
+                body=articles_svc._body_text(db, item.id), options=articles_svc.article_options(db), tab=tab,
+                tabs=ARTICLE_TABS, base=f"/articles/{item.id}",
+                **{"history": content.recent_changes(db, limit=60, item_id=item.id), **tab_context(db, item, tab, q)})
+
+
+@router.post("/articles/{item_id}")
+def article_save(request: Request, item_id: int, form: FormData = Depends(posted), me: Account = Depends(require(EDIT)),
+                 db: Session = Depends(get_db)):
+    try:
+        item, article = articles_svc.get_article(db, item_id)
+    except LookupError:
+        raise not_found("article")
+
+    def save():
+        _check_publish(request, item, form)
+        return articles_svc.update_article(db, item, article, me, form)
+    return run(request, db, f"/articles/{item_id}", save, lambda c: "Saved." if c else "Nothing has changed.")
+
+
+# ---------- media library ----------
+
+@router.get("/media", response_class=HTMLResponse)
+def media_list(request: Request, q: str = "", type: str = "", source: str = "", status: str = "", unused: str = "",
+               p: str = "1", me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+    paged = paginate(db, catalogue.media_query(q, type, source, status, unused == "1"), p, scalars=False)
+    return page(request, "media_list.html", me=me, paged=paged, q=q, type=type, source=source, status=status,
+                unused=unused == "1", uses=catalogue.use_counts(db, [i.id for i, _ in paged.rows]))
+
+
+@router.get("/media/new", response_class=HTMLResponse)
+def media_new_form(request: Request, me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
+    fields = catalogue.media_fields(db)
+    return page(request, "media_new.html", me=me, fields=fields, values={})
+
+
+@router.post("/media/new")
+def media_new(request: Request, form: FormData = Depends(posted), me: Account = Depends(require(EDIT)),
+              db: Session = Depends(get_db)):
+    try:
+        item = catalogue.create_media(db, me, form.get("title") or "", parse(catalogue.media_fields(db), form))
+    except ValidationError as exc:
+        db.rollback()
+        flash(request, str(exc), "error")
+        return redirect("/media/new")
+    flash(request, "Added to the library. It is live: add it to a class, album or gallery to show it.")
+    return redirect(f"/media/{item.id}")
+
+
+@router.get("/media/{item_id}", response_class=HTMLResponse)
+def media_detail(request: Request, item_id: int, me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+    try:
+        item, media = catalogue.get_media(db, item_id)
+    except LookupError:
+        raise not_found("media item")
+    fields = catalogue.media_fields(db)
+    if media.source == "upload":
+        fields = [f for f in fields if f.name not in ("source", "external_ref")]
+    return page(request, "media_detail.html", me=me, item=item, media=media, fields=fields,
+                values=values_from(media, fields), used=items.used_in(db, item.id),
+                history=content.recent_changes(db, limit=30, item_id=item.id))
+
+
+@router.post("/media/{item_id}")
+def media_save(request: Request, item_id: int, form: FormData = Depends(posted), me: Account = Depends(require(EDIT)),
+               db: Session = Depends(get_db)):
+    try:
+        item, media = catalogue.get_media(db, item_id)
+    except LookupError:
+        raise not_found("media item")
+
+    def save():
+        fields = catalogue.media_fields(db)
+        if media.source == "upload":
+            fields = [f for f in fields if f.name not in ("source", "external_ref")]
+        _check_publish(request, item, form)
+        return catalogue.update_media(db, me, item, media, form.get("title"), form.get("status"), parse(fields, form))
+    return run(request, db, f"/media/{item_id}", save, lambda c: "Saved." if c else "Nothing has changed.")
+
+
+def money_or_none(value) -> Decimal | None:
+    return pricing.money_input(value, "amount", required=False)

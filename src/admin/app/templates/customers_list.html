@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}Customers{% endblock %}
+{% block content %}
+<div class="heading-row"><div><h1>Customers</h1><p class="lead">Everyone with a customer account: their details, orders, access, reviews and feedback.</p></div></div>
+<form method="get" class="filters">
+  <div><label for="q">Search by email, name or phone</label><input id="q" name="q" type="search" value="{{ q }}"></div>
+  <div><label for="status">Account</label><select id="status" name="status"><option value="">Any</option>
+    {% for k, v in ACCOUNT_STATUS.items() %}<option value="{{ k }}" {% if status == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+  <button class="btn-primary" type="submit">Show</button>
+</form>
+{% if paged.rows %}
+<table class="table">
+  <thead><tr><th>Email</th><th>Name</th><th>Phone</th><th>Joined</th><th>Paid orders</th><th>Account</th></tr></thead>
+  <tbody>{% for acct, prof in paged.rows %}
+    <tr><td><a href="/customers/{{ acct.id }}"><strong>{{ acct.email }}</strong></a></td>
+      <td>{{ prof.full_name if prof and prof.full_name else '—' }}</td>
+      <td>{{ (prof.phone if prof and prof.phone else acct.phone) or '—' }}</td>
+      <td>{{ acct.created_at|day }}</td><td>{{ orders.get(acct.id, 0) }}</td><td>{{ label(ACCOUNT_STATUS, acct.status) }}</td></tr>
+  {% endfor %}</tbody>
+</table>
+{{ ui.pager(paged) }}
+{% else %}{{ ui.empty('No customers match.') }}{% endif %}
+{% if 'customer.update' in perms %}
+<h2>Add a customer</h2>
+<p class="muted">For example, to record a sale made at a workshop. They can sign in on the site with this email.</p>
+<form method="post" action="/customers/new" class="card filters">
+  {{ ui.csrf_input() }}
+  <div><label for="ce">Email</label><input id="ce" name="email" type="email" required></div>
+  <div><label for="cn">Full name</label><input id="cn" name="full_name" maxlength="255"></div>
+  <div><label for="cp">Phone</label><input id="cp" name="phone" maxlength="20"></div>
+  <button class="btn-primary" type="submit">Add customer</button>
+</form>
+{% endif %}
+{% endblock %}

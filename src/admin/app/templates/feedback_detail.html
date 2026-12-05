@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}Feedback{% endblock %}
+{% block content %}
+<p><a href="/feedback">&larr; Feedback</a></p>
+<h1>From {{ feedback.name or 'someone' }}</h1>
+<p class="lead">{{ feedback.created_at|when }} · {{ label(FEEDBACK_STATUS, feedback.status) }}{% if feedback.email %} · {{ feedback.email }}{% endif %}{% if feedback.phone %} · {{ feedback.phone_country_code or '' }} {{ feedback.phone }}{% endif %}
+  {% if sender and 'customer.view' in perms %} · <a href="/customers/{{ sender.id }}">customer account</a>{% endif %}</p>
+<div class="class-layout">
+<section class="class-main">
+  {% if feedback.comments %}<h2>Message</h2><div class="card prose">{{ feedback.comments }}</div>{% endif %}
+  {% if feedback.suggestion %}<h2>Suggestion</h2><div class="card prose">{{ feedback.suggestion }}</div>{% endif %}
+  {% if feedback.video_url %}<p><a href="{{ feedback.video_url }}" target="_blank" rel="noopener">Video they sent</a></p>{% endif %}
+  {% if about %}<p>About: {% for it in about %}<a href="{{ urls[it.id] }}">{{ it.title }}</a>{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
+  {% if feedback.wants_mailing_list %}<p class="muted">They asked to join the mailing list.</p>{% endif %}
+  {% if feedback.reply_text %}<h2>Reply</h2><div class="card prose">{{ feedback.reply_text }}</div>
+    <p class="muted">Sent {{ feedback.replied_at|when }}{% if replied_by %} by {{ replied_by.email }}{% endif %}</p>{% endif %}
+  {% if 'feedback.respond' in perms %}
+  <form method="post" action="/feedback/{{ feedback.id }}/reply" class="card stack">
+    {{ ui.csrf_input() }}
+    <label for="reply">{{ 'Reply again' if feedback.reply_text else 'Reply' }}</label>
+    <textarea id="reply" name="reply" rows="6" maxlength="5000" required></textarea>
+    {% if feedback.email %}<label class="check"><input type="checkbox" name="send_email" value="1" checked> Email it to {{ feedback.email }}</label>
+    {% else %}<p class="hint">They left no email, so the reply is only saved here.</p>{% endif %}
+    <div class="actions"><button class="btn-primary" type="submit">Send reply</button></div>
+  </form>
+  {% endif %}
+</section>
+<aside class="class-side">
+  {% if 'feedback.hide' in perms %}<div class="card stack">
+    {% if feedback.status != 'closed' %}{{ ui.post_button('/feedback/' ~ feedback.id ~ '/status', 'Close, no reply needed', 'btn', '', {'status': 'closed'}) }}{% endif %}
+    {% if feedback.status != 'new' %}{{ ui.post_button('/feedback/' ~ feedback.id ~ '/status', 'Mark as new', 'btn', '', {'status': 'new'}) }}{% endif %}
+    {% if feedback.status != 'deleted' %}{{ ui.post_button('/feedback/' ~ feedback.id ~ '/status', 'Delete (spam)', 'btn-danger', 'Delete this message?', {'status': 'deleted'}) }}{% endif %}
+  </div>{% endif %}
+</aside>
+</div>
+{% endblock %}

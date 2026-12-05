@@ -1,0 +1,308 @@
+{# The tabs every catalogue item shares. Import with context. #}
+{% import "_ui.html" as ui with context %}
+
+{% macro images_tab(item) -%}
+<h2>Images</h2>
+<p class="muted">The cover shows on cards and the item's page. The share image is used when someone shares the link. Images come from the media library, or from a link.</p>
+{% if images %}
+<table class="table">
+  <thead><tr><th>Where it shows</th><th>Image</th><th>Description</th><th></th></tr></thead>
+  <tbody>
+  {% for link, media_item, media in images %}
+    <tr>
+      <td>{{ label(IMAGE_ROLES, link.role) }}</td>
+      <td>{% if media.external_ref %}<a href="{{ media.external_ref }}" target="_blank" rel="noopener">{{ media_item.title }}</a>{% else %}{{ media_item.title }}{% endif %}
+        <br><a class="small" href="/media/{{ media_item.id }}">Open in the library</a></td>
+      <td>{{ media.alt_text or '—' }}</td>
+      <td>{% if 'programme.update' in perms %}{{ ui.post_button('/items/' ~ item.id ~ '/images/remove', 'Remove', 'btn-danger', 'Remove this image from here? The file stays in the library.', {'media_id': media_item.id, 'role': link.role}) }}{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}{{ ui.empty('No images yet.') }}{% endif %}
+
+{% if 'programme.update' in perms %}
+<div class="two-up">
+<form method="post" action="/items/{{ item.id }}/images/add" class="card stack">
+  {{ ui.csrf_input() }}
+  <h3>Add from a link</h3>
+  <label for="img-role">Where it shows</label>
+  <select id="img-role" name="role">{% for k, v in IMAGE_ROLES.items() if k != 'audio' %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+  <label for="img-url">Image link (https://…)</label>
+  <input id="img-url" name="url" type="url" required>
+  <label for="img-alt">Description for people who can't see it</label>
+  <input id="img-alt" name="alt_text" maxlength="255" required>
+  <div class="actions"><button class="btn-primary" type="submit">Add image</button></div>
+</form>
+<div class="card stack">
+  <h3>Add from the library</h3>
+  <form method="get" class="filters">
+    <input type="hidden" name="tab" value="images">
+    <div><label for="img-q">Search photos</label><input id="img-q" name="q" type="search" value="{{ image_q }}"></div>
+    <button class="btn" type="submit">Search</button>
+  </form>
+  {% for media_item, media in image_choices %}
+    <form method="post" action="/items/{{ item.id }}/images/add" class="inline-row">
+      {{ ui.csrf_input() }}<input type="hidden" name="media_id" value="{{ media_item.id }}">
+      <span class="grow">{{ media_item.title }}</span>
+      <select name="role" aria-label="Where it shows">{% for k, v in IMAGE_ROLES.items() if k != 'audio' %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+      <button class="btn" type="submit">Add</button>
+    </form>
+  {% else %}<p class="muted">No photos match.</p>{% endfor %}
+</div>
+</div>
+{% endif %}
+{%- endmacro %}
+
+{% macro people_tab(item) -%}
+<h2>People credited</h2>
+{% if credits %}
+<table class="table">
+  <thead><tr><th>Person</th><th>Credited as</th><th></th></tr></thead>
+  <tbody>
+  {% for link, person, role in credits %}
+    <tr>
+      <td><a href="/people/{{ person.id }}">{{ person.display_name }}</a></td>
+      <td>{{ role.label }}</td>
+      <td>{% if 'programme.update' in perms %}{{ ui.post_button('/items/' ~ item.id ~ '/credits/remove', 'Remove', 'btn-danger', '', {'contributor_id': person.id, 'role_id': role.id}) }}{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}{{ ui.empty('Nobody is credited yet.') }}{% endif %}
+{% if 'programme.update' in perms %}
+<form method="post" action="/items/{{ item.id }}/credits/add" class="card filters">
+  {{ ui.csrf_input() }}
+  <div><label for="cr-person">Person</label>
+    <select id="cr-person" name="contributor_id" required><option value="">Choose</option>
+    {% for p in all_people %}<option value="{{ p.id }}">{{ p.display_name }} ({{ label(CONTRIBUTOR_TYPES, p.contributor_type) }})</option>{% endfor %}</select></div>
+  <div><label for="cr-role">Credited as</label>
+    <select id="cr-role" name="role_id" required>{% for r in roles %}<option value="{{ r.id }}">{{ r.label }}</option>{% endfor %}</select></div>
+  <button class="btn-primary" type="submit">Add credit</button>
+</form>
+<p class="muted">Not in the list? <a href="/people/new">Add a guru or artist</a> first.</p>
+{% endif %}
+{%- endmacro %}
+
+{% macro categories_tab(item) -%}
+<h2>Categories</h2>
+<p class="muted">The main category decides where it is listed on the site. Others help people find it.</p>
+{% if item_categories %}
+<table class="table">
+  <thead><tr><th>Category</th><th>Kind</th><th>Main?</th><th></th></tr></thead>
+  <tbody>
+  {% for link, cat in item_categories %}
+    <tr>
+      <td>{{ cat.label }}</td><td>{{ cat.domain|capitalize }}</td>
+      <td>{% if link.is_primary %}{{ ui.badge('Main', 'ready') }}{% elif 'programme.update' in perms %}{{ ui.post_button('/items/' ~ item.id ~ '/categories/primary', 'Make main', 'btn', '', {'category_id': cat.id}) }}{% endif %}</td>
+      <td>{% if 'programme.update' in perms %}{{ ui.post_button('/items/' ~ item.id ~ '/categories/remove', 'Remove', 'btn-danger', '', {'category_id': cat.id}) }}{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}{{ ui.empty('No categories yet.') }}{% endif %}
+{% if 'programme.update' in perms %}
+<form method="post" action="/items/{{ item.id }}/categories/add" class="card filters">
+  {{ ui.csrf_input() }}
+  <div><label for="cat-id">Category</label>
+    <select id="cat-id" name="category_id" required><option value="">Choose</option>
+    {% for c in all_categories %}<option value="{{ c.id }}">{{ c.label }} ({{ c.domain }})</option>{% endfor %}</select></div>
+  <label class="check"><input type="checkbox" name="primary" value="1"> Make it the main category</label>
+  <button class="btn-primary" type="submit">Add</button>
+</form>
+{% endif %}
+{%- endmacro %}
+
+{% macro more_tab(item) -%}
+<h2>More settings</h2>
+<form method="post" action="/items/{{ item.id }}/more" class="card stack">
+  {{ ui.csrf_input() }}
+  <div class="two-up">
+    <div class="field"><label for="m-lang">Language</label>
+      <select id="m-lang" name="language_id"><option value="">Not chosen</option>
+      {% for l in languages %}<option value="{{ l.id }}" {% if item.language_id == l.id %}selected{% endif %}>{{ l.label }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="m-slug">Web address (the last part of the link)</label>
+      <input id="m-slug" name="slug" value="{{ item.slug }}" maxlength="190" required>
+      <p class="hint">Changing it breaks old links to this page.</p></div>
+    <div class="field"><label for="m-from">Show on the site from</label>
+      <input id="m-from" name="published_from" type="datetime-local" value="{{ item.published_from|iso }}"></div>
+    <div class="field"><label for="m-to">Show until</label>
+      <input id="m-to" name="published_to" type="datetime-local" value="{{ item.published_to|iso }}">
+      <p class="hint">Leave empty to keep showing it.</p></div>
+  </div>
+  <label for="m-mt">Title for search engines</label>
+  <input id="m-mt" name="meta_title" value="{{ item.meta_title or '' }}" maxlength="255">
+  <label for="m-md">Description for search engines</label>
+  <textarea id="m-md" name="meta_description" rows="2" maxlength="500">{{ item.meta_description or '' }}</textarea>
+  <label for="m-tags">Tags (separate with commas)</label>
+  <input id="m-tags" name="tags" value="{{ tags }}" maxlength="1000">
+  {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save</button></div>{% endif %}
+</form>
+{% if 'programme.publish' in perms and item.status != 'archived' %}
+<h2>Remove from the site</h2>
+<p class="muted">It is kept, with its history and sales, and can be brought back by changing its status.</p>
+{{ ui.post_button('/items/' ~ item.id ~ '/archive', 'Remove from the site', 'btn-danger', 'Remove this from the site? It is kept and can be brought back.') }}
+{% endif %}
+{%- endmacro %}
+
+{% macro history_tab(item) -%}
+<h2>History</h2>
+{% if history %}
+<ul class="plain-list history">
+  {% for change, _, actor in history %}
+    <li><span class="muted">{{ change.created_at|when }}</span> · {{ actor.email }}
+      {% if change.action == 'create' %}created it{% elif change.action == 'publish' %}made it live{% elif change.action == 'archive' %}removed it from the site{% else %}changed {{ (change.changed_fields or {}).get('fields', [])|join(', ') }}{% endif %}
+    </li>
+  {% endfor %}
+</ul>
+{% else %}<p class="muted">No changes recorded yet.</p>{% endif %}
+{%- endmacro %}
+
+{% macro pricing_tab(item, action, noun='this') -%}
+<h2>Prices</h2>
+{% if prices %}
+<ul class="plain-list">
+  {% for p in prices %}
+  <li><strong>{{ 'Price for new customers' if p.price_kind == 'fresh' else 'Renewal price' }}:</strong> {{ price_text(p) }}</li>
+  {% endfor %}
+</ul>
+{% if not prices|selectattr('price_usd')|list and prices[0].access_model != 'free' %}<p class="notice notice-error">There is no dollar price, so customers abroad can't buy {{ noun }}.</p>{% endif %}
+{% else %}
+<div class="notice notice-error" role="alert">There is no price yet, so {{ noun }} can't go live.</div>
+{% endif %}
+
+{% if 'price.update' in perms %}
+{% set current = prices|selectattr('price_kind', 'equalto', 'fresh')|first if prices else none %}
+{% set renewal = prices|selectattr('price_kind', 'equalto', 'renewal')|first if prices else none %}
+<form method="post" action="{{ action }}" class="stack card">
+  {{ ui.csrf_input() }}
+  <fieldset class="radio-group">
+    <legend>How do customers pay?</legend>
+    <label><input type="radio" name="access" value="pay_once" {% if not current or current.access_model == 'purchase' %}checked{% endif %}> Pay once, keep for life</label>
+    <label><input type="radio" name="access" value="subscription" {% if current and current.access_model == 'subscription' %}checked{% endif %}> Pay for a period, then renew</label>
+    <label><input type="radio" name="access" value="free" {% if current and current.access_model == 'free' %}checked{% endif %}> Free</label>
+  </fieldset>
+  <div class="two-up">
+    <div class="field"><label for="price">Price in rupees</label>
+      <input id="price" name="price" inputmode="decimal" placeholder="for example 1500" value="{{ as_text(current.price_inr, 'decimal') if current else '' }}"></div>
+    <div class="field"><label for="price_usd">Price in dollars (for customers abroad)</label>
+      <input id="price_usd" name="price_usd" inputmode="decimal" placeholder="for example 25" value="{{ as_text(current.price_usd, 'decimal') if current else '' }}"></div>
+    <div class="field"><label for="period_value">How long access lasts (only for "Pay for a period")</label>
+      <input id="period_value" name="period_value" inputmode="numeric" placeholder="for example 3" value="{{ current.validity_value if current and current.validity_value else '' }}"></div>
+    <div class="field"><label for="period_unit">Period unit</label>
+      <select id="period_unit" name="period_unit">{% for k, v in PERIOD_UNITS.items() %}<option value="{{ k }}" {% if current and current.validity_unit == k or (not current and k == 'months') %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="renewal_price">Renewal price in rupees (optional)</label>
+      <input id="renewal_price" name="renewal_price" inputmode="decimal" placeholder="leave blank for no renewal price" value="{{ as_text(renewal.price_inr, 'decimal') if renewal else '' }}"></div>
+    <div class="field"><label for="renewal_price_usd">Renewal price in dollars (optional)</label>
+      <input id="renewal_price_usd" name="renewal_price_usd" inputmode="decimal" value="{{ as_text(renewal.price_usd, 'decimal') if renewal else '' }}"></div>
+  </div>
+  <label for="renew_before">Remind customers this many days before access ends (optional)</label>
+  <input id="renew_before" name="renew_before" inputmode="numeric" placeholder="for example 7" value="{{ current.renew_before_days if current and current.renew_before_days else '' }}">
+  <p class="muted">Saving keeps the old price in the history, so nothing is lost. You may be asked to confirm it's you.</p>
+  <div class="actions"><button class="btn-primary" type="submit">Save prices</button></div>
+</form>
+{% else %}
+<p class="muted">Only a superadmin can change prices, or an admin given the price permission. Ask one if a price needs to change.</p>
+{% endif %}
+
+{% if price_history %}
+<h2>Price history</h2>
+<table class="table">
+  <thead><tr><th>From</th><th>Until</th><th>Kind</th><th>Price</th></tr></thead>
+  <tbody>{% for p in price_history %}
+    <tr><td>{{ p.valid_from|when }}</td><td>{{ p.valid_to|when if p.valid_to else 'Now' }}</td>
+      <td>{{ 'New customers' if p.price_kind == 'fresh' else 'Renewal' }}</td><td>{{ price_text(p) }}</td></tr>
+  {% endfor %}</tbody>
+</table>
+{% endif %}
+{%- endmacro %}
+
+{% macro sales_tab(item) -%}
+<h2>Sales</h2>
+<p class="lead">{{ sales_totals.count }} sold · {{ sales_totals.inr|inr }}{% if sales_totals.usd %} and {{ sales_totals.usd|usd }}{% endif %} before refunds.</p>
+{% if sales %}
+<table class="table">
+  <thead><tr><th>Date</th><th>Order</th><th>Customer</th><th>New or renewal</th><th>Amount</th><th>Status</th></tr></thead>
+  <tbody>{% for line, order, customer in sales %}
+    <tr><td>{{ order.created_at|day }}</td>
+      <td>{% if 'transaction.view' in perms %}<a href="/orders/{{ order.id }}">{{ order.order_number }}</a>{% else %}{{ order.order_number }}{% endif %}</td>
+      <td>{% if 'customer.view' in perms %}<a href="/customers/{{ customer.id }}">{{ customer.email }}</a>{% else %}{{ mask_email(customer.email) }}{% endif %}</td>
+      <td>{{ 'Renewal' if line.price_kind == 'renewal' else 'New' }}</td>
+      <td>{{ cur(line.line_total_usd if order.currency == 'USD' else line.line_total_inr, order.currency, 2) }}</td>
+      <td>{{ label(ORDER_STATUS, order.status) }}</td></tr>
+  {% endfor %}</tbody>
+</table>
+{% else %}{{ ui.empty('Not sold yet.') }}{% endif %}
+{%- endmacro %}
+
+{% macro reviews_tab(item) -%}
+<h2>Reviews</h2>
+<p class="lead">{% if rating[0] %}{{ '%.1f'|format(rating[1]) }} out of 5 from {{ rating[0] }} shown reviews.{% else %}No shown reviews yet.{% endif %}</p>
+{% if reviews %}
+<table class="table">
+  <thead><tr><th>Date</th><th>Stars</th><th>Review</th><th>Status</th><th></th></tr></thead>
+  <tbody>{% for review, author in reviews %}
+    <tr><td>{{ review.created_at|day }}</td><td>{{ review.rating }}</td><td>{{ review.review_text or '—' }}<br><span class="muted small">{{ mask_email(author.email) }}</span></td>
+      <td>{{ 'Hidden' if review.deleted_at else label(REVIEW_STATUS, review.moderation_status) }}</td>
+      <td class="nowrap">{% if review.moderation_status != 'approved' and 'feedback.respond' in perms %}{{ ui.post_button('/reviews/' ~ review.id ~ '/approve', 'Approve', 'btn', '', {'back': request.url.path ~ '?tab=reviews'}) }}{% endif %}
+        {% if review.moderation_status == 'pending' and 'feedback.hide' in perms %}{{ ui.post_button('/reviews/' ~ review.id ~ '/reject', 'Reject', 'btn-danger', '', {'back': request.url.path ~ '?tab=reviews'}) }}{% endif %}</td></tr>
+  {% endfor %}</tbody>
+</table>
+{% else %}{{ ui.empty('No reviews yet.') }}{% endif %}
+{%- endmacro %}
+
+{% macro members_tab(item, ctype, read_only=False) -%}
+<h2>{{ ctype.member_noun|capitalize }}s in this {{ ctype.label|lower }}</h2>
+{% if members %}
+<table class="table">
+  <thead><tr><th>#</th><th>Title</th><th>Kind</th><th>Status</th>{% if not read_only %}<th>Free preview</th><th>Move</th><th></th>{% endif %}</tr></thead>
+  <tbody>{% for m, member, media in members %}
+    <tr><td>{{ loop.index }}</td>
+      <td><a href="{{ '/media/' if member.kind == 'media' else '/items/' }}{{ member.id }}">{{ member.title }}</a></td>
+      <td>{{ label(MEDIA_TYPES, media.media_type) if media else kind_label(member.kind) }}</td>
+      <td>{{ ui.status_badge(member.status) }}</td>
+      {% if not read_only %}
+      <td>{% if 'programme.update' in perms %}{{ ui.post_button('/items/' ~ item.id ~ '/members/preview', 'Free preview: on' if m.is_preview else 'Make free preview', 'btn-on' if m.is_preview else 'btn', '', {'member_id': member.id}) }}{% else %}{{ 'Yes' if m.is_preview else '' }}{% endif %}</td>
+      <td class="nowrap">{% if 'programme.update' in perms %}
+        {% if not loop.first %}{{ ui.post_button('/items/' ~ item.id ~ '/members/move', '↑', 'btn', '', {'member_id': member.id, 'direction': 'up'}) }}{% endif %}
+        {% if not loop.last %}{{ ui.post_button('/items/' ~ item.id ~ '/members/move', '↓', 'btn', '', {'member_id': member.id, 'direction': 'down'}) }}{% endif %}{% endif %}</td>
+      <td>{% if 'programme.update' in perms %}{{ ui.post_button('/items/' ~ item.id ~ '/members/remove', 'Remove', 'btn-danger', 'Remove it from here? The item itself is kept.', {'member_id': member.id}) }}{% endif %}</td>
+      {% endif %}
+    </tr>
+  {% endfor %}</tbody>
+</table>
+{% else %}{{ ui.empty('Nothing here yet.') }}{% endif %}
+
+{% if not read_only and 'programme.update' in perms %}
+<h2>Add a {{ ctype.member_noun }}</h2>
+<form method="get" class="filters">
+  <input type="hidden" name="tab" value="members">
+  <div><label for="mq">Search by title</label><input id="mq" name="q" type="search" value="{{ member_q }}"></div>
+  <button class="btn" type="submit">Search</button>
+</form>
+{% if addable %}
+<table class="table"><tbody>
+  {% for a in addable %}
+    <tr><td>{{ a.title }}</td><td>{{ kind_label(a.kind) }}</td>
+      <td>{{ ui.post_button('/items/' ~ item.id ~ '/members/add', 'Add', 'btn-primary', '', {'member_id': a.id}) }}</td></tr>
+  {% endfor %}
+</tbody></table>
+{% else %}<p class="muted">Nothing matches. Add {{ ctype.member_noun }}s to the <a href="/media/new">media library</a> first.</p>{% endif %}
+{% endif %}
+{%- endmacro %}
+
+{% macro basics_form(item, action, description, button='Save details') -%}
+{{ ui.csrf_input() }}
+<label for="title">Title</label>
+<input id="title" name="title" value="{{ item.title }}" maxlength="255" required>
+<label for="short_description">Short description (shown on cards, up to 500 characters)</label>
+<textarea id="short_description" name="short_description" rows="2" maxlength="500">{{ item.short_description or '' }}</textarea>
+<label for="description">Full description (plain text. Leave a blank line between paragraphs.)</label>
+<textarea id="description" name="description" rows="7" maxlength="20000">{{ description }}</textarea>
+<div class="two-up">
+  <div class="field"><label for="status">Is it live on the site?</label>
+    <select id="status" name="status">{% for code, text in STATUS_LABELS.items() %}<option value="{{ code }}" {% if item.status == code %}selected{% endif %}>{{ text }}</option>{% endfor %}</select></div>
+  <div class="field"><label for="visibility">Who can see it?</label>
+    <select id="visibility" name="visibility">{% for code, text in VISIBILITY_LABELS.items() %}<option value="{{ code }}" {% if item.visibility == code %}selected{% endif %}>{{ text }}</option>{% endfor %}</select></div>
+</div>
+{%- endmacro %}

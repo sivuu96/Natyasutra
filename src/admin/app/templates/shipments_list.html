@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}Shipments{% endblock %}
+{% block content %}
+<div class="heading-row"><div><h1>Shipments</h1><p class="lead">Parcels for books and other products: what to send, what is on its way, and what arrived.</p></div></div>
+{% if waiting %}<p class="notice notice-error">{{ waiting }} paid orders with products have no parcel yet. <a href="/shipments/waiting">See them</a>.</p>{% endif %}
+<nav class="segmented" aria-label="Show">
+  {% for k, v in SHIPMENT_STATUS.items() %}<a href="/shipments?status={{ k }}" class="{{ 'current' if status == k }}">{{ v }}{% if counts.get(k) %} ({{ counts[k] }}){% endif %}</a>{% endfor %}
+  <a href="/shipments?status=" class="{{ 'current' if not status }}">All</a>
+</nav>
+{% if paged.rows %}
+<table class="table">
+  <thead><tr><th>Order</th><th>Customer</th><th>Update</th></tr></thead>
+  <tbody>{% for s, o, c in paged.rows %}
+    <tr><td><a href="/orders/{{ o.id }}">{{ o.order_number }}</a><br><span class="muted small">{{ o.created_at|day }}</span></td>
+      <td>{{ c.email }}</td>
+      <td>{% if 'order.update' in perms %}
+        <form method="post" action="/shipments/{{ s.id }}" class="inline-row">{{ ui.csrf_input() }}<input type="hidden" name="back" value="{{ request.url.path }}?status={{ status }}">
+          <select name="status" aria-label="Status">{% for k, v in SHIPMENT_STATUS.items() %}<option value="{{ k }}" {% if s.status == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+          <input name="tracking_number" value="{{ s.tracking_number or '' }}" placeholder="Tracking number" aria-label="Tracking number" maxlength="100">
+          <input name="shipped_on" type="date" value="{{ s.shipped_on|iso if s.shipped_on else '' }}" aria-label="Sent on">
+          <input name="delivered_on" type="date" value="{{ s.delivered_on|iso if s.delivered_on else '' }}" aria-label="Delivered on">
+          <button class="btn" type="submit">Save</button></form>
+        {% else %}{{ label(SHIPMENT_STATUS, s.status) }} {{ s.tracking_number or '' }}{% endif %}</td></tr>
+  {% endfor %}</tbody>
+</table>
+{{ ui.pager(paged) }}
+{% else %}{{ ui.empty('Nothing here.') }}{% endif %}
+{% endblock %}

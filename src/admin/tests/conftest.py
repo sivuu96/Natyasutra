@@ -94,3 +94,121 @@ def make_class(db: Session, actor: Account, title: str = "Kathak Beginners") -> 
     db.add(Collection(item_id=item.id, kind="programme"))
     db.commit()
     return item
+
+
+def make_collection(db: Session, actor: Account, kind: str, title: str) -> Item:
+    from app.models import Collection
+    item = Item(kind="collection", slug=title.lower().replace(" ", "-"), title=title, status="draft",
+                visibility="hidden", created_by=actor.id)
+    db.add(item)
+    db.flush()
+    db.add(Collection(item_id=item.id, kind=kind))
+    db.commit()
+    return item
+
+
+@pytest.fixture
+def world(db, refs):
+    """A small shop: a class with a price and a split rule, an album, a gallery, a project, a product,
+    a customer with paid orders, a review, feedback, a coupon, a payout request and page blocks."""
+    from datetime import date, datetime, timedelta
+    from decimal import Decimal
+
+    from app import revenue, sales
+    from app.models import (
+        BankAccount, CertificateDownload, Cart, CartItem, CmsBlock, CmsBlockSlot, CmsBlockVariant, CmsCtaStyle,
+        CmsLayout, CmsZone, Coupon, DeductionHead, DeliveryAddress, DimLearningState, Feedback, Media, Membership,
+        Policy, Product, RatingReview, Shipment, Visit, Visitor,
+    )
+    from app.pricing import set_price
+    boss = make_account(db, "sudheesh@invis.in", "superadmin")
+    admin = make_account(db, "anitha@invis.in", "admin")
+    customer = make_account(db, "meera@example.org", "customer")
+
+    cls = make_class(db, admin, "Kathak Beginners")
+    video = make_video(db, "Lesson 1")
+    db.add(Membership(collection_item_id=cls.id, item_id=video.id, display_order=1))
+    db.commit()
+    set_price(db, cls, boss, {"access": "subscription", "price": "1500", "price_usd": "25",
+                              "period_value": "1", "period_unit": "years"})
+
+    album = make_collection(db, admin, "album", "Ragas of the Dawn")
+    track = Item(kind="media", slug="track-1", title="Bhairavi", status="published", visibility="public")
+    db.add(track)
+    db.flush()
+    db.add(Media(item_id=track.id, media_type="track", source="external", external_ref="https://files.example/1.mp3"))
+    db.add(Membership(collection_item_id=album.id, item_id=track.id, display_order=1))
+    db.commit()
+    set_price(db, album, boss, {"access": "pay_once", "price": "300"})
+    gallery = make_collection(db, admin, "gallery", "Festival 2025")
+    project = make_collection(db, admin, "project", "Gita Govindam")
+
+    product = Item(kind="product", slug="planner", title="Dance planner", status="draft", visibility="hidden")
+    db.add(product)
+    db.flush()
+    db.add(Product(item_id=product.id, sku="NS01/2021", weight_g=300))
+    db.commit()
+    set_price(db, product, boss, {"access": "pay_once", "price": "499"})
+
+    stage = {"gst": ("off_the_top", False), "guru": ("share", True), "admin": ("share", False),
+             "tds": ("from_share", False)}
+    heads = {}
+    for code, (s, payee) in stage.items():
+        heads[code] = DeductionHead(code=code, title=code.upper(), stage=s, is_payee_line=payee, sort_order=len(heads))
+        db.add(heads[code])
+    db.commit()
+    rule = revenue.create_rule(db, boss, cls.id, None, date(2020, 1, 1), None)
+    revenue.add_rule_line(db, boss, rule, heads["gst"].id, None, Decimal("18"))
+    revenue.add_rule_line(db, boss, rule, heads["guru"].id, refs["guru"], Decimal("60"))
+    revenue.add_rule_line(db, boss, rule, heads["admin"].id, None, Decimal("40"))
+    revenue.add_rule_line(db, boss, rule, heads["tds"].id, refs["guru"], Decimal("10"))
+
+    order = sales.record_offline_sale(db, admin, {"email": customer.email, "item_id": cls.id, "price_kind": "fresh",
+                                                  "currency": "INR", "amount": None, "reference": "UTR123",
+                                                  "free": False})
+    product_order = sales.record_offline_sale(db, admin, {"email": customer.email, "item_id": product.id,
+                                                          "price_kind": "fresh", "currency": "INR", "amount": None,
+                                                          "reference": "CASH1", "free": False})
+    address = DeliveryAddress(account_id=customer.id, recipient_name="Meera", address_line="1 MG Road", city="Kochi")
+    db.add(address)
+    db.flush()
+    product_order.delivery_address_id = address.id
+    db.add(Shipment(order_id=product_order.id, address_id=address.id, status="preparing"))
+
+    db.add(RatingReview(item_id=cls.id, account_id=customer.id, rating=5, review_text="Lovely", moderation_status="pending"))
+    db.add(Feedback(name="Meera", email=customer.email, comments="Please add Mohiniyattam.", status="new"))
+    db.add(Coupon(code="DIWALI25", discount_type="percent", discount_percent=25, audience="everyone", status="active"))
+    db.add(CertificateDownload(account_id=customer.id, order_id=order.id, name_on_certificate="Meera K", downloaded_at=datetime.utcnow()))
+    cart = Cart(account_id=customer.id, status="open")
+    db.add(cart)
+    db.flush()
+    db.add(CartItem(cart_id=cart.id, item_id=album.id))
+    db.add(BankAccount(contributor_id=refs["guru"], holder_name="Guru Test", account_number_enc=b"x",
+                       account_last4="1234", is_verified=True, is_active=True))
+    db.add(Policy(code="finance", name="Finance", actor_role="admin", max_scope="all"))
+
+    layout = CmsLayout(code="hero", name="Hero")
+    db.add(layout)
+    db.add(CmsZone(code="top", name="Top", sort_order=1))
+    db.add(CmsCtaStyle(code="soft", label="Soft", aggressiveness=1, confidence_band="low"))
+    db.add(DimLearningState(state_no=1, code="curious", name="Curious"))
+    db.flush()
+    block = CmsBlock(slug="hero-class", name="Hero class", layout_id=layout.id, conversion_weight=Decimal("0.5"))
+    db.add(block)
+    db.flush()
+    db.add(CmsBlockSlot(block_id=block.id, slug="title", slot_type="text", label="Title"))
+    db.add(CmsBlockVariant(block_id=block.id, slug="hero-a", label="A"))
+    visitor = Visitor(cookie_id="c-1", first_seen_at=datetime.utcnow(), last_seen_at=datetime.utcnow())
+    db.add(visitor)
+    db.flush()
+    db.add(Visit(visitor_id=visitor.id, started_at=datetime.utcnow() - timedelta(hours=1), landing_url="/classes",
+                 device_class="mobile", converted=True, is_bounce=False))
+    db.commit()
+
+    shares = revenue.unpaid_shares(db, refs["guru"], "INR")
+    payout = revenue.request_payout(db, admin, refs["guru"], "INR", [s["line"].id for s in shares], None)
+    return {"class": cls, "video": video, "album": album, "gallery": gallery, "project": project, "product": product,
+            "track": track, "order": order, "customer": customer, "rule": rule, "payout": payout, "block": block,
+            "guru": refs["guru"], "boss": boss, "admin": admin}
+
+

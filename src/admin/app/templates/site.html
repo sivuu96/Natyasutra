@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}Page blocks{% endblock %}
+{% block content %}
+<h1>Page blocks</h1>
+<p class="lead">The building blocks the site uses to put pages together for each visitor. Adjust their wording and when they are used. New blocks need work on the site, so they are added by the developers.</p>
+{% set editable = 'composer.manage' in perms %}
+<h2>Zones (areas of a page, top to bottom)</h2>
+<table class="table"><thead><tr><th>#</th><th>Zone</th><th>Purpose</th><th>Can be left out</th><th>Moves up when confident</th>{% if editable %}<th></th>{% endif %}</tr></thead><tbody>
+  {% for z in zones %}<tr><td>{{ z.sort_order }}</td><td><strong>{{ z.name }}</strong><br><span class="muted small">{{ z.code }}</span></td><td>{{ z.purpose or '' }}</td>
+    <td>{{ 'Yes' if z.can_skip else 'No' }}</td><td>{{ ('At ' ~ as_text(z.promote_confidence, 'decimal')) if z.can_promote else 'No' }}</td>
+    {% if editable %}<td><details><summary>Change</summary>
+      <form method="post" action="/site/zone/{{ z.id }}" class="stack">{{ ui.csrf_input() }}
+        <label>Name<input name="name" value="{{ z.name }}" maxlength="80" required></label>
+        <label>Purpose<textarea name="purpose" rows="2" maxlength="255">{{ z.purpose or '' }}</textarea></label>
+        <label class="check"><input type="checkbox" name="can_skip" value="1" {% if z.can_skip %}checked{% endif %}> Can be left out</label>
+        <label class="check"><input type="checkbox" name="can_promote" value="1" {% if z.can_promote %}checked{% endif %}> Can move higher</label>
+        <label>At confidence (0 to 1)<input name="promote_confidence" value="{{ as_text(z.promote_confidence, 'decimal') }}" inputmode="decimal"></label>
+        <button class="btn" type="submit">Save</button></form></details></td>{% endif %}</tr>{% endfor %}
+</tbody></table>
+
+<h2>Blocks</h2>
+<table class="table"><thead><tr><th>Block</th><th>Layout</th><th>Zones</th><th>Weight</th><th>In use</th></tr></thead><tbody>
+  {% for b in blocks %}<tr><td><a href="/site/blocks/{{ b.id }}"><strong>{{ b.name }}</strong></a><br><span class="muted small">{{ (b.purpose or '')|truncate(100) }}</span></td>
+    <td>{{ layouts[b.layout_id].name if b.layout_id in layouts else '' }}</td><td class="small">{{ (b.suited_zones or [])|join(', ') or 'Not placed' }}</td>
+    <td>{{ as_text(b.conversion_weight, 'decimal') }}</td><td>{{ 'Yes' if b.is_active else 'No' }}</td></tr>{% else %}<tr><td colspan="5" class="muted">No blocks yet.</td></tr>{% endfor %}
+</tbody></table>
+
+<h2>Call-to-action styles</h2>
+<table class="table"><thead><tr><th>Style</th><th>How pushy</th><th>Confidence</th><th>Example</th>{% if editable %}<th></th>{% endif %}</tr></thead><tbody>
+  {% for s in styles %}<tr><td>{{ s.label }}</td><td>{{ s.aggressiveness }}</td><td>{{ s.confidence_band }} ({{ as_text(s.confidence_min, 'decimal') }}–{{ as_text(s.confidence_max, 'decimal') }})</td><td>{{ s.example_text or '' }}</td>
+    {% if editable %}<td><details><summary>Change</summary>
+      <form method="post" action="/site/style/{{ s.id }}" class="stack">{{ ui.csrf_input() }}
+        <label>Name<input name="label" value="{{ s.label }}" maxlength="80" required></label>
+        <label>Example<input name="example_text" value="{{ s.example_text or '' }}" maxlength="160"></label>
+        <label>From confidence<input name="confidence_min" value="{{ as_text(s.confidence_min, 'decimal') }}" inputmode="decimal"></label>
+        <label>To confidence<input name="confidence_max" value="{{ as_text(s.confidence_max, 'decimal') }}" inputmode="decimal"></label>
+        <button class="btn" type="submit">Save</button></form></details></td>{% endif %}</tr>{% endfor %}
+</tbody></table>
+{% endblock %}

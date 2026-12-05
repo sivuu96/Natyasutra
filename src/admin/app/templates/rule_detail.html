@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}Split rule: {{ item.title }}{% endblock %}
+{% block content %}
+<p><a href="/revenue/rules">&larr; Split rules</a></p>
+<h1>Split rule: {{ item.title }}</h1>
+<p class="lead">Sales from {{ rule.valid_from|day }} {{ 'to ' ~ rule.valid_to|day if rule.valid_to else 'with no end' }}{% if price %} · only at {{ price_text(price) }}{% endif %} · {{ 'In use' if rule.is_active else 'Not in use' }}</p>
+{% for p in problems %}<p class="notice notice-error">{{ p }}</p>{% endfor %}
+<div class="class-layout">
+<section class="class-main">
+<h2>Lines</h2>
+{% if lines %}
+<table class="table"><thead><tr><th>What</th><th>How</th><th>Who</th><th>%</th><th></th></tr></thead><tbody>
+  {% for line, head, who in lines %}<tr><td>{{ head.title }}</td><td>{{ label(HEAD_STAGES, head.stage) }}</td><td>{{ who.display_name if who else ('Every payee' if head.stage == 'from_share' else 'NatyaSutra') }}</td>
+    <td>{{ as_text(line.percent, 'decimal') }}%</td>
+    <td>{% if 'revenue.manage' in perms %}{{ ui.post_button('/revenue/rules/' ~ rule.id ~ '/lines/' ~ line.id ~ '/remove', 'Remove', 'btn-danger', 'Remove this line? Sales already worked out keep their amounts.') }}{% endif %}</td></tr>{% endfor %}
+</tbody></table>
+{% else %}{{ ui.empty('No lines yet. Add them below.') }}{% endif %}
+{% if 'revenue.manage' in perms %}
+<form method="post" action="/revenue/rules/{{ rule.id }}/lines/add" class="card filters">
+  {{ ui.csrf_input() }}
+  <div><label for="lh">What</label><select id="lh" name="head_id" required><option value="">Choose</option>{% for h in heads %}<option value="{{ h.id }}">{{ h.title }} ({{ label(HEAD_STAGES, h.stage)|lower }})</option>{% endfor %}</select></div>
+  <div><label for="lc">Who (for a share or TDS)</label><select id="lc" name="contributor_id"><option value="">Nobody / everyone</option>{% for p in people %}<option value="{{ p.id }}">{{ p.display_name }}</option>{% endfor %}</select></div>
+  <div><label for="lp">Percent</label><input id="lp" name="percent" inputmode="decimal" required></div>
+  <button class="btn-primary" type="submit">Add line</button>
+</form>
+<p class="hint">Heads are set up in <a href="/settings/lists/deduction-heads">Settings &gt; Lists</a>.</p>
+{% endif %}
+</section>
+<aside class="class-side stack">
+  <div class="card">
+    <h2>Example: a sale of {{ preview_gross|inr }}</h2>
+    {% if preview %}<table class="table"><tbody>{% for part in preview %}<tr><td>{{ part.head.title }}{% if part.contributor_id %} ({{ names.get(part.contributor_id, '') }}){% endif %}</td><td>{{ part.amount|inr(2) }}</td></tr>{% endfor %}</tbody></table>
+    {% else %}<p class="muted">Add lines to see the split.</p>{% endif %}
+  </div>
+  {% if 'revenue.manage' in perms %}
+  <form method="post" action="/revenue/rules/{{ rule.id }}/dates" class="card stack">{{ ui.csrf_input() }}
+    <h2>Dates</h2>
+    <label for="dt">Ends</label><input id="dt" name="valid_to" type="date" value="{{ rule.valid_to|iso if rule.valid_to else '' }}">
+    <label class="check"><input type="checkbox" name="is_active" value="1" {% if rule.is_active %}checked{% endif %}> In use</label>
+    <button class="btn" type="submit">Save</button></form>
+  <form method="post" action="/revenue/rules/{{ rule.id }}/copy" class="card stack">{{ ui.csrf_input() }}
+    <h2>Change from a date</h2>
+    <p class="hint">Rules aren't changed for past sales. To change the split, start a copy on a date; this rule then ends the day before.</p>
+    <label for="cf">Copy starts</label><input id="cf" name="valid_from" type="date" required>
+    <button class="btn" type="submit">Make a copy</button></form>
+  {% endif %}
+</aside>
+</div>
+{% endblock %}

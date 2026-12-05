@@ -61,7 +61,7 @@ but only a few folders are used:
 The admin has no React app. Its pages are plain HTML that the **Python backend builds and
 sends** on each request:
 
-- **Page templates**: `src/admin/app/templates/` (`login.html`, `content_list.html`, …). Python
+- **Page templates**: `src/admin/app/templates/` (`login.html`, `class_detail.html`, `orders_list.html`, …). Python
   fills in the data and returns the finished HTML.
 - **Styling**: one CSS file, `src/admin/app/static/admin.css`, which nginx sends directly.
 
@@ -77,7 +77,7 @@ Frontend and backend are the same program, in the same folder.
 
 ### How it knows which page to show
 
-By the **path** in the address (the part after the domain, such as `/content`) and whether the
+By the **path** in the address (the part after the domain, such as `/classes`) and whether the
 browser is **viewing** a page (`GET`) or **submitting a form** (`POST`). Two programs look at it
 in turn.
 
@@ -90,33 +90,32 @@ in turn.
 | `/login` | Checks the sign-in rate limit, then passes the request to the app |
 | anything else | Passes it to the app, inside the machine (port 8000) |
 
-**Step 2: the app picks the function.** In [admin/app/main.py](admin/app/main.py), every page
-is a function with a label saying which path and which action it handles:
+**Step 2: the app picks the function.** Every page is a function with a label saying which path
+and which action it handles. Sign-in, Home and search are in [admin/app/main.py](admin/app/main.py);
+the other pages are in [admin/app/routes/](admin/app/routes/), one file per sidebar group:
 
 ```python
-@app.get("/content")              # when someone VIEWS /content, run this
-def content_list(...):
+@router.get("/orders/{order_id}")             # when someone VIEWS an order, run this
+def order_detail(..., me = Depends(require("transaction.view"))):
     ...
 
-@app.post("/content/{item_id}")   # when someone SUBMITS the edit form of an item, run this
-def content_save(...):
+@router.post("/orders/{order_id}/refund")     # when someone SUBMITS the refund form
+def order_refund(..., me = Depends(require("refund.create"))):
     ...
 ```
 
 FastAPI, the web framework, reads these labels at startup and builds a lookup table:
 
-| Request | Function | What the user sees |
+| Paths | File | What the pages are for |
 |---|---|---|
-| view `/` | `home` | The dashboard |
-| view `/login` | `login_form` | "Enter your email" |
-| submit `/login` | `login_send_pin` | A code is emailed; the browser goes to `/login/code` |
-| view `/login/code` | `login_code_form` | "Enter the 6-digit code" |
-| submit `/login/code` | `login_check_pin` | Signed in; the browser goes to `/` |
-| view `/content` | `content_list` | The content list |
-| view `/content/42` | `content_edit` | The edit page of item 42 |
-| submit `/content/42` | `content_save` | Saved; item 42 is shown again |
-| view `/people` | `people` | The contributors |
-| view `/admins` | `admins` | The admin list (superadmins only) |
+| `/`, `/search`, `/login`, `/login/code`, `/logout`, `/confirm` | `main.py` | Home (what needs you today), search, sign-in, confirming it's you |
+| `/classes`, `/music`, `/galleries`, `/collections`, `/products`, `/articles`, `/media`, `/items/{id}/...` | `routes/catalogue.py` | Everything that is shown or sold, with tabs for details, contents, prices, images, people, categories, sales, reviews and history |
+| `/people`, `/customers` | `routes/people.py` | Gurus and artists (profile, biography, dance forms, bank, site login) and customers (profile, orders, access, activity) |
+| `/orders`, `/access`, `/coupons`, `/shipments`, `/carts` | `routes/sales.py` | Orders, offline sales, refunds, access, coupons, parcels |
+| `/revenue`, `/revenue/rules`, `/payouts` | `routes/money.py` | The revenue split, split rules, payouts |
+| `/reviews`, `/feedback`, `/certificates` | `routes/community.py` | Review moderation, replying to feedback |
+| `/insights/...` | `routes/insights.py` | Sales summary (and CSV), catalogue health, visitors |
+| `/site`, `/settings/lists`, `/admins`, `/activity` | `routes/settings.py` | Page blocks, reference lists, admins and policies, activity log |
 
 A path that matches no row gets a "not found" page.
 
@@ -124,22 +123,22 @@ A path that matches no row gets a "not found" page.
 
 1. **Checks who is asking.** It reads the sign-in cookie and asks the database whether that
    account is still an active admin. If not, it sends the browser to `/login`, which is why the
-   main address shows the sign-in page to someone signed out. On `/admins`, someone who isn't a
-   superadmin sees "Only a superadmin can do this."
+   main address shows the sign-in page to someone signed out. Then it checks the page's
+   permission (section 6). Without it the admin sees "You don't have permission for this".
 2. **Gets the data** from the database, for example the list of content items.
 3. **Fills in a template** from `src/admin/app/templates/` with that data and sends back the
    finished page.
 
-**Moving between pages.** Every link and button is just another path: the **Content** menu
-opens `/content`, an item opens `/content/42`, and **Save** submits the form to `/content/42`.
-After a form, the app tells the browser where to go next (a `303` redirect, such as "now open
-`/content/42`"), so the result is shown. Each click is a new request through the same three
+**Moving between pages.** Every link and button is just another path: **Classes** in the sidebar
+opens `/classes`, a class opens `/classes/42`, and **Save details** submits the form to
+`/classes/42/details`. After a form, the app tells the browser where to go next (a `303`
+redirect, such as "now open `/classes/42?tab=details`"), so the result is shown. Each click is a new request through the same three
 steps.
 
 The whole journey of one page:
 
 ```
-Browser: https://admin-dev.natyasutraonline.com/content
+Browser: https://admin-dev.natyasutraonline.com/classes
    │
    ▼
 nginx (on the instance): HTTPS, rate limit, /static/ files; everything else to the app
@@ -334,7 +333,7 @@ mounted from `/etc/fstab`, and the Elastic IP stays attached. Nothing has to be 
 
 ## 4. What happens on a request
 
-Example: an admin opens `https://admin-dev.natyasutraonline.com/content`.
+Example: an admin opens `https://admin-dev.natyasutraonline.com/classes`.
 
 ```mermaid
 sequenceDiagram
@@ -344,7 +343,7 @@ sequenceDiagram
     participant A as FastAPI app (EC2)
     participant D as RDS MySQL
 
-    B->>N: HTTPS GET /content (cookie natya_admin)
+    B->>N: HTTPS GET /classes (cookie natya_admin)
     Note over N: TLS ends here. Adds security headers.
     N->>A: HTTP to 127.0.0.1:8000 + X-Forwarded-For/Proto
     Note over A: SessionMiddleware checks the cookie's signature
@@ -435,20 +434,34 @@ The rules, from [admin/app/auth.py](admin/app/auth.py) and
 **Development mode** (`APP_ENV=development` and an empty `SMTP_HOST`) writes the code to the
 log instead of emailing it. CI uses this. In production the app refuses to start that way.
 
-## 6. Roles and what each page allows
+## 6. Roles, permissions and policies
 
-The schema has four roles (`customer`, `contributor`, `admin`, `superadmin`). The admin app uses
-two of them.
+The schema has four roles (`customer`, `contributor`, `admin`, `superadmin`). The admin app lets
+in `admin` and `superadmin`. What each may do is worked out in [admin/app/perms.py](admin/app/perms.py):
 
-| Page | Method | `admin` | `superadmin` | What it does |
-|---|---|---|---|---|
-| `/` | GET | ✅ | ✅ | Dashboard: counts by status, recent changes |
-| `/content` | GET | ✅ | ✅ | List and search content items (100 at most) |
-| `/content/{id}` | GET, POST | ✅ | ✅ | View and edit an item's title, short description, status and visibility, with its history |
-| `/people` | GET | ✅ | ✅ | List contributors (gurus, artists) |
-| `/admins` | GET, POST | | ✅ | List admins, add an admin by email |
-| `/admins/{id}/remove` | POST | | ✅ | Revoke a person's admin roles |
-| `/login`, `/login/code`, `/logout` | | anyone | anyone | Sign-in and sign-out |
+- A **superadmin** has every permission.
+- An **admin with one or more policies** (`usr_policy_assignments`) has exactly the permissions of
+  those policies (`usr_policy_permissions`). Policies are seeded in
+  [db/ddl/006_access_seed.sql](db/ddl/006_access_seed.sql) and
+  [db/ddl/015_admin_permissions.sql](db/ddl/015_admin_permissions.sql): catalogue manager, content
+  editor, finance, support, moderator.
+- An **admin with no policy** has every permission that is not sensitive. This keeps the existing
+  admins working, and a superadmin narrows someone down by giving them a policy.
+
+**Sensitive permissions** are changing prices, refunds, payout approval, revenue rules, bank
+details (adding, and seeing a full number) and admin access. They also need a **fresh
+confirmation**: a sign-in, or an emailed code entered at `/confirm`, in the last 10 minutes.
+Otherwise the change is stopped and the admin is sent to `/confirm` first.
+
+The sidebar shows only the pages the admin may open. A page's check runs on every request, so
+taking a policy away takes effect at once.
+
+Other safeguards:
+
+- The person who requests a payout can't approve it.
+- Nothing is deleted: content is archived, accounts are closed, prices and split rules are
+  replaced with new rows, and roles and policies are revoked with a date.
+- Every change writes `log_admin_actions` or `log_content_changes`. See them on `/activity`.
 
 Safeguards on `/admins`: you can't remove yourself, and the last superadmin can't be removed.
 Roles are revoked by setting `revoked_at`, never deleted, so the history stays.
@@ -482,8 +495,17 @@ Prefixes group the tables: `usr_` people and access, `cnt_` content, `dim_` fixe
 | File | Tables | Used by the admin app today |
 |---|---|---|
 | [db/ddl/001_auth.sql](db/ddl/001_auth.sql) | `usr_accounts`, `usr_account_roles`, `usr_login_pins`, `log_login_attempts`, `usr_contributors`, `usr_contributor_links`, `log_admin_actions` | Accounts, roles, codes, sign-in log, contributors, admin changes |
-| [db/ddl/002_content.sql](db/ddl/002_content.sql) | `dim_*` (languages, categories, levels, track types, article types, contributor roles, attribute keys, section types), `cnt_item` and its detail tables (`cnt_collection`, `cnt_media`, `cnt_article`, `cnt_membership`, sections, subtitles, media links, contributors, categories, prices, tags, attributes, stats), `log_content_changes` | `cnt_item` and `log_content_changes`. The rest is loaded by the migration for the future public site |
-| [db/ddl/003_seed.sql](db/ddl/003_seed.sql) | Rows for the fixed lists | |
+| [db/ddl/002_content.sql](db/ddl/002_content.sql) | `dim_*` (languages, categories, levels, track types, article types, contributor roles, attribute keys, section types), `cnt_item` and its detail tables (`cnt_collection`, `cnt_media`, `cnt_article`, `cnt_membership`, sections, subtitles, media links, contributors, categories, prices, tags, attributes, stats), `log_content_changes` | All of it: Catalogue pages, Media library, Settings > Lists |
+| [db/ddl/003_seed.sql](db/ddl/003_seed.sql) | Rows for the fixed lists | Settings > Lists |
+| [db/ddl/004_people.sql](db/ddl/004_people.sql) | Customer profiles, interests, contributor profiles, biographies, social links, dance forms, bank accounts | Customers, Gurus and artists |
+| [db/ddl/005_access_control.sql](db/ddl/005_access_control.sql), [006](db/ddl/006_access_seed.sql), [015](db/ddl/015_admin_permissions.sql) | Permissions, policies and who holds them | Admins and policies, every permission check |
+| [db/ddl/007_commerce.sql](db/ddl/007_commerce.sql) | Products, carts, orders and their lines, payments, status history, access (`txn_entitlement`), coupons, delivery addresses, shipments | Products, Orders, Access, Coupons, Shipments, Carts |
+| [db/ddl/008_revenue.sql](db/ddl/008_revenue.sql) | Deduction heads, split rules, revenue per sale, payouts | Revenue, Split rules, Payouts |
+| [db/ddl/009_engagement.sql](db/ddl/009_engagement.sql) | Events, ratings and reviews, feedback, certificates | Reviews, Feedback, Certificates |
+| [db/ddl/010_composer.sql](db/ddl/010_composer.sql), [011](db/ddl/011_composer_seed.sql) | Page zones, layouts, blocks, slots, variants, call-to-action styles | Page blocks |
+| [db/ddl/012_archive.sql](db/ddl/012_archive.sql) | Legacy rows kept for reference | |
+| [db/ddl/013_context_intent.sql](db/ddl/013_context_intent.sql), [014](db/ddl/014_context_seed.sql) | Visitors, visits, learner profiles, learning states, referral sources | Visitors |
+| [db/ddl/016_admin_indexes.sql](db/ddl/016_admin_indexes.sql) | No new tables: indexes on the columns the admin lists sort by (newest first) | Every list page and the sales reports |
 
 `cnt_item` is the one table every piece of content has a row in (a class or course, a video
 or track, an article, a product), with its kind, slug, title, status
@@ -621,8 +643,13 @@ These are deliberate for dev and worth revisiting for production:
 - **The sign-in page is open to the internet.** Anyone can reach it and ask for codes (only
   admins receive them). The EC2 guide's plan "Cloudflare Tunnel and Access" puts an allow list
   in front and closes the instance to all inbound traffic. Planned for production, not built.
-- **The editor edits four fields of `cnt_item`.** The rest of the content model is in the
-  database but has no editing screens yet.
+- **Pages are built for an admin's day-to-day volumes.** Measured with 300 classes, 9,000
+  videos, 20,000 customers, 30,000 orders and 120,000 revenue lines (SQLite, on a laptop): list
+  pages take under 150 ms and 5 to 25 queries; a sales report or CSV over all 30,000 orders
+  takes about 0.6 s. Lists page in SQL, totals are added up by the database, and per-row lookups
+  are batched. One exception: the Classes list works out each class's checklist in Python, so it
+  loads every class (in a fixed 8 queries). That is fine for hundreds of classes; past a few
+  thousand it would need the checklist stored on the class.
 - **No central monitoring or alerts.** Logs are on the instance (journal, nginx) and in RDS's
   error log in CloudWatch. Nobody is notified if the site goes down.
 - **Times are stored in UTC** (`datetime.utcnow()`).
@@ -631,16 +658,24 @@ These are deliberate for dev and worth revisiting for production:
 
 | Path | What |
 |---|---|
-| [admin/app/main.py](admin/app/main.py) | Routes, session and CSRF handling, access checks |
+| [admin/app/main.py](admin/app/main.py) | The app, sign-in, confirming it's you, Home and search |
+| [admin/app/routes/](admin/app/routes/) | The pages, one file per sidebar group |
+| [admin/app/web.py](admin/app/web.py) | What every page shares: templates, CSRF, the signed-in admin, permission checks, paging, the activity log |
+| [admin/app/perms.py](admin/app/perms.py) | Permissions, who has which, and the sidebar |
+| [admin/app/items.py](admin/app/items.py), [classes.py](admin/app/classes.py), [catalogue.py](admin/app/catalogue.py), [articles.py](admin/app/articles.py), [pricing.py](admin/app/pricing.py) | The catalogue: collections and their contents, classes, products, media, articles, prices |
+| [admin/app/people.py](admin/app/people.py) | Gurus, artists and customers, bank details |
+| [admin/app/sales.py](admin/app/sales.py), [revenue.py](admin/app/revenue.py) | Orders, refunds, access, coupons, shipments; the revenue split and payouts |
+| [admin/app/community.py](admin/app/community.py), [reports.py](admin/app/reports.py), [composer.py](admin/app/composer.py), [settings_svc.py](admin/app/settings_svc.py) | Reviews and feedback; reports and Home; page blocks; reference lists, admins and the activity log |
+| [admin/app/forms.py](admin/app/forms.py), [fmt.py](admin/app/fmt.py) | Form fields and their checks; how money, dates and statuses are shown |
 | [admin/app/auth.py](admin/app/auth.py) | Requesting and checking sign-in codes |
-| [admin/app/security.py](admin/app/security.py) | Code generation, HMAC hashing, CSRF tokens, IP hashing |
+| [admin/app/security.py](admin/app/security.py) | Code generation, HMAC hashing, CSRF tokens, IP hashing, bank number encryption |
 | [admin/app/mailer.py](admin/app/mailer.py) | Sending the code by SMTP (or logging it in development) |
-| [admin/app/content.py](admin/app/content.py) | Listing, validating and saving content, with history |
+| [admin/app/content.py](admin/app/content.py) | Statuses, checks shared by every form, and the content history |
 | [admin/app/models.py](admin/app/models.py) | SQLAlchemy models for the tables the app uses |
 | [admin/app/config.py](admin/app/config.py) | Settings and the production safety check |
 | [admin/app/db.py](admin/app/db.py) | Database engine and connection pool |
 | [admin/app/templates/](admin/app/templates/) | The pages (Jinja2) |
-| [admin/tests/](admin/tests/) | Sign-in and content tests (SQLite) |
+| [admin/tests/](admin/tests/) | Tests on SQLite: sign-in, classes, articles, every page, sales, revenue, payouts, permissions, and that the models match the DDL |
 | [db/ddl/](db/ddl/) | The schema, one numbered file per change |
 | [db/migrate.py](db/migrate.py) | Applies the schema files once each |
 | [db/migrate_legacy.py](db/migrate_legacy.py), [db/legacy_rules.py](db/legacy_rules.py) | The one-off legacy load and its rules |

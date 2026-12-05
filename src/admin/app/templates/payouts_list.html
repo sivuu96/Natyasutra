@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}Payouts{% endblock %}
+{% block content %}
+<div class="heading-row"><div><h1>Payouts</h1><p class="lead">Paying gurus and artists. Someone requests a payout, someone else approves it, then it is paid from the bank and recorded here.</p></div></div>
+<nav class="segmented" aria-label="Show">
+  {% for k, v in PAYOUT_STATUS.items() %}<a href="/payouts?status={{ k }}{{ '&person=' ~ person if person }}" class="{{ 'current' if status == k }}">{{ v }}</a>{% endfor %}
+  <a href="/payouts?status={{ '&person=' ~ person if person }}" class="{{ 'current' if not status }}">All</a>
+</nav>
+{% if paged.rows %}
+<table class="table"><thead><tr><th>Requested</th><th>To</th><th>For</th><th>Amount</th><th>Status</th></tr></thead><tbody>
+  {% for p, who in paged.rows %}<tr><td>{{ p.created_at|day }}</td><td><a href="/payouts/{{ p.id }}"><strong>{{ who.display_name }}</strong></a></td>
+    <td>{{ 'Project fee' if p.kind == 'project_fee' else 'Share of sales' }}</td><td>{{ cur(p.amount, p.currency, 2) }}</td><td>{{ label(PAYOUT_STATUS, p.status) }}</td></tr>{% endfor %}
+</tbody></table>
+{{ ui.pager(paged) }}
+{% else %}{{ ui.empty('No payouts here.') }}{% endif %}
+
+{% if 'payout.request' in perms %}
+<div class="two-up">
+<div class="card">
+  <h2>Owed from sales</h2>
+  {% if balances %}<table class="table"><tbody>{% for b in balances %}<tr><td>{{ b.name }}</td><td>{{ cur(b.owed, b.currency, 2) }}</td>
+    <td><a class="btn" href="/payouts/new?person={{ b.contributor_id }}&currency={{ b.currency }}">Request</a></td></tr>{% endfor %}</tbody></table>
+  {% else %}<p class="muted">Nothing is owed.</p>{% endif %}
+</div>
+<form method="post" action="/payouts/project-fee" class="card stack">
+  {{ ui.csrf_input() }}
+  <h2>Pay a project fee</h2>
+  <label for="pp">Who</label><select id="pp" name="contributor_id" required><option value="">Choose</option>{% for p in people %}<option value="{{ p.id }}">{{ p.display_name }}</option>{% endfor %}</select>
+  <label for="pj">Project</label><select id="pj" name="project_id" required><option value="">Choose</option>{% for it in projects %}<option value="{{ it.id }}">{{ it.title }}</option>{% endfor %}</select>
+  <div class="two-up">
+    <div class="field"><label for="pa">Fee</label><input id="pa" name="amount" inputmode="decimal" required></div>
+    <div class="field"><label for="pc">In</label><select id="pc" name="currency">{% for k, v in CURRENCIES.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+  </div>
+  <label for="pr">What it is for</label><input id="pr" name="remarks" required maxlength="500">
+  <div class="actions"><button class="btn-primary" type="submit">Request</button></div>
+</form>
+</div>
+{% endif %}
+{% endblock %}

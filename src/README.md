@@ -9,7 +9,7 @@ the database, deploys and security), read [ARCHITECTURE.md](ARCHITECTURE.md).
 
 | Folder | What it is | Status |
 |---|---|---|
-| `admin/` | The admin app: sign-in by emailed 6-digit code, content editing, people, admins | Current |
+| `admin/` | The admin app: sign-in by emailed 6-digit code; the catalogue (classes, music, galleries, collections, products, articles, media); gurus, artists and customers; orders, access, coupons and shipments; the revenue split and payouts; reviews and feedback; reports; page blocks; lists, admins and policies | Current |
 | `db/` | MySQL DDL (`db/ddl`), the schema runner (`db/migrate.py`), the legacy data load (`db/migrate_legacy.py`), and the mapping rules (`db/legacy_rules.py`) | Current |
 | `infra/ec2/` | The EC2, nginx and systemd files, the env example, the deploy script, and the deployment guide | Current |
 | `html/` | Static pages built with Tailwind CSS, for Cloudflare Pages | Earlier skeleton |
@@ -52,14 +52,17 @@ pip install -r admin/requirements-dev.txt
 pytest admin/tests db/tests -q
 ```
 
-The tests need no MySQL server. They check the sign-in rules, the content editing, and the mapping rules.
+The tests need no MySQL server. They check the sign-in rules, that every page opens, the catalogue
+editing, sales, refunds, access, the revenue split, payouts, permissions and confirmation, bank
+encryption, that the models match the DDL, and the mapping rules.
 CI also runs the DDL, the legacy load and the app against a real MySQL 8.4 (see `ci.yml`).
 
 ## What is verified and what is not
 
 - Verified: the admin app's tests pass on SQLite, and the mapping rules pass their tests. On MySQL 8.4
   (in CI): the DDL applies and re-runs cleanly, the legacy dump loads and migrates (about 9,400 rows),
-  and the app signs in and saves an edit as the row-only `natya_app` user.
+  and the app signs in, opens every page and the first record of each list, and saves an edit as
+  the row-only `natya_app` user.
 - Verified on the dev environment (RDS MySQL 8.4.11, 2026-12-03): the schema applies, the legacy load
   gives the same counts as CI (9,369 rows; 51 excluded, 80 held, 357 to review), a superadmin signs in
   with an emailed code, and the GitHub deploy runs end to end.

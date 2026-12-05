@@ -2,10 +2,11 @@
 
 Business rules enforced here:
 - A class can only go live if it has a teacher, at least one live video, and a price.
-  The other checks (description, free preview, trailer) are recommended, not required.
+  The other checks (description, free preview, trailer, dollar price, cover image) are
+  recommended, not required.
 - One video can be the trailer of at most one class (cnt_collection.trailer_item_id is unique).
 - A trailer must be a video that belongs to the class.
-- Prices are changed by superadmins only. The route enforces this, and set_price checks it again.
+- Prices need the price.update permission (app/perms.py). Prices themselves are in app/pricing.py.
 - Every change is written to the history, with who made it and what it was before.
 """
 
@@ -14,25 +15,21 @@ from __future__ import annotations
 import html
 import re
 from dataclasses import dataclass
-from datetime import datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 
-from sqlalchemy import func, select, update
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from app.content import STATUS_LABELS, VISIBILITY_LABELS, ValidationError, log_change, require_choice, require_text
+from app import pricing
+from app.fmt import inr
 from app.models import (
     Account, Collection, Contributor, ContentSection, DimCategory, DimLevel, DimRole,
-    DimSectionType, Item, ItemCategory, ItemContributor, Media, Membership, Price,
+    DimSectionType, Item, ItemCategory, ItemContributor, ItemMedia, Media, Membership, Price,
 )
 
-ACCESS_LABELS = {
-    "free": "Free",
-    "pay_once": "Pay once, keep for life",
-    "subscription": "Pay for a period, then renew",
-}
-PERIOD_UNITS = {"months": "Months", "years": "Years"}
-RENEWAL_MAX_DAYS = 365
+ACCESS_LABELS = pricing.ACCESS_LABELS
+PERIOD_UNITS = pricing.PERIOD_UNITS
 
 
 @dataclass
@@ -83,13 +80,6 @@ def live_videos(db: Session, item_id: int) -> list[Item]:
     ).scalars())
 
 
-def active_prices(db: Session, item_id: int) -> list[Price]:
-    return list(db.execute(
-        select(Price).where(Price.item_id == item_id, Price.is_active.is_(True))
-        .order_by(Price.price_kind, Price.id)
-    ).scalars())
-
-
 def _description_text(db: Session, item_id: int) -> str:
     section = db.execute(
         select(ContentSection).join(DimSectionType, DimSectionType.id == ContentSection.section_type_id)
@@ -103,63 +93,105 @@ def _description_text(db: Session, item_id: int) -> str:
     return html.unescape(text).strip()
 
 
-# ---------- money and wording ----------
+# ---------- money and wording (prices live in app/pricing.py) ----------
 
-def money(value) -> str:
-    amount = Decimal(value or 0).quantize(Decimal("1"))
-    return f"₹{amount:,}"
-
-
-def price_text(price: Price | None) -> str:
-    if price is None:
-        return "No price yet"
-    if price.access_model == "free":
-        return "Free"
-    if price.access_model == "purchase":
-        return f"{money(price.price_inr)}, pay once"
-    unit = (price.validity_unit or "months").rstrip("s")
-    value = price.validity_value or 1
-    return f"{money(price.price_inr)} for {value} {unit}{'s' if value != 1 else ''}"
+money = inr
+price_text = pricing.price_text
+price_summary = pricing.price_summary
+active_prices = pricing.active_prices
 
 
-def price_summary(db: Session, item_id: int) -> str:
-    prices = active_prices(db, item_id)
-    fresh = next((p for p in prices if p.price_kind == "fresh"), None)
-    if fresh is None:
-        return "No price yet"
-    text = price_text(fresh)
-    renewal = next((p for p in prices if p.price_kind == "renewal"), None)
-    if renewal is not None:
-        text += f", renew for {money(renewal.price_inr)}"
-    return text
+# ---------- facts about many classes at once ----------
+
+@dataclass
+class Facts:
+    teacher: str | None = None
+    teacher_id: int | None = None
+    videos: int = 0
+    live_videos: int = 0
+    previews: int = 0
+    has_price: bool = False
+    has_usd: bool = False
+    price: str = "No price yet"
+    has_description: bool = False
+    has_trailer: bool = False
+    has_cover: bool = False
+
+
+def class_facts(db: Session, ids: list[int]) -> dict[int, Facts]:
+    """Everything the checklist and the list need, for many classes, in a fixed number of queries."""
+    facts = {i: Facts() for i in ids}
+    if not ids:
+        return facts
+    for item_id, cid, name in db.execute(
+            select(ItemContributor.item_id, Contributor.id, Contributor.display_name)
+            .join(Contributor, Contributor.id == ItemContributor.contributor_id)
+            .join(DimRole, DimRole.id == ItemContributor.role_id)
+            .where(ItemContributor.item_id.in_(ids), DimRole.code == "primary")):
+        facts[item_id].teacher, facts[item_id].teacher_id = name, cid
+    for cid, total, live, previews in db.execute(
+            select(Membership.collection_item_id, func.count(),
+                   func.sum(case((Item.status == "published", 1), else_=0)),
+                   func.sum(case((Membership.is_preview.is_(True), 1), else_=0)))
+            .join(Item, Item.id == Membership.item_id)
+            .where(Membership.collection_item_id.in_(ids), Item.kind == "media", Item.deleted_at.is_(None))
+            .group_by(Membership.collection_item_id)):
+        facts[cid].videos, facts[cid].live_videos, facts[cid].previews = total, int(live or 0), int(previews or 0)
+    prices: dict[int, list[Price]] = {}
+    for price in db.execute(select(Price).where(Price.item_id.in_(ids), Price.is_active.is_(True))
+                            .order_by(Price.price_kind, Price.id)).scalars():
+        prices.setdefault(price.item_id, []).append(price)
+    for item_id, rows in prices.items():
+        fresh = next((p for p in rows if p.price_kind == "fresh"), None)
+        if fresh is None:
+            continue
+        f = facts[item_id]
+        f.has_price = fresh.access_model == "free" or Decimal(fresh.price_inr or 0) > 0
+        f.has_usd = fresh.access_model == "free" or fresh.price_usd is not None
+        f.price = price_text(fresh)
+        renewal = next((p for p in rows if p.price_kind == "renewal"), None)
+        if renewal is not None:
+            f.price += f", renew for {pricing.amounts(renewal)}"
+    for item_id, short in db.execute(select(Item.id, Item.short_description).where(Item.id.in_(ids))):
+        facts[item_id].has_description = bool((short or "").strip())
+    for (item_id,) in db.execute(
+            select(ContentSection.item_id).join(DimSectionType, DimSectionType.id == ContentSection.section_type_id)
+            .where(ContentSection.item_id.in_(ids), DimSectionType.code == "description")):
+        facts[item_id].has_description = True
+    for item_id, trailer in db.execute(select(Collection.item_id, Collection.trailer_item_id)
+                                       .where(Collection.item_id.in_(ids))):
+        facts[item_id].has_trailer = trailer is not None
+    for (item_id,) in db.execute(select(ItemMedia.item_id).where(ItemMedia.item_id.in_(ids),
+                                                                 ItemMedia.role == "cover")):
+        facts[item_id].has_cover = True
+    return facts
+
+
+def checks_from(f: Facts) -> list[Check]:
+    return [
+        Check("Has a teacher", f.teacher_id is not None, True,
+              "Add the teacher on the Details tab."),
+        Check("Has at least one live video", f.live_videos > 0, True,
+              "Add a video on the Videos tab, and make sure it is live."),
+        Check("Has a price", f.has_price, True,
+              "Set the price on the Pricing tab."),
+        Check("Has a description", f.has_description, False,
+              "Write a short description, so visitors know what the class is about."),
+        Check("Has a free preview lesson", f.previews > 0, False,
+              "Mark one or more videos as a free preview on the Videos tab."),
+        Check("Has a trailer", f.has_trailer, False,
+              "Choose the trailer on the Videos tab."),
+        Check("Has a dollar price", f.has_usd, False,
+              "Without a dollar price, customers abroad can't buy this class. Add it on the Pricing tab."),
+        Check("Has a cover image", f.has_cover, False,
+              "Add a cover image on the Images tab."),
+    ]
 
 
 # ---------- publish checklist ----------
 
 def checklist(db: Session, item_id: int) -> list[Check]:
-    item = db.get(Item, item_id)
-    collection = _collection(db, item_id)
-    videos = live_videos(db, item_id)
-    published_videos = [v for v in videos if v.status == "published"]
-    prices = active_prices(db, item_id)
-    fresh = next((p for p in prices if p.price_kind == "fresh"), None)
-    price_ok = fresh is not None and (fresh.access_model == "free" or Decimal(fresh.price_inr or 0) > 0)
-    memberships = list(db.execute(select(Membership).where(Membership.collection_item_id == item_id)).scalars())
-    description_ok = bool((item.short_description or "").strip()) or bool(_description_text(db, item_id))
-    return [
-        Check("Has a teacher", _teacher(db, item_id) is not None, True,
-              "Add the teacher on the Details tab."),
-        Check("Has at least one live video", len(published_videos) > 0, True,
-              "Add a video on the Videos tab, and make sure it is live."),
-        Check("Has a price", price_ok, True,
-              "A superadmin sets the price on the Pricing tab."),
-        Check("Has a description", description_ok, False,
-              "Write a short description, so visitors know what the class is about."),
-        Check("Has a free preview lesson", any(m.is_preview for m in memberships), False,
-              "Mark one or more videos as a free preview on the Videos tab."),
-        Check("Has a trailer", collection.trailer_item_id is not None, False,
-              "Choose the trailer on the Videos tab."),
-    ]
+    return checks_from(class_facts(db, [item_id])[item_id])
 
 
 def missing_for_publish(checks: list[Check]) -> list[str]:
@@ -176,34 +208,48 @@ class ClassRow:
     video_count: int
     ready: bool
     missing: list[str]
+    category: str | None = None
 
 
 def list_classes(db: Session, q: str = "", status: str = "", attention_only: bool = False,
-                 limit: int = 200) -> list[ClassRow]:
+                 limit: int | None = None, category_id: int | None = None, teacher_id: int | None = None,
+                 free_only: bool = False) -> list[ClassRow]:
     stmt = (select(Item).join(Collection, Collection.item_id == Item.id)
             .where(Item.kind == "collection", Collection.kind == "programme", Item.deleted_at.is_(None)))
     if q.strip():
         stmt = stmt.where(Item.title.like(f"%{q.strip()}%"))
     if status in STATUS_LABELS:
         stmt = stmt.where(Item.status == status)
-    items = list(db.execute(stmt.order_by(Item.updated_at.desc(), Item.id.desc()).limit(limit)).scalars())
+    if category_id:
+        stmt = stmt.where(Item.id.in_(select(ItemCategory.item_id).where(ItemCategory.category_id == category_id)))
+    if teacher_id:
+        stmt = stmt.where(Item.id.in_(select(ItemContributor.item_id)
+                                      .where(ItemContributor.contributor_id == teacher_id)))
+    if free_only:
+        stmt = stmt.where(Item.id.in_(select(Price.item_id).where(Price.is_active.is_(True),
+                                                                  Price.access_model == "free")))
+    stmt = stmt.order_by(Item.updated_at.desc(), Item.id.desc())
+    if limit:
+        stmt = stmt.limit(limit)
+    items = list(db.execute(stmt).scalars())
+    facts = class_facts(db, [i.id for i in items])
+    categories = dict(db.execute(
+        select(ItemCategory.item_id, DimCategory.label).join(DimCategory, DimCategory.id == ItemCategory.category_id)
+        .where(ItemCategory.item_id.in_([i.id for i in items] or [0]), ItemCategory.is_primary.is_(True))).all())
     rows = []
     for item in items:
-        checks = checklist(db, item.id)
-        missing = missing_for_publish(checks)
-        teacher = _teacher(db, item.id)
-        row = ClassRow(
-            item=item,
-            teacher=teacher.display_name if teacher else None,
-            price=price_summary(db, item.id),
-            video_count=len(live_videos(db, item.id)),
-            ready=not missing,
-            missing=missing,
-        )
+        f = facts[item.id]
+        missing = missing_for_publish(checks_from(f))
+        row = ClassRow(item=item, teacher=f.teacher, price=f.price, video_count=f.videos,
+                       ready=not missing, missing=missing, category=categories.get(item.id))
         if attention_only and (row.ready or item.status == "archived"):
             continue
         rows.append(row)
     return rows
+
+
+def count_attention(db: Session) -> int:
+    return len(list_classes(db, attention_only=True))
 
 
 def count_classes(db: Session) -> int:
@@ -492,65 +538,7 @@ def rename_video(db: Session, class_item: Item, video_id: int, title: str, actor
     db.commit()
 
 
-# ---------- prices (superadmin only) ----------
-
-def _money_input(value: str | None, label: str, required: bool) -> Decimal | None:
-    text_value = (value or "").strip().replace(",", "")
-    if not text_value:
-        if required:
-            raise ValidationError(f"Please enter the {label}.")
-        return None
-    try:
-        amount = Decimal(text_value)
-    except InvalidOperation:
-        raise ValidationError(f"The {label} must be a number, for example 1500.")
-    if amount < 0:
-        raise ValidationError(f"The {label} can't be negative.")
-    return amount
-
+# ---------- prices ----------
 
 def set_price(db: Session, class_item: Item, actor: Account, form: dict[str, str]) -> None:
-    access = require_choice(form.get("access"), ACCESS_LABELS, "how customers pay")
-    now = datetime.utcnow()
-    before_text = price_summary(db, class_item.id)
-
-    if access == "free":
-        fresh_amount = Decimal("0")
-        period = None
-    else:
-        fresh_amount = _money_input(form.get("price"), "price", required=True)
-        if access == "pay_once":
-            period = None
-        else:
-            value = (form.get("period_value") or "").strip()
-            if not value.isdigit() or int(value) < 1:
-                raise ValidationError("Please enter how long access lasts, for example 3.")
-            unit = require_choice(form.get("period_unit"), PERIOD_UNITS, "a period unit").lower()
-            period = (int(value), unit)
-    renewal_amount = None if access == "free" else _money_input(form.get("renewal_price"), "renewal price",
-                                                                 required=False)
-    renew_before = (form.get("renew_before") or "").strip()
-    if renew_before and (not renew_before.isdigit() or int(renew_before) > RENEWAL_MAX_DAYS):
-        raise ValidationError(f"Remind about renewal this many days before it ends, up to {RENEWAL_MAX_DAYS}.")
-    renew_days = int(renew_before) if renew_before else None
-
-    model = {"free": "free", "pay_once": "purchase", "subscription": "subscription"}[access]
-    validity_value, validity_unit = (None, "lifetime")
-    if access == "subscription":
-        validity_value, validity_unit = period
-    elif access == "free":
-        validity_value, validity_unit = (None, None)
-
-    db.execute(update(Price).where(Price.item_id == class_item.id, Price.is_active.is_(True))
-               .values(is_active=False, valid_to=now))
-    db.add(Price(item_id=class_item.id, access_model=model, price_kind="fresh",
-                 price_inr=fresh_amount, validity_value=validity_value, validity_unit=validity_unit,
-                 renew_before_days=renew_days, valid_from=now, is_active=True, created_by=actor.id))
-    if renewal_amount is not None and access != "free":
-        db.add(Price(item_id=class_item.id, access_model=model, price_kind="renewal",
-                     price_inr=renewal_amount, validity_value=validity_value, validity_unit=validity_unit,
-                     renew_before_days=renew_days, valid_from=now, is_active=True, created_by=actor.id))
-    db.flush()
-    after_text = price_summary(db, class_item.id)
-    log_change(db, class_item, actor, {"price": (before_text, after_text)})
-    db.commit()
+    pricing.set_price(db, class_item, actor, form)

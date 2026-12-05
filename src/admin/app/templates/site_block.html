@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}{{ block.name }}{% endblock %}
+{% block content %}
+<p><a href="/site">&larr; Page blocks</a></p>
+<h1>{{ block.name }}</h1>
+<p class="lead">{{ block.slug }} · {{ 'In use' if block.is_active else 'Not in use' }}</p>
+{% set editable = 'composer.manage' in perms %}
+<form method="post" action="/site/blocks/{{ block.id }}" class="stack card">
+  {{ ui.csrf_input() }}
+  {{ ui.fields(fields, values) }}
+  {% if editable %}<div class="actions"><button class="btn-primary" type="submit">Save block</button></div>{% endif %}
+</form>
+<h2>Slots (the pieces of content inside the block)</h2>
+<table class="table"><thead><tr><th>Slot</th><th>Kind</th><th>Content</th><th>Settings</th></tr></thead><tbody>
+  {% for s in slots %}<tr><td><strong>{{ s.label or s.slug }}</strong><br><span class="muted small">{{ s.slug }}</span></td><td>{{ s.slot_type }}</td>
+    <td class="small">{{ s.content_type or '' }}{% if s.ranking_signal %} · ranked by {{ s.ranking_signal }}{% endif %}</td>
+    <td>{% if editable %}<form method="post" action="/site/blocks/{{ block.id }}/slots/{{ s.id }}" class="inline-row">{{ ui.csrf_input() }}
+        <input name="label" value="{{ s.label or '' }}" maxlength="120" aria-label="Label">
+        <input name="max_length" value="{{ s.max_length or '' }}" inputmode="numeric" aria-label="Most characters" placeholder="Most characters">
+        <label class="check"><input type="checkbox" name="is_required" value="1" {% if s.is_required %}checked{% endif %}> Must be filled</label>
+        <button class="btn" type="submit">Save</button></form>
+      {% else %}{{ s.max_length or '' }}{% endif %}</td></tr>{% else %}<tr><td colspan="4" class="muted">No slots.</td></tr>{% endfor %}
+</tbody></table>
+<h2>Variants (versions tried against each other)</h2>
+<table class="table"><thead><tr><th>Variant</th><th>Priority</th><th>In use</th><th></th></tr></thead><tbody>
+  {% for v in variants %}<tr><td>{{ v.label or v.slug }}</td><td>{{ v.priority }}</td><td>{{ 'Yes' if v.is_active else 'No' }}</td>
+    <td>{% if editable %}{{ ui.post_button('/site/blocks/' ~ block.id ~ '/variants/' ~ v.id, 'Stop using' if v.is_active else 'Use', 'btn') }}{% endif %}</td></tr>{% else %}<tr><td colspan="4" class="muted">No variants.</td></tr>{% endfor %}
+</tbody></table>
+{% endblock %}

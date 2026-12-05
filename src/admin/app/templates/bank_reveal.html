@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Bank account{% endblock %}
+{% block content %}
+<p><a href="/people/{{ person.id }}?tab=bank">&larr; Back to {{ person.display_name }}</a></p>
+<section class="card narrow">
+  <h1>Bank account</h1>
+  <p>{{ bank.holder_name }}{% if bank.bank_name %}, {{ bank.bank_name }}{% endif %}{% if bank.ifsc %} ({{ bank.ifsc }}){% endif %}</p>
+  <p class="big mono">{{ number }}</p>
+  <p class="muted">This has been recorded in the activity log. Don't copy it into email or chat.</p>
+</section>
+{% endblock %}

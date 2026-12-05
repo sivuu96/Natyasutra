@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}{{ spec.title }}{% endblock %}
+{% block content %}
+<p><a href="/settings/lists">&larr; Lists</a></p>
+<h1>{{ spec.title }}</h1>
+{% if spec.help %}<p class="lead">{{ spec.help }}</p>{% endif %}
+<div class="class-layout">
+<section class="class-main">
+<table class="table">
+  <thead><tr>{% for f in spec.fields if f.kind not in ('textarea',) %}<th>{{ f.label }}</th>{% endfor %}<th></th></tr></thead>
+  <tbody>{% for row in rows %}
+    <tr class="{{ 'inactive' if row.is_active is defined and not row.is_active }}">
+      {% for f in spec.fields if f.kind not in ('textarea',) %}{% set v = row[f.name] %}
+        <td>{% if f.kind == 'bool' %}{{ 'Yes' if v else 'No' }}{% elif f.kind == 'choice' %}{{ f.choices.get(v, '—') if v is not none else '—' }}{% else %}{{ v if v is not none else '' }}{% endif %}</td>
+      {% endfor %}
+      <td><a class="btn" href="?edit={{ row.id }}">Change</a></td></tr>
+  {% endfor %}</tbody>
+</table>
+</section>
+<aside class="class-side">
+<form method="post" action="/settings/lists/{{ spec.name }}" class="card stack">
+  {{ ui.csrf_input() }}
+  <h2>{{ 'Change' if editing else 'Add a value' }}</h2>
+  {% if editing %}<input type="hidden" name="id" value="{{ editing.id }}">{% endif %}
+  {% for f in spec.fields %}
+    {% if editing and spec.code_attr and f.name == spec.code_attr %}
+      <p><strong>{{ f.label }}:</strong> {{ editing[f.name] }}</p><input type="hidden" name="{{ f.name }}" value="{{ editing[f.name] }}">
+    {% else %}<div class="field">{{ ui.field(f, values.get(f.name)) }}</div>{% endif %}
+  {% endfor %}
+  <div class="actions"><button class="btn-primary" type="submit">Save</button>{% if editing %} <a href="/settings/lists/{{ spec.name }}">Cancel</a>{% endif %}</div>
+</form>
+</aside>
+</div>
+{% endblock %}

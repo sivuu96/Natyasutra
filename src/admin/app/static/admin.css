@@ -150,3 +150,67 @@ button[disabled] { opacity: 0.45; cursor: not-allowed; }
 .card.empty { text-align: center; }
 .history li { padding: 0.5rem 0; border-bottom: 1px solid #efe7de; }
 .notice-ok, .notice-error { margin-top: 0.5rem; }
+
+/* ---- Layout with a sidebar (2026-12) ---- */
+.page { max-width: 78rem; }
+.shell { display: flex; align-items: flex-start; }
+.sidebar { width: 15rem; flex: none; padding: 1rem 0.75rem 2rem; position: sticky; top: 0; max-height: 100vh; overflow-y: auto;
+  background: var(--card); border-right: 1px solid var(--line); min-height: calc(100vh - 4rem); }
+.sidebar ul { list-style: none; margin: 0 0 0.5rem; padding: 0; }
+.sidebar a { display: block; padding: 0.35rem 0.75rem; border-radius: 6px; text-decoration: none; color: var(--ink); font-size: 1rem; }
+.sidebar a:hover { background: #f5ece3; }
+.sidebar a.current { background: var(--brand); color: #fff; font-weight: 600; }
+.nav-group { margin: 1rem 0 0.25rem 0.75rem; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.shell .page { flex: 1; min-width: 0; margin: 0; }
+.topsearch { flex: 1; max-width: 32rem; }
+.topsearch input { padding: 0.45rem 0.7rem; font-size: 1rem; }
+.who { font-size: 0.95rem; }
+.brand { margin-right: 1rem; }
+.skip { position: absolute; left: -999px; } .skip:focus { left: 1rem; top: 1rem; background: #fff; padding: 0.5rem; z-index: 10; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+@media (max-width: 900px) {
+  .shell { flex-direction: column; }
+  .sidebar { width: 100%; position: static; min-height: 0; max-height: none; border-right: none; border-bottom: 1px solid var(--line); }
+  .sidebar ul { display: flex; flex-wrap: wrap; gap: 0.2rem; }
+  .nav-group { width: 100%; margin-top: 0.5rem; }
+}
+
+/* forms */
+.field { display: flex; flex-direction: column; gap: 0.3rem; }
+.field label, .stack .field label { margin-top: 0.4rem; font-weight: 600; }
+.hint { color: var(--muted); font-size: 0.92rem; margin: 0.1rem 0 0; }
+.req { color: var(--error); }
+label.check { display: flex; align-items: center; gap: 0.5rem; font-weight: 500; margin-top: 0.4rem; }
+label.check input, .checks input { width: auto; }
+fieldset.checks { border: 2px solid var(--line); border-radius: 8px; padding: 0.6rem 0.9rem; display: flex; flex-wrap: wrap; gap: 0.2rem 1.2rem; }
+.filters > div { display: flex; flex-direction: column; gap: 0.2rem; }
+.inline-row .grow { flex: 1; }
+details summary { cursor: pointer; color: var(--brand); font-weight: 600; }
+details[open] { background: #fffaf4; padding: 0.5rem; border-radius: 8px; }
+details form { margin-top: 0.5rem; }
+h3 { margin: 1rem 0 0.25rem; }
+
+/* tables and text */
+.table caption { text-align: left; font-weight: 600; padding: 0.4rem 0; }
+.table tfoot td, .table tfoot th { background: #faf6f1; }
+tr.inactive td { color: var(--muted); }
+.small { font-size: 0.9rem; }
+.mono { font-family: ui-monospace, Consolas, monospace; }
+.big { font-size: 1.6rem; letter-spacing: 0.05em; }
+.prose { white-space: pre-wrap; }
+.columns { columns: 2 18rem; }
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.4rem 1rem; }
+.facts dt { font-weight: 600; color: var(--muted); }
+.facts dd { margin: 0; }
+.pager { display: flex; gap: 1rem; align-items: center; margin: 1rem 0; flex-wrap: wrap; }
+
+/* home and reports */
+.tile-todo { min-height: 7rem; }
+.tile-count { font-size: 2rem; font-weight: 800; color: var(--error); line-height: 1; }
+.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1rem; margin: 1rem 0; }
+.metric { display: flex; flex-direction: column; gap: 0.2rem; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 1rem 1.2rem; color: var(--ink); text-decoration: none; }
+.metric-label { color: var(--muted); font-weight: 600; }
+.metric-value { font-size: 1.8rem; font-weight: 800; }
+.metric-note { color: var(--muted); font-size: 0.9rem; }
+.up { color: var(--ok); font-weight: 600; } .down { color: var(--error); font-weight: 600; }
+.class-side.stack { display: flex; flex-direction: column; gap: 1rem; }

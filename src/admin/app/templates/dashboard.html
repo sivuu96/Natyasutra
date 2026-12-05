@@ -1,44 +1,45 @@
 {% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% from "_period.html" import delta %}
 {% block title %}Home{% endblock %}
 {% block content %}
-<h1>Welcome</h1>
-<p class="lead">Choose what you would like to do.</p>
+<h1>Hello</h1>
+<p class="lead">Here is what needs you today.</p>
 
+{% if todo %}
 <div class="tiles">
-  <a class="tile" href="/classes">
-    <span class="tile-title">Classes</span>
-    <span class="tile-text">{{ class_total }} classes. Edit details, videos and prices.</span>
+  {% for card in todo %}
+  <a class="tile tile-todo" href="{{ card.url }}">
+    <span class="tile-count">{{ card.count }}</span>
+    <span class="tile-title">{{ card.title }}</span>
+    {% if card.detail %}<span class="tile-text">{{ card.detail }}</span>{% endif %}
   </a>
-  <a class="tile" href="/classes?attention=1">
-    <span class="tile-title">Need attention</span>
-    <span class="tile-text">{{ needs_attention }} classes are not ready to go live yet.</span>
-  </a>
-  <a class="tile" href="/articles">
-    <span class="tile-title">Articles and news</span>
-    <span class="tile-text">{{ article_total }} articles, updates and media coverage.</span>
-  </a>
-  <a class="tile" href="/people">
-    <span class="tile-title">People</span>
-    <span class="tile-text">Gurus, artists and producers credited on the content.</span>
-  </a>
+  {% endfor %}
 </div>
+{% else %}
+<div class="card empty"><p>Nothing is waiting for you. Well done.</p></div>
+{% endif %}
 
-<h2>Recent changes</h2>
+{% if month %}
+<h2>Sales this month <a class="small" href="/insights/sales">See the full summary</a></h2>
+<div class="metrics">
+  <div class="metric"><span class="metric-label">Orders</span><span class="metric-value">{{ month.now.orders }}</span>{{ delta({'diff': month.now.orders - month.before.orders, 'up': month.now.orders > month.before.orders, 'down': month.now.orders < month.before.orders}) }}<span class="metric-note">same days last month: {{ month.before.orders }}</span></div>
+  <div class="metric"><span class="metric-label">Rupees</span><span class="metric-value">{{ month.now.inr|inr }}</span><span class="metric-note">last month: {{ month.before.inr|inr }}</span></div>
+  <div class="metric"><span class="metric-label">Dollars</span><span class="metric-value">{{ month.now.usd|usd }}</span><span class="metric-note">last month: {{ month.before.usd|usd }}</span></div>
+</div>
+{% endif %}
+
 {% if recent %}
+<h2>Recent changes to the catalogue</h2>
 <table class="table">
   <thead><tr><th>When</th><th>Who</th><th>What</th><th>Item</th></tr></thead>
   <tbody>
   {% for change, item, actor in recent %}
-    <tr>
-      <td>{{ change.created_at.strftime('%d %b %Y, %H:%M') }}</td>
-      <td>{{ actor.email }}</td>
+    <tr><td class="nowrap">{{ change.created_at|when }}</td><td>{{ actor.email }}</td>
       <td>{% if change.action == 'publish' %}Made live{% elif change.action == 'archive' %}Removed{% elif change.action == 'create' %}Created{% else %}Edited{% endif %}</td>
-      <td><a href="{{ '/classes/' if item.kind == 'collection' else '/articles/' }}{{ item.id }}">{{ item.title }}</a></td>
-    </tr>
+      <td><a href="{{ recent_urls[item.id] }}">{{ item.title }}</a></td></tr>
   {% endfor %}
   </tbody>
 </table>
-{% else %}
-<p>No changes yet.</p>
 {% endif %}
 {% endblock %}

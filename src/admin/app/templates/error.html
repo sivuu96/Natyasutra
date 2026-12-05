@@ -2,7 +2,7 @@
 {% block title %}Something went wrong{% endblock %}
 {% block content %}
 <section class="card narrow">
-  <h1>Sorry, that did not work</h1>
+  <h1>{% if status == 403 %}You can't do that{% elif status == 404 %}Not found{% else %}Sorry, that did not work{% endif %}</h1>
   <p class="lead">{{ detail or "Please try again. If it keeps happening, tell the team." }}</p>
   <p><a class="btn" href="/">Go to the home page</a></p>
 </section>

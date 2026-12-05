@@ -42,3 +42,28 @@ def send_pin(to_address: str, pin: str) -> None:
         if settings.smtp_user:
             smtp.login(settings.smtp_user, settings.smtp_password)
         smtp.send_message(message)
+
+
+def send_text(to_address: str, subject: str, body: str) -> None:
+    """A plain-text email from the admin, for example a reply to feedback."""
+    settings = get_settings()
+    if not settings.smtp_host:
+        if settings.app_env == "production":
+            raise RuntimeError("SMTP is not configured")
+        _sent.append((to_address, subject, body))
+        log.warning("DEV ONLY: email to %s: %s", to_address, subject)
+        return
+    message = EmailMessage()
+    message["Subject"] = subject
+    message["From"] = settings.smtp_from
+    message["To"] = to_address
+    message.set_content(body)
+    with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=15) as smtp:
+        smtp.starttls()
+        if settings.smtp_user:
+            smtp.login(settings.smtp_user, settings.smtp_password)
+        smtp.send_message(message)
+
+
+# Lets tests read other emails without a mail server.
+_sent: list[tuple[str, str, str]] = []

@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}Media library{% endblock %}
+{% block content %}
+<div class="heading-row">
+  <div><h1>Media library</h1><p class="lead">Every video, music track, photo and document, wherever it is used.</p></div>
+  {% if 'programme.update' in perms %}<a class="btn-primary" href="/media/new">Add by link</a>{% endif %}
+</div>
+<form method="get" class="filters">
+  <div><label for="q">Search by title or link</label><input id="q" name="q" type="search" value="{{ q }}"></div>
+  <div><label for="type">What</label><select id="type" name="type"><option value="">Any</option>
+    {% for k, v in MEDIA_TYPES.items() %}<option value="{{ k }}" {% if type == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+  <div><label for="source">Where</label><select id="source" name="source"><option value="">Any</option>
+    {% for k, v in MEDIA_SOURCES.items() %}<option value="{{ k }}" {% if source == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+  <div><label for="status">Status</label><select id="status" name="status"><option value="">Any</option>
+    {% for k, v in STATUS_LABELS.items() %}<option value="{{ k }}" {% if status == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+  <label class="check"><input type="checkbox" name="unused" value="1" {% if unused %}checked{% endif %}> Not used anywhere</label>
+  <button class="btn-primary" type="submit">Show</button>
+</form>
+{% if paged.rows %}
+<table class="table">
+  <thead><tr><th>Title</th><th>What</th><th>Where</th><th>Length</th><th>Used in</th><th>Status</th></tr></thead>
+  <tbody>{% for item, media in paged.rows %}
+    <tr><td><a href="/media/{{ item.id }}"><strong>{{ item.title }}</strong></a></td>
+      <td>{{ label(MEDIA_TYPES, media.media_type) }}</td><td>{{ label(MEDIA_SOURCES, media.source) }}</td>
+      <td>{% if media.duration_s %}{{ (media.duration_s // 60) }}:{{ '%02d'|format(media.duration_s % 60) }}{% else %}—{% endif %}</td>
+      <td>{{ uses.get(item.id, 0) or 'Nowhere' }}</td><td>{{ ui.status_badge(item.status) }}</td></tr>
+  {% endfor %}</tbody>
+</table>
+{{ ui.pager(paged) }}
+{% else %}{{ ui.empty('Nothing matches.') }}{% endif %}
+{% endblock %}

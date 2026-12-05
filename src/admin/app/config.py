@@ -30,6 +30,12 @@ class Settings(BaseSettings):
     # Session cookie: secure in production (HTTPS only).
     session_hours: int = 8
 
+    # Encrypts bank account numbers (usr_bank_accounts.account_number_enc). A Fernet key: generate one
+    # with  python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+    # Keep it outside the database and its backups. Without it, in production, bank details can't be
+    # added or shown. Losing it means the stored numbers can't be read again.
+    bank_data_key: str = ""
+
     @property
     def cookie_secure(self) -> bool:
         return self.app_env == "production"

@@ -1,0 +1,242 @@
+"""People pages: gurus, artists and producers (contributors), and customers."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import HTMLResponse
+from sqlalchemy.orm import Session
+
+from app import items
+from app import people as svc
+from app.content import ValidationError
+from app.db import get_db
+from app.forms import parse, values_from
+from app.models import Account, Contributor
+from app.security import BankKeyMissing, bank_key_available
+from app.web import FormData, can, flash, int_or_none, not_found, page, paginate, posted, redirect, require, run
+
+router = APIRouter()
+PERSON_TABS = ("profile", "biography", "forms", "work", "bank", "login")
+CUSTOMER_TABS = ("profile", "orders", "access", "activity", "signins")
+
+
+# ---------- contributors ----------
+
+@router.get("/people", response_class=HTMLResponse)
+def people_list(request: Request, q: str = "", type: str = "", status: str = "", form: str = "", p: str = "1",
+                me: Account = Depends(require("programme.view")), db: Session = Depends(get_db)):
+    paged = paginate(db, svc.contributors_query(q, type, status, int_or_none(form)), p)
+    ids = [c.id for c in paged.rows]
+    return page(request, "people.html", me=me, paged=paged, people=paged.rows, q=q, type=type, status=status,
+                form=form, credits=svc.credit_counts(db, ids), forms=svc.forms_for(db, ids),
+                dance_forms=items.categories(db, "dance"), TYPES=svc.CONTRIBUTOR_TYPES)
+
+
+@router.get("/people/new", response_class=HTMLResponse)
+def person_new_form(request: Request, me: Account = Depends(require("contributor.update"))):
+    return page(request, "person_new.html", me=me, fields=svc.contributor_fields(),
+                values={"contributor_type": "guru", "status": "active"})
+
+
+@router.post("/people/new")
+def person_new(request: Request, form: FormData = Depends(posted), me: Account = Depends(require("contributor.update")),
+               db: Session = Depends(get_db)):
+    try:
+        person = svc.create_contributor(db, me, parse(svc.contributor_fields(), form))
+    except ValidationError as exc:
+        db.rollback()
+        flash(request, str(exc), "error")
+        return redirect("/people/new")
+    flash(request, "Added. Fill in their profile next.")
+    return redirect(f"/people/{person.id}")
+
+
+def _person(db, person_id) -> Contributor:
+    try:
+        return svc.get_contributor(db, person_id)
+    except LookupError:
+        raise not_found("person")
+
+
+@router.get("/people/{person_id}", response_class=HTMLResponse)
+def person_detail(request: Request, person_id: int, tab: str = "profile",
+                  me: Account = Depends(require("programme.view")), db: Session = Depends(get_db)):
+    person = _person(db, person_id)
+    tab = tab if tab in PERSON_TABS else "profile"
+    if tab == "bank" and not can(request, "payout.view") and not can(request, "bank_details.update"):
+        tab = "profile"
+    detail = svc.contributor_detail(db, person)
+    return page(request, "person_detail.html", me=me, tab=tab, tabs=PERSON_TABS, base=f"/people/{person.id}",
+                fields=svc.contributor_fields(), values=values_from(person, svc.contributor_fields()),
+                profile_fields=svc.profile_fields(), profile_values=values_from(detail["profile"], svc.profile_fields()),
+                dance_forms=items.categories(db, "dance"), SOCIAL_TYPES=svc.SOCIAL_TYPES,
+                bank_ready=bank_key_available(), roles={r.id: r.label for r in items.roles(db)}, **detail)
+
+
+def _person_action(request, db, person_id, tab, fn, ok, permission_ok=True):
+    person = _person(db, person_id)
+    return run(request, db, f"/people/{person_id}?tab={tab}", lambda: fn(person), ok)
+
+
+@router.post("/people/{person_id}/profile")
+def person_save(request: Request, person_id: int, form: FormData = Depends(posted),
+                me: Account = Depends(require("contributor.update")), db: Session = Depends(get_db)):
+    return _person_action(request, db, person_id, "profile", lambda p: svc.save_contributor(
+        db, me, p, parse(svc.contributor_fields(), form), parse(svc.profile_fields(), form)), "Saved.")
+
+
+@router.post("/people/{person_id}/biography/add")
+def biography_add(request: Request, person_id: int, form: FormData = Depends(posted),
+                  me: Account = Depends(require("contributor.update")), db: Session = Depends(get_db)):
+    return _person_action(request, db, person_id, "biography", lambda p: svc.add_description(
+        db, me, p, form.get("title"), form.get("text") or ""), "Section added.")
+
+
+@router.post("/people/{person_id}/biography/{desc_id}")
+def biography_save(request: Request, person_id: int, desc_id: int, form: FormData = Depends(posted),
+                   me: Account = Depends(require("contributor.update")), db: Session = Depends(get_db)):
+    return _person_action(request, db, person_id, "biography", lambda p: svc.update_description(
+        db, me, p, desc_id, form.get("title"), form.get("text") or "", form.get("is_active") == "1"), "Saved.")
+
+
+@router.post("/people/{person_id}/links/add")
+def link_add(request: Request, person_id: int, form: FormData = Depends(posted),
+             me: Account = Depends(require("contributor.update")), db: Session = Depends(get_db)):
+    return _person_action(request, db, person_id, "biography", lambda p: svc.add_link(
+        db, me, p, form.get("social_type") or "", (form.get("url") or "").strip()), "Link added.")
+
+
+@router.post("/people/{person_id}/links/{link_id}/remove")
+def link_remove(request: Request, person_id: int, link_id: int, form: FormData = Depends(posted),
+                me: Account = Depends(require("contributor.update")), db: Session = Depends(get_db)):
+    return _person_action(request, db, person_id, "biography", lambda p: svc.remove_link(db, me, p, link_id),
+                          "Link removed.")
+
+
+@router.post("/people/{person_id}/forms/add")
+def form_add(request: Request, person_id: int, form: FormData = Depends(posted),
+             me: Account = Depends(require("contributor.update")), db: Session = Depends(get_db)):
+    return _person_action(request, db, person_id, "forms", lambda p: svc.add_form(
+        db, me, p, int_or_none(form.get("category_id")), (form.get("video_url") or "").strip() or None),
+        "Dance form added.")
+
+
+@router.post("/people/{person_id}/forms/{category_id}/remove")
+def form_remove(request: Request, person_id: int, category_id: int, form: FormData = Depends(posted),
+                me: Account = Depends(require("contributor.update")), db: Session = Depends(get_db)):
+    return _person_action(request, db, person_id, "forms", lambda p: svc.remove_form(db, me, p, category_id),
+                          "Dance form removed.")
+
+
+@router.post("/people/{person_id}/login")
+def login_link(request: Request, person_id: int, form: FormData = Depends(posted),
+               me: Account = Depends(require("contributor.update")), db: Session = Depends(get_db)):
+    return _person_action(request, db, person_id, "login", lambda p: svc.link_login(db, me, p, form.get("email") or ""),
+                          "Linked. They can now see their own sales and payouts on the site.")
+
+
+@router.post("/people/{person_id}/bank/add")
+def bank_add(request: Request, person_id: int, form: FormData = Depends(posted),
+             me: Account = Depends(require("bank_details.update")), db: Session = Depends(get_db)):
+    def add(p):
+        try:
+            svc.add_bank(db, me, p, dict(form))
+        except BankKeyMissing:
+            raise ValidationError("Bank details can't be stored: the encryption key is not set up on the server.")
+    return _person_action(request, db, person_id, "bank", add,
+                          "Bank account added. Check it with the person, then mark it as checked.")
+
+
+@router.post("/people/{person_id}/bank/{bank_id}/state")
+def bank_state(request: Request, person_id: int, bank_id: int, form: FormData = Depends(posted),
+               me: Account = Depends(require("bank_details.update")), db: Session = Depends(get_db)):
+    verified = {"1": True, "0": False}.get(form.get("verified") or "")
+    active = {"1": True, "0": False}.get(form.get("active") or "")
+    return _person_action(request, db, person_id, "bank", lambda p: svc.set_bank_state(
+        db, me, p, bank_id, verified=verified, active=active), "Saved.")
+
+
+@router.post("/people/{person_id}/bank/{bank_id}/reveal", response_class=HTMLResponse)
+def bank_reveal(request: Request, person_id: int, bank_id: int, form: FormData = Depends(posted),
+                me: Account = Depends(require("bank_details.reveal")), db: Session = Depends(get_db)):
+    person = _person(db, person_id)
+    try:
+        number = svc.reveal_bank(db, me, person, bank_id)
+    except (ValidationError, BankKeyMissing) as exc:
+        db.rollback()
+        flash(request, str(exc) if isinstance(exc, ValidationError)
+              else f"The number can't be shown: {exc}. Ask the developer to check the server's bank key.", "error")
+        return redirect(f"/people/{person_id}?tab=bank")
+    bank = svc.get_bank(db, person, bank_id)
+    return page(request, "bank_reveal.html", me=me, person=person, bank=bank, number=number)
+
+
+# ---------- customers ----------
+
+@router.get("/customers", response_class=HTMLResponse)
+def customers_list(request: Request, q: str = "", status: str = "", p: str = "1",
+                   me: Account = Depends(require("customer.view")), db: Session = Depends(get_db)):
+    paged = paginate(db, svc.customers_query(q, status), p, scalars=False)
+    return page(request, "customers_list.html", me=me, paged=paged, q=q, status=status,
+                orders=svc.order_counts(db, [a.id for a, _ in paged.rows]))
+
+
+@router.post("/customers/new")
+def customer_new(request: Request, form: FormData = Depends(posted), me: Account = Depends(require("customer.update")),
+                 db: Session = Depends(get_db)):
+    try:
+        account = svc.create_customer(db, me, form.get("email") or "", form.get("full_name"), form.get("phone"))
+    except ValidationError as exc:
+        db.rollback()
+        flash(request, str(exc), "error")
+        return redirect("/customers")
+    flash(request, "Customer added. They can sign in on the site with this email.")
+    return redirect(f"/customers/{account.id}")
+
+
+def _customer(db, account_id) -> Account:
+    try:
+        return svc.get_customer(db, account_id)
+    except LookupError:
+        raise not_found("customer")
+
+
+@router.get("/customers/{account_id}", response_class=HTMLResponse)
+def customer_detail(request: Request, account_id: int, tab: str = "profile",
+                    me: Account = Depends(require("customer.view")), db: Session = Depends(get_db)):
+    account = _customer(db, account_id)
+    tab = tab if tab in CUSTOMER_TABS else "profile"
+    if tab == "signins" and not can(request, "audit.view"):
+        tab = "profile"
+    detail = svc.customer_detail(db, account, tab)
+    fields = svc.customer_profile_fields(db)
+    from app import sales
+    return page(request, "customer_detail.html", me=me, tab=tab, tabs=CUSTOMER_TABS, base=f"/customers/{account.id}",
+                fields=fields, values=values_from(detail["profile"], fields), ACCOUNT_ACTIONS=svc.ACCOUNT_ACTIONS,
+                access_state=sales.access_state, choices=items.sellable_items(db, "", limit=200) if tab == "access" else [],
+                **detail)
+
+
+@router.post("/customers/{account_id}/profile")
+def customer_save(request: Request, account_id: int, form: FormData = Depends(posted),
+                  me: Account = Depends(require("customer.update")), db: Session = Depends(get_db)):
+    account = _customer(db, account_id)
+    return run(request, db, f"/customers/{account_id}", lambda: svc.save_customer_profile(
+        db, me, account, parse(svc.customer_profile_fields(db), form)), "Saved.")
+
+
+@router.post("/customers/{account_id}/status")
+def customer_status(request: Request, account_id: int, form: FormData = Depends(posted),
+                    me: Account = Depends(require("customer.update")), db: Session = Depends(get_db)):
+    account = _customer(db, account_id)
+    return run(request, db, f"/customers/{account_id}", lambda: svc.account_action(
+        db, me, account, form.get("action") or "", form.get("reason") or ""), "Account updated.")
+
+
+@router.post("/customers/{account_id}/email")
+def customer_email(request: Request, account_id: int, form: FormData = Depends(posted),
+                   me: Account = Depends(require("customer.update")), db: Session = Depends(get_db)):
+    account = _customer(db, account_id)
+    return run(request, db, f"/customers/{account_id}", lambda: svc.change_email(
+        db, me, account, form.get("email") or "", form.get("reason") or ""),
+        "Email changed. They must verify the new address.")

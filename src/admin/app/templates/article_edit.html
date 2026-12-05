@@ -1,74 +1,51 @@
 {% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% import "_item_tabs.html" as t with context %}
 {% block title %}{{ item.title if item else 'New article' }}{% endblock %}
 {% block content %}
-<p><a href="/articles">&larr; All articles and news</a></p>
+<p><a href="/articles">&larr; All articles and pages</a></p>
 <h1>{{ item.title if item else 'Add an article' }}</h1>
+{% if item %}<p class="lead">{{ ui.status_badge(item.status) }}</p>{{ ui.tabs(base, tabs, tab) }}{% endif %}
+
+{% if tab == 'details' %}
 <form method="post" action="{{ '/articles/' ~ item.id if item else '/articles/new' }}" class="stack card">
-  <input type="hidden" name="csrf_token" value="{{ csrf }}">
-
+  {{ ui.csrf_input() }}
   <label for="article_type">What kind of article is it?</label>
-  <select id="article_type" name="article_type" required>
-    <option value="">Choose one</option>
-    {% for code, label in options.types.items() %}
-      <option value="{{ code }}" {% if article_type_code == code %}selected{% endif %}>{{ label }}</option>
-    {% endfor %}
+  <select id="article_type" name="article_type" required><option value="">Choose one</option>
+    {% for code, text in options.types.items() %}<option value="{{ code }}" {% if article_type_code == code %}selected{% endif %}>{{ text }}</option>{% endfor %}
   </select>
-
   <label for="title">Title</label>
   <input id="title" name="title" maxlength="255" required value="{{ item.title if item else '' }}">
-
   <label for="short_description">Short summary (up to 500 characters)</label>
-  <textarea id="short_description" name="short_description" rows="2" maxlength="500">{{ item.short_description or '' if item else '' }}</textarea>
-
+  <textarea id="short_description" name="short_description" rows="2" maxlength="500">{{ (item.short_description or '') if item else '' }}</textarea>
   <label for="body">Article text (plain text. Leave a blank line between paragraphs.)</label>
   <textarea id="body" name="body" rows="10" maxlength="20000">{{ body }}</textarea>
-
   <div class="two-up">
-    <div>
-      <label for="source_name">Where it was published (for media coverage)</label>
-      <input id="source_name" name="source_name" maxlength="160" value="{{ article.source_name or '' if article else '' }}">
-    </div>
-    <div>
-      <label for="source_url">Link to the original (starts with https://)</label>
-      <input id="source_url" name="source_url" type="url" maxlength="500" value="{{ article.source_url or '' if article else '' }}">
-    </div>
-    <div>
-      <label for="published_on">Date published</label>
-      <input id="published_on" name="published_on" type="date" value="{{ article.published_on.isoformat() if article and article.published_on else '' }}">
-    </div>
-    <div>
-      <label for="related_class_id">Related class (optional)</label>
-      <select id="related_class_id" name="related_class_id">
-        <option value="">None</option>
-        {% for c in options.classes %}
-          <option value="{{ c.id }}" {% if article and article.related_item_id == c.id %}selected{% endif %}>{{ c.title }}</option>
-        {% endfor %}
-      </select>
-    </div>
+    <div class="field"><label for="source_name">Where it was published (for media coverage)</label>
+      <input id="source_name" name="source_name" maxlength="160" value="{{ (article.source_name or '') if article else '' }}"></div>
+    <div class="field"><label for="source_url">Link to the original (starts with https://)</label>
+      <input id="source_url" name="source_url" type="url" maxlength="500" value="{{ (article.source_url or '') if article else '' }}"></div>
+    <div class="field"><label for="published_on">Date published</label>
+      <input id="published_on" name="published_on" type="date" value="{{ article.published_on|iso if article and article.published_on else '' }}"></div>
+    <div class="field"><label for="related_class_id">Related class (optional)</label>
+      <select id="related_class_id" name="related_class_id"><option value="">No related class</option>
+        {% for c in options.classes %}<option value="{{ c.id }}" {% if article and article.related_item_id == c.id %}selected{% endif %}>{{ c.title }}</option>{% endfor %}
+      </select></div>
   </div>
-
-  <label for="status">Is it live on the site?</label>
-  <select id="status" name="status">
-    {% for code, label in STATUS_LABELS.items() %}
-      <option value="{{ code }}" {% if item and item.status == code %}selected{% endif %}>{{ label }}</option>
-    {% endfor %}
-  </select>
-  <label for="visibility">Who can see it?</label>
-  <select id="visibility" name="visibility">
-    {% for code, label in VISIBILITY_LABELS.items() %}
-      <option value="{{ code }}" {% if item and item.visibility == code %}selected{% endif %}>{{ label }}</option>
-    {% endfor %}
-  </select>
-  <div class="actions"><button class="btn-primary" type="submit">Save article</button></div>
+  <div class="two-up">
+    <div class="field"><label for="status">Is it live on the site?</label>
+      <select id="status" name="status">{% for code, text in STATUS_LABELS.items() %}<option value="{{ code }}" {% if item and item.status == code %}selected{% endif %}>{{ text }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="visibility">Who can see it?</label>
+      <select id="visibility" name="visibility">{% for code, text in VISIBILITY_LABELS.items() %}<option value="{{ code }}" {% if item and item.visibility == code %}selected{% endif %}>{{ text }}</option>{% endfor %}</select></div>
+  </div>
+  {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save article</button></div>{% endif %}
 </form>
-
-{% if history %}
-<h2>History</h2>
-<ul class="plain-list history">
-  {% for change, _, actor in history %}
-    <li><span class="muted">{{ change.created_at.strftime('%d %b %Y, %H:%M') }}</span> &middot; {{ actor.email }}
-      {% if change.action == 'publish' %}made it live{% elif change.action == 'archive' %}removed it{% else %}changed {{ (change.changed_fields or {}).get('fields', [])|join(', ') }}{% endif %}</li>
-  {% endfor %}
-</ul>
+{% endif %}
+{% if item %}
+{% if tab == 'images' %}{{ t.images_tab(item) }}{% endif %}
+{% if tab == 'people' %}{{ t.people_tab(item) }}{% endif %}
+{% if tab == 'categories' %}{{ t.categories_tab(item) }}{% endif %}
+{% if tab == 'more' %}{{ t.more_tab(item) }}{% endif %}
+{% if tab == 'history' %}{{ t.history_tab(item) }}{% endif %}
 {% endif %}
 {% endblock %}

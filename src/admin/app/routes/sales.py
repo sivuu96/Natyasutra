@@ -1,0 +1,386 @@
+"""Sales pages: orders, recording an offline sale, access, coupons, shipments and carts."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import HTMLResponse
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app import items, pricing, sales
+from app.content import ValidationError
+from app.db import get_db
+from app.fmt import COUPON_STATUS, SHIPMENT_STATUS
+from app.forms import Field, apply, parse, parse_one, values_from
+from app.models import Account, Cart, CartItem, Coupon, CouponItem, Entitlement, Item, Order, Shipment
+from app.web import (
+    FormData, audit, flash, int_or_none, not_found, page, paginate, posted, redirect, require, run,
+)
+
+router = APIRouter()
+VIEW = "transaction.view"
+
+
+def _date(value):
+    try:
+        return parse_one(Field("d", "Date", "date"), value)
+    except ValidationError:
+        return None
+
+
+# ---------- orders ----------
+
+@router.get("/orders", response_class=HTMLResponse)
+def orders_list(request: Request, q: str = "", status: str = "", currency: str = "", date_from: str = "",
+                date_to: str = "", p: str = "1", me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+    paged = paginate(db, sales.orders_query(q, status, currency, _date(date_from), _date(date_to)), p, scalars=False)
+    ids = [o.id for o, _ in paged.rows] or [0]
+    titles: dict[int, list[str]] = {}
+    from app.models import OrderItem
+    for order_id, title in db.execute(select(OrderItem.order_id, Item.title).join(Item, Item.id == OrderItem.item_id)
+                                      .where(OrderItem.order_id.in_(ids))).all():
+        titles.setdefault(order_id, []).append(title)
+    stuck = db.execute(select(func.count()).select_from(Order).where(Order.status == "at_gateway")).scalar_one()
+    return page(request, "orders_list.html", me=me, paged=paged, titles=titles, q=q, status=status,
+                currency=currency, date_from=date_from, date_to=date_to, stuck=stuck, CURRENCIES=sales.CURRENCIES)
+
+
+@router.get("/orders/new", response_class=HTMLResponse)
+def offline_sale_form(request: Request, q: str = "", email: str = "", me: Account = Depends(require("order.update")),
+                      db: Session = Depends(get_db)):
+    return page(request, "order_new.html", me=me, choices=items.sellable_items(db, q, limit=60), q=q, email=email,
+                CURRENCIES=sales.CURRENCIES, summaries=None)
+
+
+OFFLINE_FIELDS = [
+    Field("email", "Customer's email", "email", required=True),
+    Field("item_id", "What was bought", "int", required=True),
+    Field("price_kind", "Price", "choice", choices={"fresh": "First purchase", "renewal": "Renewal"}),
+    Field("currency", "Paid in", "choice", choices=sales.CURRENCIES),
+    Field("reference", "Payment reference", max=100,
+          help="The bank transfer reference, receipt number or note. Needed unless it was free."),
+    Field("free", "Given free (no payment)", "bool"),
+]
+
+
+@router.post("/orders/new")
+def offline_sale(request: Request, form: FormData = Depends(posted), me: Account = Depends(require("order.update")),
+                 db: Session = Depends(get_db)):
+    try:
+        data = parse(OFFLINE_FIELDS, form)
+        data["amount"] = pricing.money_input(form.get("amount"), "The amount paid", required=False)
+        if not data["free"] and not data["reference"]:
+            raise ValidationError("Enter the payment reference, so finance can match it. Tick 'Given free' if no one paid.")
+        order = sales.record_offline_sale(db, me, data)
+    except ValidationError as exc:
+        db.rollback()
+        flash(request, str(exc), "error")
+        return redirect(f"/orders/new?email={form.get('email') or ''}")
+    flash(request, f"Sale recorded as order {order.order_number}. The customer has access now.")
+    return redirect(f"/orders/{order.id}")
+
+
+@router.get("/orders/{order_id}", response_class=HTMLResponse)
+def order_detail(request: Request, order_id: int, me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+    try:
+        order = sales.get_order(db, order_id)
+    except LookupError:
+        raise not_found("order")
+    return page(request, "order_detail.html", me=me, UNPAID=sales.UNPAID, **sales.order_detail(db, order))
+
+
+def _order_action(request, db, order_id, fn, ok):
+    try:
+        order = sales.get_order(db, order_id)
+    except LookupError:
+        raise not_found("order")
+    return run(request, db, f"/orders/{order_id}", lambda: fn(order), ok)
+
+
+@router.post("/orders/{order_id}/paid")
+def order_mark_paid(request: Request, order_id: int, form: FormData = Depends(posted),
+                    me: Account = Depends(require("order.update")), db: Session = Depends(get_db)):
+    return _order_action(request, db, order_id, lambda o: sales.mark_paid(db, o, me, form.get("reference")),
+                         "Marked as paid. The customer has access now.")
+
+
+@router.post("/orders/{order_id}/cancel")
+def order_cancel(request: Request, order_id: int, form: FormData = Depends(posted),
+                 me: Account = Depends(require("order.update")), db: Session = Depends(get_db)):
+    return _order_action(request, db, order_id, lambda o: sales.cancel(db, o, me), "Order cancelled.")
+
+
+@router.post("/orders/{order_id}/refund")
+def order_refund(request: Request, order_id: int, form: FormData = Depends(posted),
+                 me: Account = Depends(require("refund.create")), db: Session = Depends(get_db)):
+    def do(order):
+        amount = pricing.money_input(form.get("amount"), "The refund amount", required=False)
+        sales.refund(db, order, me, amount, form.get("take_access") == "1")
+    return _order_action(request, db, order_id, do,
+                         "Refund recorded. Send the money back through the payment gateway or bank if not done yet.")
+
+
+@router.post("/orders/{order_id}/shipment")
+def order_add_shipment(request: Request, order_id: int, form: FormData = Depends(posted),
+                       me: Account = Depends(require("order.update")), db: Session = Depends(get_db)):
+    return _order_action(request, db, order_id, lambda o: sales.add_shipment(db, me, o),
+                         "Added to Shipments, as To send.")
+
+
+# ---------- access ----------
+
+@router.get("/access", response_class=HTMLResponse)
+def access_list(request: Request, q: str = "", state: str = "active", ending: str = "", p: str = "1",
+                me: Account = Depends(require("purchase.view")), db: Session = Depends(get_db)):
+    paged = paginate(db, sales.access_query(q, state, int_or_none(ending)), p, scalars=False)
+    overdue = db.execute(select(func.count()).select_from(Entitlement).where(
+        Entitlement.status == "active", Entitlement.access_end <= sales.now())).scalar_one()
+    return page(request, "access_list.html", me=me, paged=paged, q=q, state=state, ending=ending,
+                access_state=sales.access_state, overdue=overdue, choices=items.sellable_items(db, "", limit=200))
+
+
+@router.post("/access/give")
+def access_give(request: Request, form: FormData = Depends(posted), me: Account = Depends(require("entitlement.update")),
+                db: Session = Depends(get_db)):
+    return run(request, db, "/access", lambda: sales.give_access(
+        db, me, form.get("email") or "", int_or_none(form.get("item_id")),
+        parse_one(Field("end", "End date", "date"), form.get("end")), form.get("reason") or ""),
+        "Access given.")
+
+
+def _entitlement(db, entitlement_id):
+    entitlement = db.get(Entitlement, entitlement_id)
+    if entitlement is None:
+        raise not_found("access record")
+    return entitlement
+
+
+@router.post("/access/{entitlement_id}/change")
+def access_change(request: Request, entitlement_id: int, form: FormData = Depends(posted),
+                  me: Account = Depends(require("entitlement.update")), db: Session = Depends(get_db)):
+    entitlement = _entitlement(db, entitlement_id)
+    back = form.get("back") if (form.get("back") or "").startswith("/") else "/access"
+    return run(request, db, back, lambda: sales.extend_access(
+        db, me, entitlement, parse_one(Field("end", "End date", "date"), form.get("end")), form.get("reason") or ""),
+        "Access changed.")
+
+
+@router.post("/access/{entitlement_id}/take")
+def access_take(request: Request, entitlement_id: int, form: FormData = Depends(posted),
+                me: Account = Depends(require("entitlement.update")), db: Session = Depends(get_db)):
+    entitlement = _entitlement(db, entitlement_id)
+    back = form.get("back") if (form.get("back") or "").startswith("/") else "/access"
+    return run(request, db, back, lambda: sales.take_access(db, me, entitlement, form.get("reason") or ""),
+               "Access taken away.")
+
+
+@router.post("/access/close-ended")
+def access_close_ended(request: Request, form: FormData = Depends(posted),
+                       me: Account = Depends(require("entitlement.update")), db: Session = Depends(get_db)):
+    return run(request, db, "/access", lambda: sales.close_ended_access(db, me),
+               lambda n: f"{n} ended access records marked as Ended." if n else "Nothing to tidy up.")
+
+
+# ---------- coupons ----------
+
+def coupon_fields() -> list[Field]:
+    return [
+        Field("code", "Code customers type", required=True, max=40, help="Letters and numbers, for example DIWALI25."),
+        Field("title", "Name for the team", max=255),
+        Field("description", "Description", "textarea", max=500),
+        Field("discount_type", "Discount", "choice", required=True,
+              choices={"percent": "A percentage off", "amount": "A fixed amount off"}),
+        Field("discount_percent", "Percentage off", "decimal", min=0, max=100),
+        Field("discount_cap_inr", "Most it can take off, in rupees", "decimal", min=0),
+        Field("discount_cap_usd", "Most it can take off, in dollars", "decimal", min=0),
+        Field("discount_amount_inr", "Amount off in rupees", "decimal", min=0),
+        Field("discount_amount_usd", "Amount off in dollars", "decimal", min=0),
+        Field("valid_from", "Can be used from", "datetime"),
+        Field("valid_to", "Can be used until", "datetime"),
+        Field("max_uses_total", "Most uses in all", "int", min=1, max=10000000, help="Leave empty for no limit."),
+        Field("max_uses_per_account", "Most uses per customer", "int", min=1, max=1000),
+        Field("audience", "Who can use it", "choice", required=True,
+              choices={"everyone": "Anyone with the code", "assigned": "Only customers it is given to"}),
+        Field("status", "Status", "choice", required=True, choices={k: v for k, v in COUPON_STATUS.items()}),
+    ]
+
+
+@router.get("/coupons", response_class=HTMLResponse)
+def coupons_list(request: Request, q: str = "", status: str = "", p: str = "1", me: Account = Depends(require(VIEW)),
+                 db: Session = Depends(get_db)):
+    stmt = select(Coupon)
+    if q.strip():
+        stmt = stmt.where(Coupon.code.like(f"%{q.strip()}%") | Coupon.title.like(f"%{q.strip()}%"))
+    stmt = stmt.where(Coupon.status == status) if status else stmt.where(Coupon.status != "deleted")
+    paged = paginate(db, stmt.order_by(Coupon.created_at.desc(), Coupon.id.desc()), p)
+    ids = [c.id for c in paged.rows] or [0]
+    uses = dict(db.execute(select(Order.coupon_id, func.count()).where(Order.coupon_id.in_(ids),
+                           Order.status.in_(("paid", "refunded"))).group_by(Order.coupon_id)).all())
+    return page(request, "coupons_list.html", me=me, paged=paged, q=q, status=status, uses=uses, now=sales.now())
+
+
+@router.get("/coupons/new", response_class=HTMLResponse)
+def coupon_new_form(request: Request, me: Account = Depends(require("coupon.manage"))):
+    return page(request, "coupon_edit.html", me=me, coupon=None, fields=coupon_fields(),
+                values={"discount_type": "percent", "audience": "everyone", "status": "draft"})
+
+
+def _save_coupon(db, me, coupon: Coupon | None, form) -> Coupon:
+    data = parse(coupon_fields(), form)
+    data["code"] = data["code"].strip().upper().replace(" ", "")
+    sales.check_coupon(data)
+    clash = select(Coupon.id).where(Coupon.code == data["code"])
+    if coupon is not None:
+        clash = clash.where(Coupon.id != coupon.id)
+    if db.execute(clash).first():
+        raise ValidationError("Another coupon already uses that code.")
+    if coupon is None:
+        coupon = Coupon(**data, created_at=sales.now())
+        db.add(coupon)
+        db.flush()
+        audit(db, me, "coupon.create", "coupon", coupon.id, after=data)
+    else:
+        changed = apply(coupon, data)
+        if changed:
+            audit(db, me, "coupon.update", "coupon", coupon.id, before={k: v[0] for k, v in changed.items()},
+                  after={k: v[1] for k, v in changed.items()})
+    db.commit()
+    return coupon
+
+
+@router.post("/coupons/new")
+def coupon_new(request: Request, form: FormData = Depends(posted), me: Account = Depends(require("coupon.manage")),
+               db: Session = Depends(get_db)):
+    try:
+        coupon = _save_coupon(db, me, None, form)
+    except ValidationError as exc:
+        db.rollback()
+        flash(request, str(exc), "error")
+        return redirect("/coupons/new")
+    flash(request, "Coupon saved.")
+    return redirect(f"/coupons/{coupon.id}")
+
+
+def _coupon(db, coupon_id) -> Coupon:
+    coupon = db.get(Coupon, coupon_id)
+    if coupon is None:
+        raise not_found("coupon")
+    return coupon
+
+
+@router.get("/coupons/{coupon_id}", response_class=HTMLResponse)
+def coupon_detail(request: Request, coupon_id: int, q: str = "", me: Account = Depends(require(VIEW)),
+                  db: Session = Depends(get_db)):
+    coupon = _coupon(db, coupon_id)
+    orders = [tuple(r) for r in db.execute(sales.orders_query().where(Order.coupon_id == coupon.id).limit(50)).all()]
+    return page(request, "coupon_edit.html", me=me, coupon=coupon, fields=coupon_fields(),
+                values=values_from(coupon, coupon_fields()), uses=sales.coupon_uses(db, coupon.id),
+                coupon_items=sales.coupon_items(db, coupon.id), people=sales.coupon_people(db, coupon.id),
+                choices=items.sellable_items(db, q, limit=60), q=q, orders=orders)
+
+
+@router.post("/coupons/{coupon_id}")
+def coupon_save(request: Request, coupon_id: int, form: FormData = Depends(posted),
+                me: Account = Depends(require("coupon.manage")), db: Session = Depends(get_db)):
+    coupon = _coupon(db, coupon_id)
+    return run(request, db, f"/coupons/{coupon_id}", lambda: _save_coupon(db, me, coupon, form), "Coupon saved.")
+
+
+@router.post("/coupons/{coupon_id}/items/{action}")
+def coupon_items_change(request: Request, coupon_id: int, action: str, form: FormData = Depends(posted),
+                        me: Account = Depends(require("coupon.manage")), db: Session = Depends(get_db)):
+    coupon = _coupon(db, coupon_id)
+    item_id = int_or_none(form.get("item_id"))
+
+    def change():
+        item = db.get(Item, item_id) if item_id else None
+        if item is None:
+            raise ValidationError("Choose an item from the list.")
+        existing = db.get(CouponItem, (coupon.id, item.id))
+        if action == "add":
+            if existing is not None:
+                raise ValidationError("The coupon already covers that.")
+            db.add(CouponItem(coupon_id=coupon.id, item_id=item.id))
+        elif existing is not None:
+            db.delete(existing)
+        audit(db, me, f"coupon.item_{'add' if action == 'add' else 'remove'}", "coupon", coupon.id,
+              after={"item": item.title})
+        db.commit()
+    if action not in ("add", "remove"):
+        raise not_found("page")
+    return run(request, db, f"/coupons/{coupon_id}", change, "Saved.")
+
+
+@router.post("/coupons/{coupon_id}/people")
+def coupon_give(request: Request, coupon_id: int, form: FormData = Depends(posted),
+                me: Account = Depends(require("coupon.manage")), db: Session = Depends(get_db)):
+    coupon = _coupon(db, coupon_id)
+    return run(request, db, f"/coupons/{coupon_id}", lambda: sales.assign_coupon(db, me, coupon, form.get("email") or ""),
+               "Coupon given to the customer. Tell them the code.")
+
+
+# ---------- shipments ----------
+
+SHIPMENT_FIELDS = [
+    Field("status", "Status", "choice", required=True, choices=SHIPMENT_STATUS),
+    Field("tracking_number", "Tracking number", max=100),
+    Field("shipped_on", "Sent on", "date"),
+    Field("delivered_on", "Delivered on", "date"),
+]
+
+
+@router.get("/shipments", response_class=HTMLResponse)
+def shipments_list(request: Request, status: str = "preparing", p: str = "1", me: Account = Depends(require(VIEW)),
+                   db: Session = Depends(get_db)):
+    paged = paginate(db, sales.shipments_query(status), p, scalars=False)
+    counts = dict(db.execute(select(Shipment.status, func.count()).group_by(Shipment.status)).all())
+    from app.models import OrderItem, Product
+    waiting = db.execute(
+        select(func.count(func.distinct(Order.id))).select_from(Order)
+        .join(OrderItem, OrderItem.order_id == Order.id).join(Product, Product.item_id == OrderItem.item_id)
+        .where(Order.status == "paid", Order.id.not_in(select(Shipment.order_id)))).scalar_one()
+    return page(request, "shipments_list.html", me=me, paged=paged, status=status, counts=counts, waiting=waiting,
+                fields=SHIPMENT_FIELDS)
+
+
+@router.post("/shipments/{shipment_id}")
+def shipment_save(request: Request, shipment_id: int, form: FormData = Depends(posted),
+                  me: Account = Depends(require("order.update")), db: Session = Depends(get_db)):
+    shipment = db.get(Shipment, shipment_id)
+    if shipment is None:
+        raise not_found("shipment")
+    back = form.get("back") if (form.get("back") or "").startswith("/") else "/shipments"
+    return run(request, db, back, lambda: sales.update_shipment(db, me, shipment, parse(SHIPMENT_FIELDS, form)),
+               "Shipment saved.")
+
+
+@router.get("/shipments/waiting", response_class=HTMLResponse)
+def shipments_waiting(request: Request, me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+    from app.models import OrderItem, Product
+    rows = [tuple(r) for r in db.execute(
+        select(Order, Account).join(Account, Account.id == Order.account_id)
+        .where(Order.status == "paid", Order.id.not_in(select(Shipment.order_id)),
+               Order.id.in_(select(OrderItem.order_id).join(Product, Product.item_id == OrderItem.item_id)))
+        .order_by(Order.created_at)).all()]
+    return page(request, "shipments_waiting.html", me=me, rows=rows)
+
+
+# ---------- carts ----------
+
+@router.get("/carts", response_class=HTMLResponse)
+def carts_list(request: Request, status: str = "open", p: str = "1", me: Account = Depends(require(VIEW)),
+               db: Session = Depends(get_db)):
+    stmt = select(Cart, Account).outerjoin(Account, Account.id == Cart.account_id)
+    if status:
+        stmt = stmt.where(Cart.status == status)
+    paged = paginate(db, stmt.order_by(Cart.updated_at.desc()), p, scalars=False)
+    ids = [c.id for c, _ in paged.rows] or [0]
+    contents: dict[int, list[str]] = {}
+    for cart_id, title in db.execute(select(CartItem.cart_id, Item.title).join(Item, Item.id == CartItem.item_id)
+                                     .where(CartItem.cart_id.in_(ids))).all():
+        contents.setdefault(cart_id, []).append(title)
+    return page(request, "carts_list.html", me=me, paged=paged, contents=contents, status=status,
+                stale_before=sales.now() - timedelta(days=1))
+

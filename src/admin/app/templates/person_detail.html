@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}{{ person.display_name }}{% endblock %}
+{% block content %}
+<p><a href="/people">&larr; Gurus and artists</a></p>
+<h1>{{ person.display_name }}</h1>
+<p class="lead">{{ label(CONTRIBUTOR_TYPES, person.contributor_type) }} · {{ 'Active' if person.status == 'active' else 'Inactive' }}{% if forms %} · {{ forms|map(attribute=1)|map(attribute='label')|join(', ') }}{% endif %}</p>
+{% set shown = tabs|reject('equalto', 'bank')|list if not ('payout.view' in perms or 'bank_details.update' in perms) else tabs %}
+{{ ui.tabs(base, shown, tab, {'work': credited|length, 'bank': banks|length}) }}
+{% set editable = 'contributor.update' in perms %}
+
+{% if tab == 'profile' %}
+<form method="post" action="/people/{{ person.id }}/profile" class="stack card">
+  {{ ui.csrf_input() }}
+  <div class="two-up">{{ ui.fields(fields, values) }}</div>
+  <h3>Profile</h3>
+  {{ ui.fields(profile_fields[:4], profile_values) }}
+  <h3>Contact details (private: never shown on the site)</h3>
+  <div class="two-up">{{ ui.fields(profile_fields[4:], profile_values) }}</div>
+  {% if editable %}<div class="actions"><button class="btn-primary" type="submit">Save</button></div>{% endif %}
+</form>
+{% endif %}
+
+{% if tab == 'biography' %}
+<h2>Biography</h2>
+<p class="muted">Longer sections of text for their page, such as "Early life" or "Awards". Hide a section to take it off the site.</p>
+{% for d in descriptions %}
+<form method="post" action="/people/{{ person.id }}/biography/{{ d.id }}" class="stack card">
+  {{ ui.csrf_input() }}
+  <label for="bt{{ d.id }}">Heading</label><input id="bt{{ d.id }}" name="title" value="{{ d.title or '' }}" maxlength="255">
+  <label for="bx{{ d.id }}">Text</label><textarea id="bx{{ d.id }}" name="text" rows="6">{{ text_from_html(d.html_text) }}</textarea>
+  <label class="check"><input type="checkbox" name="is_active" value="1" {% if d.is_active %}checked{% endif %}> Shown on the site</label>
+  {% if editable %}<div class="actions"><button class="btn" type="submit">Save section</button></div>{% endif %}
+</form>
+{% else %}<p class="muted">No biography sections yet.</p>{% endfor %}
+{% if editable %}
+<form method="post" action="/people/{{ person.id }}/biography/add" class="stack card">
+  {{ ui.csrf_input() }}
+  <h3>Add a section</h3>
+  <label for="nbt">Heading (optional)</label><input id="nbt" name="title" maxlength="255">
+  <label for="nbx">Text</label><textarea id="nbx" name="text" rows="5" required></textarea>
+  <div class="actions"><button class="btn-primary" type="submit">Add section</button></div>
+</form>
+{% endif %}
+<h2>Links</h2>
+{% if links %}<table class="table"><tbody>
+  {% for l in links %}<tr><td>{{ label(SOCIAL_TYPES, l.social_type) }}</td><td><a href="{{ l.url }}" target="_blank" rel="noopener">{{ l.url }}</a></td>
+    <td>{% if editable %}{{ ui.post_button('/people/' ~ person.id ~ '/links/' ~ l.id ~ '/remove', 'Remove', 'btn-danger') }}{% endif %}</td></tr>{% endfor %}
+</tbody></table>{% else %}<p class="muted">No links yet.</p>{% endif %}
+{% if editable %}
+<form method="post" action="/people/{{ person.id }}/links/add" class="card filters">
+  {{ ui.csrf_input() }}
+  <div><label for="st">Where</label><select id="st" name="social_type">{% for k, v in SOCIAL_TYPES.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+  <div><label for="su">Link</label><input id="su" name="url" type="url" required placeholder="https://"></div>
+  <button class="btn-primary" type="submit">Add link</button>
+</form>
+{% endif %}
+{% endif %}
+
+{% if tab == 'forms' %}
+<h2>Dance forms</h2>
+{% if forms %}<table class="table"><thead><tr><th>Dance form</th><th>Profile video</th><th></th></tr></thead><tbody>
+  {% for link, cat in forms %}<tr><td>{{ cat.label }}</td><td>{% if link.profile_video_url %}<a href="{{ link.profile_video_url }}" target="_blank" rel="noopener">Watch</a>{% else %}—{% endif %}</td>
+    <td>{% if editable %}{{ ui.post_button('/people/' ~ person.id ~ '/forms/' ~ cat.id ~ '/remove', 'Remove', 'btn-danger') }}{% endif %}</td></tr>{% endfor %}
+</tbody></table>{% else %}<p class="muted">No dance forms listed.</p>{% endif %}
+{% if editable %}
+<form method="post" action="/people/{{ person.id }}/forms/add" class="card filters">
+  {{ ui.csrf_input() }}
+  <div><label for="fc">Dance form</label><select id="fc" name="category_id" required><option value="">Choose</option>
+    {% for c in dance_forms %}<option value="{{ c.id }}">{{ c.label }}</option>{% endfor %}</select></div>
+  <div><label for="fv">Profile video link (optional)</label><input id="fv" name="video_url" type="url" placeholder="https://"></div>
+  <button class="btn-primary" type="submit">Add</button>
+</form>
+{% endif %}
+{% endif %}
+
+{% if tab == 'work' %}
+<h2>Credited on</h2>
+{% if credited %}<table class="table"><thead><tr><th>Title</th><th>Kind</th><th>Status</th></tr></thead><tbody>
+  {% for it, role_id in credited %}<tr><td><a href="{{ credited_urls[it.id] }}">{{ it.title }}</a></td><td>{{ kind_label(it.kind) }}{% if roles.get(role_id) %} · {{ roles[role_id] }}{% endif %}</td><td>{{ ui.status_badge(it.status) }}</td></tr>{% endfor %}
+</tbody></table>{% else %}<p class="muted">Not credited on anything yet. Add credits from a class, album or gallery's People tab.</p>{% endif %}
+{% if 'payout.view' in perms %}<p><a class="btn" href="/revenue?person={{ person.id }}">See their earnings</a> <a class="btn" href="/payouts?person={{ person.id }}&status=">See their payouts</a></p>{% endif %}
+{% endif %}
+
+{% if tab == 'bank' %}
+<h2>Bank accounts</h2>
+<p class="muted">Payouts go to the newest checked, active account. Full numbers are stored encrypted. Seeing one is recorded in the activity log.</p>
+{% if not bank_ready %}<p class="notice notice-error">The bank encryption key is not set up on the server, so bank details can't be added or seen.</p>{% endif %}
+{% if banks %}<table class="table"><thead><tr><th>Holder</th><th>Bank</th><th>IFSC</th><th>Account</th><th>Checked</th><th>Active</th><th></th></tr></thead><tbody>
+  {% for b in banks %}<tr>
+    <td>{{ b.holder_name }}</td><td>{{ b.bank_name or '—' }}{% if b.branch_name %}, {{ b.branch_name }}{% endif %}</td><td>{{ b.ifsc or '—' }}</td>
+    <td>•••• {{ b.account_last4 }}</td>
+    <td>{{ 'Yes' if b.is_verified else 'No' }}</td><td>{{ 'Yes' if b.is_active else 'No' }}</td>
+    <td class="nowrap">
+      {% if 'bank_details.reveal' in perms and bank_ready %}{{ ui.post_button('/people/' ~ person.id ~ '/bank/' ~ b.id ~ '/reveal', 'Show full number', 'btn') }}{% endif %}
+      {% if 'bank_details.update' in perms %}
+        {{ ui.post_button('/people/' ~ person.id ~ '/bank/' ~ b.id ~ '/state', 'Mark unchecked' if b.is_verified else 'Mark checked', 'btn', '', {'verified': '0' if b.is_verified else '1'}) }}
+        {{ ui.post_button('/people/' ~ person.id ~ '/bank/' ~ b.id ~ '/state', 'Stop using' if b.is_active else 'Use again', 'btn-danger' if b.is_active else 'btn', '', {'active': '0' if b.is_active else '1'}) }}
+      {% endif %}</td></tr>{% endfor %}
+</tbody></table>{% else %}<p class="muted">No bank accounts yet.</p>{% endif %}
+{% if 'bank_details.update' in perms and bank_ready %}
+<form method="post" action="/people/{{ person.id }}/bank/add" class="stack card" autocomplete="off">
+  {{ ui.csrf_input() }}
+  <h3>Add a bank account</h3>
+  <div class="two-up">
+    <div class="field"><label for="bh">Account holder's name</label><input id="bh" name="holder_name" maxlength="255" required></div>
+    <div class="field"><label for="bi">IFSC code</label><input id="bi" name="ifsc" maxlength="11" placeholder="SBIN0001234"></div>
+    <div class="field"><label for="bb">Bank</label><input id="bb" name="bank_name" maxlength="255"></div>
+    <div class="field"><label for="bbr">Branch</label><input id="bbr" name="branch_name" maxlength="255"></div>
+    <div class="field"><label for="bn">Account number</label><input id="bn" name="account_number" inputmode="numeric" required autocomplete="off"></div>
+    <div class="field"><label for="bn2">Account number again</label><input id="bn2" name="account_number_again" inputmode="numeric" required autocomplete="off"></div>
+  </div>
+  <div class="actions"><button class="btn-primary" type="submit">Add bank account</button></div>
+</form>
+{% endif %}
+{% endif %}
+
+{% if tab == 'login' %}
+<h2>Site login</h2>
+<p class="muted">Link the person to their account on the site, so they can see their own classes, sales and payouts there.</p>
+{% if logins %}<ul class="plain-list">{% for link, acct in logins %}<li>{{ acct.email }} <span class="muted">linked {{ link.verified_at|day }}</span></li>{% endfor %}</ul>
+{% else %}<p class="muted">Not linked to a site account.</p>{% endif %}
+{% if editable %}
+<form method="post" action="/people/{{ person.id }}/login" class="card filters">
+  {{ ui.csrf_input() }}
+  <div><label for="le">Their site account's email</label><input id="le" name="email" type="email" required></div>
+  <button class="btn-primary" type="submit">Link</button>
+</form>
+{% endif %}
+{% endif %}
+{% endblock %}

@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}Record a sale{% endblock %}
+{% block content %}
+<p><a href="/orders">&larr; Orders</a></p>
+<h1>Record a sale</h1>
+<p class="lead">For a sale made outside the site: a bank transfer, cash at a workshop, or a free place. The customer gets access straight away, and the revenue split is worked out.</p>
+<form method="get" class="filters">
+  <input type="hidden" name="email" value="{{ email }}">
+  <div><label for="sq">Find what was bought</label><input id="sq" name="q" type="search" value="{{ q }}"></div>
+  <button class="btn" type="submit">Search</button>
+</form>
+<form method="post" action="/orders/new" class="stack card">
+  {{ ui.csrf_input() }}
+  <label for="email">Customer's email</label>
+  <input id="email" name="email" type="email" value="{{ email }}" required>
+  <p class="hint">They must have an account. <a href="/customers">Add a customer</a> first if needed.</p>
+  <label for="item_id">What was bought</label>
+  <select id="item_id" name="item_id" required><option value="">Choose</option>
+    {% for it in choices %}<option value="{{ it.id }}">{{ it.title }} ({{ kind_label(it.kind) }})</option>{% endfor %}
+  </select>
+  <div class="two-up">
+    <div class="field"><label for="price_kind">Price</label><select id="price_kind" name="price_kind"><option value="fresh">First purchase</option><option value="renewal">Renewal</option></select></div>
+    <div class="field"><label for="currency">Paid in</label><select id="currency" name="currency">{% for k, v in CURRENCIES.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="amount">Amount paid</label><input id="amount" name="amount" inputmode="decimal" placeholder="leave empty for the listed price"></div>
+    <div class="field"><label for="reference">Payment reference</label><input id="reference" name="reference" maxlength="100" placeholder="bank reference or receipt number"></div>
+  </div>
+  <label class="check"><input type="checkbox" name="free" value="1"> Given free (no payment)</label>
+  <div class="actions"><button class="btn-primary" type="submit">Record the sale</button></div>
+</form>
+{% endblock %}

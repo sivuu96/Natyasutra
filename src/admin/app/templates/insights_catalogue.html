@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}Catalogue health{% endblock %}
+{% block content %}
+<h1>Catalogue health</h1>
+<p class="lead">What is live, what is not ready, and what needs fixing.</p>
+<table class="table"><thead><tr><th>Kind</th><th>Not ready</th><th>Waiting for review</th><th>Live</th><th>Removed</th><th>All</th></tr></thead><tbody>
+  {% for kind, row in kinds|dictsort %}<tr><td>{{ label(COLLECTION_KINDS, kind) if kind in COLLECTION_KINDS else kind_label(kind) }}</td>
+    <td>{{ row.draft }}</td><td>{{ row.review }}</td><td>{{ row.published }}</td><td>{{ row.archived }}</td><td>{{ row.total }}</td></tr>{% endfor %}
+</tbody></table>
+
+<div class="metrics">
+  <a class="metric" href="/classes?attention=1"><span class="metric-label">Classes not ready to go live</span><span class="metric-value">{{ attention_total }}</span></a>
+  <a class="metric" href="/media?type=video&unused=1&status=published"><span class="metric-label">Live videos in no class</span><span class="metric-value">{{ loose_videos }}</span></a>
+  <div class="metric"><span class="metric-label">Media with no link or file</span><span class="metric-value">{{ no_link }}</span></div>
+  <div class="metric"><span class="metric-label">Live items with no cover</span><span class="metric-value">{{ no_cover|length }}{{ '+' if no_cover|length == 50 }}</span></div>
+</div>
+
+{% if attention %}
+<h2>Classes not ready</h2>
+<table class="table"><tbody>{% for r in attention %}<tr><td><a href="/classes/{{ r.item.id }}">{{ r.item.title }}</a></td><td class="muted">Missing: {{ r.missing|join(', ')|lower }}</td></tr>{% endfor %}</tbody></table>
+{% endif %}
+{% if no_cover %}
+<h2>Live, but no cover image</h2>
+<ul class="columns">{% for it in no_cover %}<li><a href="{{ no_cover_urls[it.id] }}?tab=images">{{ it.title }}</a></li>{% endfor %}</ul>
+{% endif %}
+{% if best %}
+<div class="two-up">
+  <div><h2>Best rated</h2><table class="table"><tbody>{% for it, n, avg in best %}<tr><td><a href="{{ rating_urls[it.id] }}?tab=reviews">{{ it.title }}</a></td><td>{{ '%.1f'|format(avg) }} ({{ n }})</td></tr>{% endfor %}</tbody></table></div>
+  {% if worst %}<div><h2>Lowest rated</h2><table class="table"><tbody>{% for it, n, avg in worst %}<tr><td><a href="{{ rating_urls[it.id] }}?tab=reviews">{{ it.title }}</a></td><td>{{ '%.1f'|format(avg) }} ({{ n }})</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+</div>
+<p class="hint">Only items with at least 3 shown reviews.</p>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% from "_period.html" import period_picker, delta %}
+{% block title %}Sales summary{% endblock %}
+{% block content %}
+<div class="heading-row">
+  <div><h1>Sales summary</h1><p class="lead">{{ period.label }}, compared with {{ previous.label }}. Paid and refunded orders count as sales. Rupees and dollars are kept apart.</p></div>
+  {% if 'report.export' in perms %}<a class="btn" href="/insights/sales.csv?period={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}">Download as a spreadsheet (CSV)</a>{% endif %}
+</div>
+{{ period_picker('/insights/sales', preset, date_from, date_to, PRESETS) }}
+
+<div class="metrics">
+  <div class="metric"><span class="metric-label">Orders</span><span class="metric-value">{{ now.orders }}</span>{{ delta(changes.orders) }}
+    <span class="metric-note">{{ now.india }} in rupees, {{ now.abroad }} in dollars</span></div>
+  <div class="metric"><span class="metric-label">Sales in rupees</span><span class="metric-value">{{ now.inr|inr }}</span>{{ delta(changes.inr, 'inr') }}
+    <span class="metric-note">before refunds of {{ now.refund_inr|inr }}</span></div>
+  <div class="metric"><span class="metric-label">Sales in dollars</span><span class="metric-value">{{ now.usd|usd }}</span>{{ delta(changes.usd, 'usd') }}
+    <span class="metric-note">before refunds of {{ now.refund_usd|usd }}</span></div>
+  <div class="metric"><span class="metric-label">Items sold</span><span class="metric-value">{{ now.items }}</span>{{ delta(changes.items) }}
+    <span class="metric-note">{{ now.free }} free orders · {{ now.refunded_orders }} with a refund</span></div>
+</div>
+
+<h2>By area</h2>
+{% if areas %}
+<table class="table"><thead><tr><th>Area</th><th>New</th><th>Renewals</th><th>Rupees</th><th>Dollars</th></tr></thead><tbody>
+  {% for a in areas %}<tr><td>{{ a.name }}</td><td>{{ a.new }}</td><td>{{ a.renewal }}</td><td>{{ a.inr|inr }}</td><td>{{ a.usd|usd }}</td></tr>{% endfor %}
+</tbody></table>
+{% else %}<p class="muted">No sales in this period.</p>{% endif %}
+
+{% if items %}
+<h2>What sold</h2>
+<table class="table"><thead><tr><th>Item</th><th>Area</th><th>New</th><th>Renewals</th><th>Rupees</th><th>Dollars</th><th>Rating</th></tr></thead><tbody>
+  {% for r in items %}<tr><td><a href="/items/{{ r.item.id }}">{{ r.item.title }}</a></td><td>{{ r.area }}</td><td>{{ r.new }}</td><td>{{ r.renewal }}</td>
+    <td>{{ r.inr|inr }}</td><td>{{ r.usd|usd }}</td><td>{% if r.rating %}{{ '%.1f'|format(r.rating[1]) }} ({{ r.rating[0] }}){% else %}—{% endif %}</td></tr>{% endfor %}
+</tbody></table>
+{% endif %}
+
+<div class="two-up">
+  <div>
+    <h2>Discounts</h2>
+    <p>{{ discounts.inr|inr }}{% if discounts.usd %} and {{ discounts.usd|usd }}{% endif %} given, on {{ discounts.coupon_orders }} orders with a coupon.</p>
+    <h2>Where customers are</h2>
+    {% if countries %}<table class="table"><tbody>{% for name, n in countries %}<tr><td>{{ name }}</td><td>{{ n }}</td></tr>{% endfor %}</tbody></table>{% else %}<p class="muted">—</p>{% endif %}
+  </div>
+  <div>
+    <h2>Earned by gurus and artists</h2>
+    <p class="hint">Their share after TDS, for sales in this period.</p>
+    {% if gurus %}<table class="table"><thead><tr><th>Person</th><th>Sales</th><th>Rupees</th><th>Dollars</th></tr></thead><tbody>
+      {% for g in gurus %}<tr><td><a href="/people/{{ g.person.id }}">{{ g.person.display_name }}</a></td><td>{{ g.sales }}</td><td>{{ g.inr|inr(2) }}</td><td>{{ g.usd|usd(2) }}</td></tr>{% endfor %}
+    </tbody></table>{% else %}<p class="muted">No split worked out for this period.</p>{% endif %}
+  </div>
+</div>
+{% endblock %}

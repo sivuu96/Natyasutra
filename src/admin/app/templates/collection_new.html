@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}Add a {{ ctype.label|lower }}{% endblock %}
+{% block content %}
+<p><a href="{{ ctype.path }}">&larr; Back</a></p>
+<h1>Add a {{ ctype.label|lower }}</h1>
+<p class="lead">{{ ctype.intro }} It starts as <strong>Not ready</strong>, so only admins can see it.</p>
+<form method="post" action="{{ ctype.path }}/new" class="stack card narrow-form">
+  {{ ui.csrf_input() }}
+  <input type="hidden" name="kind" value="{{ ctype.kind }}">
+  <label for="title">Name</label>
+  <input id="title" name="title" maxlength="255" required autofocus>
+  {% if ctype.kind == 'category' %}
+  <label for="category_id">Dance form</label>
+  <select id="category_id" name="category_id" required><option value="">Choose</option>
+    {% for c in free_forms %}<option value="{{ c.id }}">{{ c.label }}</option>{% endfor %}
+  </select>
+  <p class="hint">Only dance forms without a page are listed.</p>
+  {% endif %}
+  <div class="actions"><button class="btn-primary" type="submit">Create</button></div>
+</form>
+{% endblock %}

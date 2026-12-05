@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}Carts{% endblock %}
+{% block content %}
+<div class="heading-row"><div><h1>Carts</h1><p class="lead">What visitors put in their cart. Open carts older than a day were probably left: a reminder may help.</p></div></div>
+<nav class="segmented" aria-label="Show">
+  {% for k, v in CART_STATUS.items() %}<a href="/carts?status={{ k }}" class="{{ 'current' if status == k }}">{{ v }}</a>{% endfor %}
+  <a href="/carts?status=" class="{{ 'current' if not status }}">All</a>
+</nav>
+{% if paged.rows %}
+<table class="table"><thead><tr><th>Last change</th><th>Who</th><th>In the cart</th><th>Status</th></tr></thead><tbody>
+  {% for cart, acct in paged.rows %}<tr><td>{{ cart.updated_at|when }}{% if cart.status == 'open' and cart.updated_at < stale_before %} {{ ui.badge('Left', 'draft') }}{% endif %}</td>
+    <td>{% if acct %}{% if 'customer.view' in perms %}<a href="/customers/{{ acct.id }}">{{ acct.email }}</a>{% else %}{{ mask_email(acct.email) }}{% endif %}{% else %}<span class="muted">A visitor, not signed in</span>{% endif %}</td>
+    <td>{{ contents.get(cart.id, [])|join(', ') or '—' }}</td><td>{{ label(CART_STATUS, cart.status) }}</td></tr>{% endfor %}
+</tbody></table>
+{{ ui.pager(paged) }}
+{% else %}{{ ui.empty('No carts here.') }}{% endif %}
+{% endblock %}

@@ -1,6 +1,7 @@
 """Checks the schema files in db/ddl without a MySQL server.
 
-- Every file splits into statements that start with CREATE, ALTER or INSERT.
+- Every file splits into statements that start with CREATE, ALTER, INSERT or UPDATE (UPDATE only to
+  correct seeded rows, such as a permission's description).
 - Each table is created once, across all files.
 - Each foreign key points at a table created in an earlier file, or earlier in the same file.
 - Foreign key names are unique across the whole schema (MySQL requires this).
@@ -33,7 +34,7 @@ def test_every_statement_is_a_schema_statement():
     for name, statements in statements_by_file().items():
         assert statements, f"{name} has no statements"
         for statement in statements:
-            assert re.match(r"^(CREATE|ALTER|INSERT)\b", statement, re.I), f"{name}: {statement[:60]!r}"
+            assert re.match(r"^(CREATE|ALTER|INSERT|UPDATE)\b", statement, re.I), f"{name}: {statement[:60]!r}"
 
 
 def test_each_table_is_created_once():

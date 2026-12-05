@@ -1,0 +1,104 @@
+"""How values are shown: money, dates and plain-word labels. Used by templates and CSV exports."""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from decimal import Decimal
+
+
+def _amount(value, places: int = 0) -> str:
+    amount = Decimal(value or 0)
+    if places == 0 and amount != amount.to_integral_value():
+        places = 2
+    return f"{amount:,.{places}f}"
+
+
+def inr(value, places: int = 0) -> str:
+    return "₹" + _amount(value, places)
+
+
+def usd(value, places: int = 0) -> str:
+    return "$" + _amount(value, places)
+
+
+def cur(value, currency: str | None, places: int = 0) -> str:
+    return usd(value, places) if (currency or "INR").upper() == "USD" else inr(value, places)
+
+
+def when(value) -> str:
+    if value is None:
+        return "—"
+    if isinstance(value, datetime):
+        return value.strftime("%d %b %Y, %H:%M")
+    if isinstance(value, date):
+        return value.strftime("%d %b %Y")
+    return str(value)
+
+
+def day(value) -> str:
+    if value is None:
+        return "—"
+    return value.strftime("%d %b %Y")
+
+
+def iso(value) -> str:
+    """For <input type=date> and <input type=datetime-local>."""
+    if value is None:
+        return ""
+    if isinstance(value, datetime):
+        return value.strftime("%Y-%m-%dT%H:%M")
+    return value.isoformat()
+
+
+ORDER_STATUS = {
+    "initiated": "Started, not paid",
+    "at_gateway": "At the payment page",
+    "paid": "Paid",
+    "failed": "Payment failed",
+    "refunded": "Refunded",
+    "cancelled": "Cancelled",
+}
+PAYMENT_STATUS = {"pending": "Pending", "completed": "Completed", "failed": "Failed", "refunded": "Refunded"}
+ENTITLEMENT_STATUS = {"active": "Active", "expired": "Ended", "revoked": "Taken away"}
+ACCOUNT_STATUS = {"pending": "Not verified yet", "active": "Active", "suspended": "Suspended", "closed": "Closed"}
+COUPON_STATUS = {"draft": "Not ready", "active": "Can be used", "inactive": "Paused", "deleted": "Deleted"}
+SHIPMENT_STATUS = {"preparing": "To send", "shipped": "Sent", "delivered": "Delivered", "returned": "Returned"}
+PAYOUT_STATUS = {"requested": "Waiting for approval", "approved": "Approved, not paid", "paid": "Paid",
+                 "cancelled": "Cancelled"}
+REVIEW_STATUS = {"pending": "Waiting", "approved": "Shown on the site", "rejected": "Rejected"}
+FEEDBACK_STATUS = {"new": "New", "replied": "Replied", "closed": "Closed", "deleted": "Deleted"}
+CART_STATUS = {"open": "Open", "checked_out": "Checked out", "abandoned": "Abandoned"}
+CONTRIBUTOR_TYPES = {"guru": "Guru", "artist": "Artist", "producer": "Producer"}
+MEDIA_TYPES = {"video": "Video", "track": "Music track", "photo": "Photo", "document": "Document", "audio": "Audio"}
+MEDIA_SOURCES = {"youtube": "YouTube", "vimeo": "Vimeo", "embed": "Embed code or player link",
+                 "external": "Link to a file", "upload": "Uploaded file"}
+IMAGE_ROLES = {"cover": "Cover", "thumbnail": "Thumbnail", "share": "Social share", "banner": "Banner",
+               "home": "Home page", "profile": "Profile", "audio": "Audio file"}
+HEAD_STAGES = {"off_the_top": "Taken off the top", "share": "A share of what is left",
+               "from_share": "Taken from a share (for example TDS)"}
+COLLECTION_KINDS = {"programme": "Class", "album": "Music album", "playlist": "Customer playlist",
+                    "gallery": "Gallery", "collection": "Collection", "project": "Project",
+                    "category": "Dance form page"}
+
+
+def label(mapping: dict, value) -> str:
+    return mapping.get(value, value if value is not None else "—")
+
+
+def mask_email(email: str | None) -> str:
+    if not email or "@" not in email:
+        return email or "—"
+    name, domain = email.split("@", 1)
+    return (name[:2] + "•••@" + domain) if len(name) > 2 else ("•••@" + domain)
+
+
+FILTERS = {"inr": inr, "usd": usd, "when": when, "day": day, "iso": iso}
+GLOBALS = {
+    "cur": cur, "label": label, "mask_email": mask_email,
+    "ORDER_STATUS": ORDER_STATUS, "PAYMENT_STATUS": PAYMENT_STATUS, "ENTITLEMENT_STATUS": ENTITLEMENT_STATUS,
+    "ACCOUNT_STATUS": ACCOUNT_STATUS, "COUPON_STATUS": COUPON_STATUS, "SHIPMENT_STATUS": SHIPMENT_STATUS,
+    "PAYOUT_STATUS": PAYOUT_STATUS, "REVIEW_STATUS": REVIEW_STATUS, "FEEDBACK_STATUS": FEEDBACK_STATUS,
+    "CART_STATUS": CART_STATUS, "CONTRIBUTOR_TYPES": CONTRIBUTOR_TYPES, "MEDIA_TYPES": MEDIA_TYPES,
+    "MEDIA_SOURCES": MEDIA_SOURCES, "IMAGE_ROLES": IMAGE_ROLES, "HEAD_STAGES": HEAD_STAGES,
+    "COLLECTION_KINDS": COLLECTION_KINDS,
+}

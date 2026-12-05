@@ -1,0 +1,446 @@
+"""Orders, payments, access (entitlements), coupons and shipments.
+
+Rules:
+- Orders come from the customer site. The admin can also record a sale made outside it (a bank
+  transfer, cash at a workshop, or a free place), mark a stuck order as paid, cancel an unpaid
+  order, and refund a paid one.
+- Paying an order gives access to each item on it (txn_entitlement) and works out the revenue split
+  (app/revenue.py). Access starts now. A renewal bought while access is still running extends it from
+  the current end date, so nobody loses days by renewing early. This follows open question 13's
+  likely answer and is easy to change in grant_access().
+- A refund is an amount in the order's currency. A full refund marks the order refunded and reverses
+  its revenue. Taking away access is a separate choice, made on the same form.
+- Every change is written to the order's status history and to the admin activity log.
+"""
+
+from __future__ import annotations
+
+import calendar
+import secrets
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session
+
+from app import pricing
+from app.content import ValidationError
+from app.fmt import cur
+from app.models import (
+    Account, AccountRole, Coupon, CouponAccount, CouponItem, DeliveryAddress, Entitlement, Item, Order,
+    OrderItem, OrderStatusLog, Payment, Price, Profile, Shipment,
+)
+from app.web import audit
+
+UNPAID = ("initiated", "at_gateway", "failed")
+CURRENCIES = {"INR": "Rupees (₹)", "USD": "Dollars ($)"}
+
+
+def now() -> datetime:
+    return datetime.utcnow()
+
+
+def add_period(start: datetime, value: int | None, unit: str | None) -> datetime | None:
+    if unit in (None, "lifetime") or not value:
+        return None
+    if unit == "days":
+        return start + timedelta(days=value)
+    months = value * (12 if unit == "years" else 1)
+    month_index = start.month - 1 + months
+    year, month = start.year + month_index // 12, month_index % 12 + 1
+    return start.replace(year=year, month=month, day=min(start.day, calendar.monthrange(year, month)[1]))
+
+
+def new_order_number(db: Session) -> str:
+    while True:
+        number = f"NS-{now():%Y%m%d}-{secrets.token_hex(3).upper()}"
+        if not db.execute(select(Order.id).where(Order.order_number == number)).first():
+            return number
+
+
+def log_status(db: Session, order: Order, to_status: str, actor: Account | None) -> None:
+    db.add(OrderStatusLog(order_id=order.id, from_status=order.status, to_status=to_status,
+                          actor_id=actor.id if actor else None, created_at=now()))
+    order.status = to_status
+    order.updated_at = now()
+
+
+def order_total(order: Order) -> Decimal:
+    return Decimal((order.total_usd if order.currency == "USD" else order.total_inr) or 0)
+
+
+def order_refunded(order: Order) -> Decimal:
+    return Decimal((order.refunded_usd if order.currency == "USD" else order.refunded_inr) or 0)
+
+
+# ---------- lists ----------
+
+def orders_query(q: str = "", status: str = "", currency: str = "", date_from: date | None = None,
+                 date_to: date | None = None, account_id: int | None = None):
+    stmt = select(Order, Account).join(Account, Account.id == Order.account_id)
+    if q.strip():
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(or_(Order.order_number.like(like), Account.email.like(like)))
+    if status:
+        stmt = stmt.where(Order.status == status)
+    if currency in CURRENCIES:
+        stmt = stmt.where(Order.currency == currency)
+    if date_from:
+        stmt = stmt.where(Order.created_at >= datetime.combine(date_from, datetime.min.time()))
+    if date_to:
+        stmt = stmt.where(Order.created_at < datetime.combine(date_to + timedelta(days=1), datetime.min.time()))
+    if account_id:
+        stmt = stmt.where(Order.account_id == account_id)
+    return stmt.order_by(Order.created_at.desc(), Order.id.desc())
+
+
+def get_order(db: Session, order_id: int) -> Order:
+    order = db.get(Order, order_id)
+    if order is None:
+        raise LookupError("order")
+    return order
+
+
+def order_lines(db: Session, order_id: int) -> list[tuple[OrderItem, Item]]:
+    return [tuple(r) for r in db.execute(select(OrderItem, Item).join(Item, Item.id == OrderItem.item_id)
+                                         .where(OrderItem.order_id == order_id).order_by(OrderItem.id)).all()]
+
+
+def order_detail(db: Session, order: Order) -> dict:
+    from app import revenue
+    history = [tuple(r) for r in db.execute(
+        select(OrderStatusLog, Account).outerjoin(Account, Account.id == OrderStatusLog.actor_id)
+        .where(OrderStatusLog.order_id == order.id).order_by(OrderStatusLog.created_at, OrderStatusLog.id)).all()]
+    lines = order_lines(db, order.id)
+    line_ids = [l.id for l, _ in lines] or [0]
+    return {
+        "order": order,
+        "customer": db.get(Account, order.account_id),
+        "profile": db.get(Profile, order.account_id),
+        "lines": lines,
+        "payments": list(db.execute(select(Payment).where(Payment.order_id == order.id).order_by(Payment.id)).scalars()),
+        "history": history,
+        "coupon": db.get(Coupon, order.coupon_id) if order.coupon_id else None,
+        "address": db.get(DeliveryAddress, order.delivery_address_id) if order.delivery_address_id else None,
+        "shipments": list(db.execute(select(Shipment).where(Shipment.order_id == order.id)
+                                     .order_by(Shipment.id)).scalars()),
+        "access": [tuple(r) for r in db.execute(
+            select(Entitlement, Item).join(Item, Item.id == Entitlement.item_id)
+            .where(Entitlement.order_item_id.in_(line_ids))).all()],
+        "revenue": revenue.entries_for_lines(db, line_ids),
+        "total": order_total(order),
+        "refunded": order_refunded(order),
+    }
+
+
+# ---------- access ----------
+
+def grant_access(db: Session, account_id: int, item_id: int, order_item: OrderItem | None,
+                 value: int | None, unit: str | None, start: datetime | None = None) -> Entitlement:
+    start = start or now()
+    current = db.execute(select(Entitlement).where(
+        Entitlement.account_id == account_id, Entitlement.item_id == item_id, Entitlement.status == "active",
+        or_(Entitlement.access_end.is_(None), Entitlement.access_end > start))
+        .order_by(Entitlement.access_end.desc())).scalars().first()
+    if current is not None and current.access_end is None:
+        begin = start      # lifetime access already: record the purchase, end stays open
+    elif current is not None:
+        begin = current.access_end
+    else:
+        begin = start
+    end = add_period(begin, value, unit)
+    entitlement = Entitlement(account_id=account_id, item_id=item_id, order_item_id=order_item.id if order_item else None,
+                              access_start=start, access_end=end, status="active", created_at=now())
+    db.add(entitlement)
+    return entitlement
+
+
+def _pay(db: Session, order: Order, actor: Account, gateway: str, reference: str | None) -> None:
+    from app import revenue
+    amount = order_total(order)
+    db.add(Payment(order_id=order.id, gateway=gateway, gateway_payment_id=reference or None, status="completed",
+                   amount=amount, currency=order.currency, created_at=now()))
+    log_status(db, order, "paid", actor)
+    db.flush()
+    for line, _ in order_lines(db, order.id):
+        grant_access(db, order.account_id, line.item_id, line, line.validity_value, line.validity_unit)
+    db.flush()
+    for line, _ in order_lines(db, order.id):
+        revenue.calculate_entry(db, line, order)
+
+
+def customer_by_email(db: Session, email: str) -> Account:
+    email = (email or "").strip().lower()
+    account = db.execute(select(Account).where(Account.email == email)).scalar_one_or_none()
+    if account is None:
+        raise ValidationError("No customer has that email address. Add them on the Customers page first.")
+    return account
+
+
+def record_offline_sale(db: Session, actor: Account, data: dict) -> Order:
+    """data: email, item_id, price_kind (fresh/renewal), currency, amount (optional), reference, free (bool)."""
+    account = customer_by_email(db, data["email"])
+    item = db.get(Item, data["item_id"]) if data.get("item_id") else None
+    if item is None or item.deleted_at is not None:
+        raise ValidationError("Choose what was bought from the list.")
+    currency = data.get("currency") or "INR"
+    kind = data.get("price_kind") or "fresh"
+    prices = pricing.active_prices(db, item.id)
+    price = next((p for p in prices if p.price_kind == kind), None) or next(
+        (p for p in prices if p.price_kind == "fresh"), None)
+    if price is None:
+        raise ValidationError("This item has no price, so the length of access is unknown. Set a price first.")
+    if data.get("free"):
+        amount = Decimal("0")
+    elif data.get("amount") is not None:
+        amount = Decimal(data["amount"])
+    else:
+        listed = price.price_usd if currency == "USD" else price.price_inr
+        if listed is None:
+            raise ValidationError("This item has no dollar price. Enter the amount paid.")
+        amount = Decimal(listed)
+    inr_amount = amount if currency == "INR" else Decimal("0")
+    usd_amount = amount if currency == "USD" else None
+    order = Order(account_id=account.id, order_number=new_order_number(db), status="initiated", currency=currency,
+                  subtotal_inr=inr_amount, subtotal_usd=usd_amount, total_inr=inr_amount, total_usd=usd_amount,
+                  created_at=now(), updated_at=now())
+    db.add(order)
+    db.flush()
+    db.add(OrderStatusLog(order_id=order.id, from_status=None, to_status="initiated", actor_id=actor.id,
+                          created_at=now()))
+    line = OrderItem(order_id=order.id, item_id=item.id, price_id=price.id, price_kind=kind, quantity=1,
+                     unit_price_inr=inr_amount, unit_price_usd=usd_amount, line_total_inr=inr_amount,
+                     line_total_usd=usd_amount, validity_value=price.validity_value,
+                     validity_unit=price.validity_unit)
+    db.add(line)
+    db.flush()
+    _pay(db, order, actor, "free" if data.get("free") else "offline", data.get("reference"))
+    audit(db, actor, "order.offline_sale", "order", order.id,
+          after={"customer": account.email, "item": item.title, "amount": cur(amount, currency, 2),
+                 "reference": data.get("reference")})
+    db.commit()
+    return order
+
+
+def mark_paid(db: Session, order: Order, actor: Account, reference: str | None) -> None:
+    if order.status not in UNPAID:
+        raise ValidationError("Only an unpaid order can be marked as paid.")
+    if not (reference or "").strip():
+        raise ValidationError("Enter the payment reference, so finance can match it.")
+    _pay(db, order, actor, "manual", reference.strip()[:100])
+    audit(db, actor, "order.mark_paid", "order", order.id, after={"reference": reference})
+    db.commit()
+
+
+def cancel(db: Session, order: Order, actor: Account) -> None:
+    if order.status not in UNPAID:
+        raise ValidationError("Only an unpaid order can be cancelled. Refund a paid order instead.")
+    log_status(db, order, "cancelled", actor)
+    audit(db, actor, "order.cancel", "order", order.id)
+    db.commit()
+
+
+def refund(db: Session, order: Order, actor: Account, amount: Decimal | None, take_access: bool) -> None:
+    from app import revenue
+    if order.status not in ("paid", "refunded"):
+        raise ValidationError("Only a paid order can be refunded.")
+    total, already = order_total(order), order_refunded(order)
+    left = total - already
+    if amount is None:
+        amount = left
+    if amount <= 0:
+        raise ValidationError("Enter an amount more than zero.")
+    if amount > left:
+        raise ValidationError(f"That is more than is left to refund ({cur(left, order.currency, 2)}).")
+    if order.currency == "USD":
+        order.refunded_usd = Decimal(order.refunded_usd or 0) + amount
+    else:
+        order.refunded_inr = Decimal(order.refunded_inr or 0) + amount
+    full = already + amount >= total
+    if full and order.status != "refunded":
+        log_status(db, order, "refunded", actor)
+        for payment in db.execute(select(Payment).where(Payment.order_id == order.id,
+                                                        Payment.status == "completed")).scalars():
+            payment.status = "refunded"
+        revenue.reverse_for_order(db, order)
+    order.updated_at = now()
+    if take_access:
+        line_ids = [l.id for l, _ in order_lines(db, order.id)]
+        for entitlement in db.execute(select(Entitlement).where(Entitlement.order_item_id.in_(line_ids or [0]),
+                                                                Entitlement.status == "active")).scalars():
+            entitlement.status = "revoked"
+            entitlement.revoked_by = actor.id
+    audit(db, actor, "order.refund", "order", order.id,
+          after={"amount": cur(amount, order.currency, 2), "full": full, "access_taken_away": take_access})
+    db.commit()
+
+
+# ---------- access screens ----------
+
+def access_query(q: str = "", state: str = "", ending_days: int | None = None, account_id: int | None = None):
+    stmt = (select(Entitlement, Account, Item).join(Account, Account.id == Entitlement.account_id)
+            .join(Item, Item.id == Entitlement.item_id))
+    if q.strip():
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(or_(Account.email.like(like), Item.title.like(like)))
+    t = now()
+    if state == "active":
+        stmt = stmt.where(Entitlement.status == "active",
+                          or_(Entitlement.access_end.is_(None), Entitlement.access_end > t))
+    elif state == "ended":
+        stmt = stmt.where(or_(Entitlement.status == "expired",
+                              (Entitlement.status == "active") & (Entitlement.access_end <= t)))
+    elif state == "revoked":
+        stmt = stmt.where(Entitlement.status == "revoked")
+    if ending_days:
+        stmt = stmt.where(Entitlement.status == "active", Entitlement.access_end > t,
+                          Entitlement.access_end <= t + timedelta(days=ending_days))
+    if account_id:
+        stmt = stmt.where(Entitlement.account_id == account_id)
+    return stmt.order_by(Entitlement.created_at.desc(), Entitlement.id.desc())
+
+
+def access_state(entitlement: Entitlement) -> str:
+    if entitlement.status == "revoked":
+        return "revoked"
+    if entitlement.status == "expired" or (entitlement.access_end and entitlement.access_end <= now()):
+        return "expired"
+    return "active"
+
+
+def give_access(db: Session, actor: Account, email: str, item_id: int | None, end: date | None, reason: str) -> Entitlement:
+    account = customer_by_email(db, email)
+    item = db.get(Item, item_id) if item_id else None
+    if item is None:
+        raise ValidationError("Choose what to give access to.")
+    if not (reason or "").strip():
+        raise ValidationError("Say why access is being given, for the record.")
+    if end is not None and end <= now().date():
+        raise ValidationError("The end date must be in the future. Leave it empty for access for life.")
+    entitlement = Entitlement(account_id=account.id, item_id=item.id, order_item_id=None, access_start=now(),
+                              access_end=datetime.combine(end, datetime.min.time()) if end else None,
+                              status="active", created_at=now())
+    db.add(entitlement)
+    db.flush()
+    audit(db, actor, "access.give", "entitlement", entitlement.id,
+          after={"customer": account.email, "item": item.title, "ends": end, "reason": reason.strip()[:200]})
+    db.commit()
+    return entitlement
+
+
+def extend_access(db: Session, actor: Account, entitlement: Entitlement, end: date | None, reason: str) -> None:
+    if not (reason or "").strip():
+        raise ValidationError("Say why access is being changed, for the record.")
+    before = entitlement.access_end
+    entitlement.access_end = datetime.combine(end, datetime.min.time()) if end else None
+    if entitlement.status in ("expired", "revoked") and (end is None or entitlement.access_end > now()):
+        entitlement.status = "active"
+        entitlement.revoked_by = None
+    audit(db, actor, "access.change", "entitlement", entitlement.id, before={"ends": before},
+          after={"ends": entitlement.access_end, "reason": reason.strip()[:200]})
+    db.commit()
+
+
+def take_access(db: Session, actor: Account, entitlement: Entitlement, reason: str) -> None:
+    if not (reason or "").strip():
+        raise ValidationError("Say why access is being taken away, for the record.")
+    entitlement.status = "revoked"
+    entitlement.revoked_by = actor.id
+    audit(db, actor, "access.take_away", "entitlement", entitlement.id, after={"reason": reason.strip()[:200]})
+    db.commit()
+
+
+def close_ended_access(db: Session, actor: Account) -> int:
+    """Mark access whose end date has passed as ended. The site already treats it as ended."""
+    rows = list(db.execute(select(Entitlement).where(Entitlement.status == "active",
+                                                     Entitlement.access_end <= now())).scalars())
+    for entitlement in rows:
+        entitlement.status = "expired"
+    if rows:
+        audit(db, actor, "access.close_ended", "entitlement", None, after={"count": len(rows)})
+    db.commit()
+    return len(rows)
+
+
+# ---------- coupons ----------
+
+def coupon_uses(db: Session, coupon_id: int) -> int:
+    return db.execute(select(func.count()).select_from(Order).where(
+        Order.coupon_id == coupon_id, Order.status.in_(("paid", "refunded")))).scalar_one()
+
+
+def check_coupon(data: dict) -> None:
+    if data["discount_type"] == "percent":
+        if data.get("discount_percent") is None:
+            raise ValidationError("Enter the percentage off.")
+        if not (0 < data["discount_percent"] <= 100):
+            raise ValidationError("The percentage must be between 1 and 100.")
+    else:
+        if data.get("discount_amount_inr") is None and data.get("discount_amount_usd") is None:
+            raise ValidationError("Enter the amount off, in rupees, dollars or both.")
+    if data.get("valid_from") and data.get("valid_to") and data["valid_to"] <= data["valid_from"]:
+        raise ValidationError("The end date must be after the start date.")
+
+
+def coupon_items(db: Session, coupon_id: int) -> list[Item]:
+    return list(db.execute(select(Item).join(CouponItem, CouponItem.item_id == Item.id)
+                           .where(CouponItem.coupon_id == coupon_id).order_by(Item.title)).scalars())
+
+
+def coupon_people(db: Session, coupon_id: int) -> list[tuple[CouponAccount, Account]]:
+    return [tuple(r) for r in db.execute(select(CouponAccount, Account).join(Account, Account.id == CouponAccount.account_id)
+                                         .where(CouponAccount.coupon_id == coupon_id).order_by(Account.email)).all()]
+
+
+def assign_coupon(db: Session, actor: Account, coupon: Coupon, email: str) -> None:
+    account = customer_by_email(db, email)
+    if db.get(CouponAccount, (coupon.id, account.id)) is not None:
+        raise ValidationError("That customer already has this coupon.")
+    db.add(CouponAccount(coupon_id=coupon.id, account_id=account.id, status="given"))
+    audit(db, actor, "coupon.give", "coupon", coupon.id, after={"customer": account.email})
+    db.commit()
+
+
+# ---------- shipments ----------
+
+def shipments_query(status: str = ""):
+    stmt = (select(Shipment, Order, Account).join(Order, Order.id == Shipment.order_id)
+            .join(Account, Account.id == Order.account_id))
+    if status:
+        stmt = stmt.where(Shipment.status == status)
+    return stmt.order_by(Shipment.id.desc())
+
+
+def add_shipment(db: Session, actor: Account, order: Order) -> Shipment:
+    if order.status != "paid":
+        raise ValidationError("Only a paid order can be sent.")
+    shipment = Shipment(order_id=order.id, address_id=order.delivery_address_id, status="preparing")
+    db.add(shipment)
+    db.flush()
+    audit(db, actor, "shipment.add", "shipment", shipment.id, after={"order": order.order_number})
+    db.commit()
+    return shipment
+
+
+def update_shipment(db: Session, actor: Account, shipment: Shipment, data: dict) -> None:
+    if data["status"] in ("shipped", "delivered") and not data.get("shipped_on"):
+        data["shipped_on"] = now().date()
+    if data["status"] == "delivered" and not data.get("delivered_on"):
+        data["delivered_on"] = now().date()
+    if data.get("delivered_on") and data.get("shipped_on") and data["delivered_on"] < data["shipped_on"]:
+        raise ValidationError("It can't be delivered before it was sent.")
+    before = {k: getattr(shipment, k) for k in data}
+    for key, value in data.items():
+        setattr(shipment, key, value)
+    audit(db, actor, "shipment.update", "shipment", shipment.id, before=before, after=data)
+    db.commit()
+
+
+def is_customer(db: Session, account_id: int) -> bool:
+    return db.execute(select(AccountRole.role).where(AccountRole.account_id == account_id,
+                                                     AccountRole.role == "customer",
+                                                     AccountRole.revoked_at.is_(None))).first() is not None
+
+
+def price_for(db: Session, item_id: int) -> Price | None:
+    return pricing.fresh_price(db, item_id)

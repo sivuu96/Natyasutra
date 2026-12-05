@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}Request a payout{% endblock %}
+{% block content %}
+<p><a href="/payouts">&larr; Payouts</a></p>
+<h1>Request a payout to {{ person.display_name }}</h1>
+<p class="lead">In {{ 'dollars' if currency == 'USD' else 'rupees' }}. Tick the sales to pay. Amounts are their share after TDS.</p>
+{% if bank %}<p>Will be paid to {{ bank.holder_name }}, •••• {{ bank.account_last4 }}{% if bank.ifsc %} ({{ bank.ifsc }}){% endif %}{% if not bank.is_verified %} {{ ui.badge('Not checked yet', 'draft') }}{% endif %}.</p>
+{% else %}<p class="notice notice-error">{{ person.display_name }} has no bank account on file. <a href="/people/{{ person.id }}?tab=bank">Add one</a> before paying.</p>{% endif %}
+{% if shares %}
+<form method="post" action="/payouts/new" class="stack">
+  {{ ui.csrf_input() }}<input type="hidden" name="contributor_id" value="{{ person.id }}"><input type="hidden" name="currency" value="{{ currency }}">
+  <table class="table"><thead><tr><th><span class="sr-only">Pay</span></th><th>Sale</th><th>Item</th><th>Share</th><th>TDS kept</th><th>To pay</th></tr></thead><tbody>
+    {% for s in shares %}<tr><td><input type="checkbox" name="line_id" value="{{ s.line.id }}" checked aria-label="Pay this"></td>
+      <td>{% if s.order %}<a href="/orders/{{ s.order.id }}">{{ s.order.order_number }}</a> <span class="muted small">{{ s.order.created_at|day }}</span>{% endif %}</td>
+      <td>{{ s.item.title if s.item else '' }}</td><td>{{ cur(s.share, currency, 2) }}</td><td>{{ cur(s.kept, currency, 2) }}</td><td>{{ cur(s.net, currency, 2) }}</td></tr>{% endfor %}
+  </tbody></table>
+  <label for="rm">Note (optional)</label><input id="rm" name="remarks" maxlength="500">
+  <div class="actions"><button class="btn-primary" type="submit">Request payout</button></div>
+</form>
+{% else %}{{ ui.empty('Nothing is owed in this currency.') }}{% endif %}
+{% endblock %}

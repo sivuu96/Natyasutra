@@ -1,42 +1,31 @@
 {% extends "base.html" %}
-{% from "_macros.html" import status_badge %}
-{% block title %}Articles and news{% endblock %}
+{% import "_ui.html" as ui with context %}
+{% block title %}Articles and pages{% endblock %}
 {% block content %}
 <div class="heading-row">
-  <div>
-    <h1>Articles and news</h1>
-    <p class="lead">Updates from NatyaSutra, and coverage of us in other publications.</p>
-  </div>
-  <a class="btn-primary" href="/articles/new">Add an article</a>
+  <div><h1>Articles and pages</h1><p class="lead">Updates from NatyaSutra, coverage of us in other publications, and other pages of text.</p></div>
+  {% if 'programme.update' in perms %}<a class="btn-primary" href="/articles/new">Add an article</a>{% endif %}
 </div>
 <form method="get" action="/articles" class="filters">
-  <label for="q">Search by title</label>
-  <input id="q" name="q" type="search" value="{{ q }}">
-  <label for="status">Status</label>
-  <select id="status" name="status">
-    <option value="">Any</option>
-    {% for code, label in STATUS_LABELS.items() %}
-      <option value="{{ code }}" {% if status == code %}selected{% endif %}>{{ label }}</option>
-    {% endfor %}
-  </select>
+  <div><label for="q">Search by title</label><input id="q" name="q" type="search" value="{{ q }}"></div>
+  <div><label for="type">Type</label>
+    <select id="type" name="type"><option value="">Any</option>
+    {% for code, text in types.items() %}<option value="{{ code }}" {% if type == code %}selected{% endif %}>{{ text }}</option>{% endfor %}</select></div>
+  <div><label for="status">Status</label>
+    <select id="status" name="status"><option value="">Any</option>
+    {% for code, text in STATUS_LABELS.items() %}<option value="{{ code }}" {% if status == code %}selected{% endif %}>{{ text }}</option>{% endfor %}</select></div>
   <button class="btn-primary" type="submit">Show</button>
 </form>
 {% if rows %}
 <table class="table">
-  <thead><tr><th>Title</th><th>Type</th><th>Published</th><th>Status</th><th></th></tr></thead>
+  <thead><tr><th>Title</th><th>Type</th><th>Published</th><th>Status</th></tr></thead>
   <tbody>
   {% for item, article, code in rows %}
-    <tr>
-      <td><strong>{{ item.title }}</strong></td>
-      <td>{{ types.get(code, 'Article') }}</td>
-      <td>{{ article.published_on.strftime('%d %b %Y') if article.published_on else '—' }}</td>
-      <td>{{ status_badge(item.status) }}</td>
-      <td><a class="btn" href="/articles/{{ item.id }}">Open</a></td>
-    </tr>
+    <tr><td><a href="/articles/{{ item.id }}"><strong>{{ item.title }}</strong></a></td>
+      <td>{{ types.get(code, 'Article') }}</td><td>{{ article.published_on|day }}</td><td>{{ ui.status_badge(item.status) }}</td></tr>
   {% endfor %}
   </tbody>
 </table>
-{% else %}
-<div class="card empty"><p>No articles match. Try a different search.</p></div>
-{% endif %}
+{{ ui.pager(paged) }}
+{% else %}{{ ui.empty('No articles match. Try a different search.') }}{% endif %}
 {% endblock %}

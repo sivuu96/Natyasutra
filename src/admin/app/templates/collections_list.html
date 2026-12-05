@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<div class="heading-row">
+  <div>
+    <h1>{{ title }}</h1>
+    <p class="lead">{% for k in kinds %}{{ types[k].intro }} {% endfor %}</p>
+  </div>
+  {% if 'programme.update' in perms %}
+  <div class="inline-row">
+  {% for k in kinds if types[k].can_create %}
+    <a class="btn-primary" href="{{ path }}/new?kind={{ k }}">Add a {{ types[k].label|lower }}</a>
+  {% endfor %}
+  </div>
+  {% endif %}
+</div>
+
+<form method="get" class="filters">
+  <div><label for="q">Search by name</label><input id="q" name="q" type="search" value="{{ q }}"></div>
+  {% if kinds|length > 1 %}
+  <div><label for="kind">Kind</label>
+    <select id="kind" name="kind"><option value="">All</option>
+    {% for k in kinds %}<option value="{{ k }}" {% if kind == k %}selected{% endif %}>{{ types[k].plural }}</option>{% endfor %}</select></div>
+  {% endif %}
+  <div><label for="status">Status</label>
+    <select id="status" name="status"><option value="">Any</option>
+    {% for code, text in STATUS_LABELS.items() %}<option value="{{ code }}" {% if status == code %}selected{% endif %}>{{ text }}</option>{% endfor %}</select></div>
+  <button class="btn-primary" type="submit">Show</button>
+</form>
+
+{% if paged.rows %}
+<table class="table">
+  <thead><tr><th>Name</th>{% if kinds|length > 1 %}<th>Kind</th>{% endif %}<th>Contents</th>{% if summaries %}<th>Price</th>{% endif %}<th>Dates</th><th>Status</th></tr></thead>
+  <tbody>
+  {% for item, c in paged.rows %}
+    <tr>
+      <td><a href="{{ types[c.kind].path }}/{{ item.id }}"><strong>{{ item.title }}</strong></a></td>
+      {% if kinds|length > 1 %}<td>{{ types[c.kind].label }}</td>{% endif %}
+      <td>{{ counts.get(item.id, 0) }}</td>
+      {% if summaries %}<td>{{ summaries.get(item.id, '') }}</td>{% endif %}
+      <td>{% if c.starts_at %}{{ c.starts_at|day }}{% if c.ends_at %} – {{ c.ends_at|day }}{% endif %}{% else %}—{% endif %}</td>
+      <td>{{ ui.status_badge(item.status) }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{{ ui.pager(paged) }}
+{% else %}
+{{ ui.empty('Nothing here yet.' if not q and not status else 'Nothing matches. Try a different search.') }}
+{% endif %}
+{% endblock %}

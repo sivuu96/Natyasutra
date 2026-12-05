@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}Search{% endblock %}
+{% block content %}
+<h1>Search</h1>
+<form method="get" action="/search" class="filters" role="search">
+  <div><label for="sq">Classes, music, products, people, customers or order numbers</label><input id="sq" name="q" type="search" value="{{ q }}" autofocus></div>
+  <button class="btn-primary" type="submit">Search</button>
+</form>
+{% if q|length < 2 %}<p class="muted">Type at least two letters.</p>
+{% elif not total %}{{ ui.empty('Nothing found for "' ~ q ~ '".') }}
+{% else %}
+{% if found['items'] %}<h2>Catalogue</h2><table class="table"><tbody>{% for it in found['items'] %}<tr><td><a href="{{ urls[it.id] }}">{{ it.title }}</a></td><td>{{ kind_label(it.kind) }}</td><td>{{ ui.status_badge(it.status) }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+{% if found.people %}<h2>Gurus and artists</h2><ul class="plain-list">{% for p in found.people %}<li><a href="/people/{{ p.id }}">{{ p.display_name }}</a></li>{% endfor %}</ul>{% endif %}
+{% if found.customers %}<h2>Customers</h2><ul class="plain-list">{% for a, prof in found.customers %}<li><a href="/customers/{{ a.id }}">{{ a.email }}</a>{% if prof and prof.full_name %} · {{ prof.full_name }}{% endif %}</li>{% endfor %}</ul>{% endif %}
+{% if found.orders %}<h2>Orders</h2><ul class="plain-list">{% for o in found.orders %}<li><a href="/orders/{{ o.id }}">{{ o.order_number }}</a> · {{ label(ORDER_STATUS, o.status) }}</li>{% endfor %}</ul>{% endif %}
+{% endif %}
+{% endblock %}

@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% import "_item_tabs.html" as t with context %}
+{% block title %}{{ item.title }}{% endblock %}
+{% block content %}
+<p><a href="/products">&larr; All products</a></p>
+<div class="heading-row"><div>
+  <h1>{{ item.title }}</h1>
+  <p class="lead">Product · {{ product.sku }} · {{ ui.status_badge(item.status) }}</p>
+</div></div>
+{{ ui.tabs(base, tabs, tab) }}
+<div class="class-layout">
+<section class="class-main">
+{% if tab == 'details' %}
+<form method="post" action="/products/{{ item.id }}/details" class="stack card">
+  {{ t.basics_form(item, '', description) }}
+  <h3>Product facts</h3>
+  <div class="two-up">{{ ui.fields(fields, values) }}</div>
+  {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save details</button></div>{% endif %}
+</form>
+{% endif %}
+{% if tab == 'pricing' %}{{ t.pricing_tab(item, '/items/' ~ item.id ~ '/pricing', 'this product') }}{% endif %}
+{% if tab == 'images' %}{{ t.images_tab(item) }}{% endif %}
+{% if tab == 'people' %}{{ t.people_tab(item) }}{% endif %}
+{% if tab == 'categories' %}{{ t.categories_tab(item) }}{% endif %}
+{% if tab == 'more' %}{{ t.more_tab(item) }}{% endif %}
+{% if tab == 'sales' %}{{ t.sales_tab(item) }}{% endif %}
+{% if tab == 'reviews' %}{{ t.reviews_tab(item) }}{% endif %}
+{% if tab == 'history' %}{{ t.history_tab(item) }}{% endif %}
+</section>
+<aside class="class-side">{{ ui.checklist(checks, 'Before this product can go live') }}</aside>
+</div>
+{% endblock %}

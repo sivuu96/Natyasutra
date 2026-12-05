@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% import "_item_tabs.html" as t with context %}
+{% block title %}{{ item.title }}{% endblock %}
+{% block content %}
+<p><a href="{{ ctype.path }}">&larr; All {{ ctype.plural|lower }}</a></p>
+<div class="heading-row">
+  <div>
+    <h1>{{ item.title }}</h1>
+    <p class="lead">{{ ctype.label }} · {{ ui.status_badge(item.status) }}{% if owner %} · made by {{ owner.email }}{% endif %}</p>
+  </div>
+</div>
+{% set member_label = (ctype.member_noun ~ 's')|capitalize if ctype.member_noun != 'item' else 'Contents' %}
+<nav class="tabs" aria-label="Sections">
+  {% for name in ctype.tabs %}
+    <a href="{{ base }}?tab={{ name }}" {% if name == tab %}class="current" aria-current="page"{% endif %}>{{ member_label if name == 'members' else TAB_LABELS.get(name, name) }}</a>
+  {% endfor %}
+</nav>
+
+<div class="{{ 'class-layout' if checks else '' }}">
+<section class="class-main">
+{% if read_only %}<p class="notice notice-ok">Customers make playlists for themselves. They are shown here to look at only.</p>{% endif %}
+
+{% if tab == 'details' %}
+<form method="post" action="/items/{{ item.id }}/details" class="stack card">
+  {{ t.basics_form(item, '', description) }}
+  {% if 'programme.update' in perms and not read_only %}<div class="actions"><button class="btn-primary" type="submit">Save details</button></div>{% endif %}
+</form>
+{% if ctype.dates_label %}
+<h2>{{ ctype.dates_label }}</h2>
+<form method="post" action="/items/{{ item.id }}/schedule" class="card stack">
+  {{ ui.csrf_input() }}
+  <div class="two-up">{{ ui.fields(schedule_fields[:2], schedule_values) }}</div>
+  {% if 'programme.update' in perms and not read_only %}<div class="actions"><button class="btn" type="submit">Save dates</button></div>{% endif %}
+</form>
+{% endif %}
+{% endif %}
+
+{% if tab == 'members' %}{{ t.members_tab(item, ctype, read_only) }}{% endif %}
+{% if tab == 'pricing' %}{{ t.pricing_tab(item, '/items/' ~ item.id ~ '/pricing', 'this ' ~ ctype.label|lower) }}{% endif %}
+{% if tab == 'images' %}{{ t.images_tab(item) }}{% endif %}
+{% if tab == 'people' %}{{ t.people_tab(item) }}{% endif %}
+{% if tab == 'categories' %}{{ t.categories_tab(item) }}{% endif %}
+{% if tab == 'more' %}{{ t.more_tab(item) }}{% endif %}
+{% if tab == 'sales' %}{{ t.sales_tab(item) }}{% endif %}
+{% if tab == 'history' %}{{ t.history_tab(item) }}{% endif %}
+</section>
+{% if checks %}
+<aside class="class-side">{{ ui.checklist(checks) }}</aside>
+{% endif %}
+</div>
+{% endblock %}

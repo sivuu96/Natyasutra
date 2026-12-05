@@ -42,3 +42,47 @@ def csrf_matches(expected: str | None, given: str | None) -> bool:
     if not expected or not given:
         return False
     return hmac.compare_digest(expected, given)
+
+
+# ---------- bank account numbers ----------
+
+class BankKeyMissing(RuntimeError):
+    pass
+
+
+def _fernet():
+    import base64
+
+    from cryptography.fernet import Fernet
+
+    settings = get_settings()
+    if settings.bank_data_key:
+        try:
+            return Fernet(settings.bank_data_key.encode())
+        except (ValueError, TypeError):
+            raise BankKeyMissing("BANK_DATA_KEY is not a valid key")
+    if settings.app_env == "production":
+        raise BankKeyMissing("BANK_DATA_KEY is not set")
+    # Development and tests only: a key derived from the secret key.
+    digest = hashlib.sha256(("bank:" + settings.secret_key).encode()).digest()
+    return Fernet(base64.urlsafe_b64encode(digest))
+
+
+def bank_key_available() -> bool:
+    try:
+        _fernet()
+        return True
+    except BankKeyMissing:
+        return False
+
+
+def encrypt_account_number(number: str) -> bytes:
+    return _fernet().encrypt(number.encode())
+
+
+def decrypt_account_number(token: bytes) -> str:
+    from cryptography.fernet import InvalidToken
+    try:
+        return _fernet().decrypt(bytes(token)).decode()
+    except InvalidToken:
+        raise BankKeyMissing("this number was stored with a different BANK_DATA_KEY")
