@@ -62,6 +62,10 @@ def test_every_page_opens_for_a_superadmin(db, world):
         assert response.status_code == 200, f"{path}: {response.status_code} {response.text[:300]}"
         assert "{{" not in response.text and "{%" not in response.text, path
         assert ">None<" not in response.text and "Undefined" not in response.text, path
+        # A dict key that shares a method's name (now.items) prints the method instead of the value.
+        assert "built-in method" not in response.text and "bound method" not in response.text, path
+        # Markup built as a string gets escaped and shows up as text on the page.
+        assert not re.search(r"&lt;(input|button|form|select|label|span|div)\b", response.text), path
 
 
 def test_sales_export_is_a_csv(db, world):

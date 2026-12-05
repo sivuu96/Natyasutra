@@ -7,7 +7,7 @@
   {% for k, v in FEEDBACK_STATUS.items() if k != 'deleted' %}<a href="/feedback?status={{ k }}" class="{{ 'current' if status == k }}">{{ v }}</a>{% endfor %}
   <a href="/feedback?status=" class="{{ 'current' if not status }}">All</a>
 </nav>
-{{ ui.search_form(q, 'Search name, email or message', '<input type="hidden" name="status" value="' ~ status ~ '">'|safe) }}
+{{ ui.search_form(q, 'Search name, email or message', {'status': status}) }}
 {% if paged.rows %}
 <table class="table"><thead><tr><th>Date</th><th>From</th><th>Message</th><th>Status</th></tr></thead><tbody>
   {% for f in paged.rows %}<tr><td>{{ f.created_at|day }}</td><td>{{ f.name or '—' }}<br><span class="muted small">{{ f.email or '' }}</span></td>

@@ -16,7 +16,7 @@
     <span class="metric-note">before refunds of {{ now.refund_inr|inr }}</span></div>
   <div class="metric"><span class="metric-label">Sales in dollars</span><span class="metric-value">{{ now.usd|usd }}</span>{{ delta(changes.usd, 'usd') }}
     <span class="metric-note">before refunds of {{ now.refund_usd|usd }}</span></div>
-  <div class="metric"><span class="metric-label">Items sold</span><span class="metric-value">{{ now.items }}</span>{{ delta(changes.items) }}
+  <div class="metric"><span class="metric-label">Items sold</span><span class="metric-value">{{ now['items'] }}</span>{{ delta(changes['items']) }}
     <span class="metric-note">{{ now.free }} free orders · {{ now.refunded_orders }} with a refund</span></div>
 </div>
 

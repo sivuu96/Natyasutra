@@ -79,10 +79,11 @@
 
 {% macro empty(text) -%}<div class="card empty"><p>{{ text }}</p></div>{%- endmacro %}
 
-{% macro search_form(q, placeholder='Search', extra='') -%}
+{# hidden: fields kept when searching, such as the current status tab: {'status': status}. #}
+{% macro search_form(q, placeholder='Search', hidden={}) -%}
 <form method="get" class="filters" role="search">
   <div><label for="q">{{ placeholder }}</label><input id="q" name="q" type="search" value="{{ q }}"></div>
-  {{ extra }}
+  {% for name, value in hidden.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
   <button class="btn" type="submit">Show</button>
 </form>
 {%- endmacro %}
