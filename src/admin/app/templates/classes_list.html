@@ -16,8 +16,8 @@
 
 <nav class="segmented" aria-label="Show">
   <a href="{{ base }}" class="{{ 'current' if not attention and not status }}">All <span class="count count-plain">{{ totals.all }}</span></a>
-  <a href="{{ base }}?attention=1" class="{{ 'current' if attention }}">
-    Need attention {% if needs_attention %}<span class="count">{{ needs_attention }}</span>{% endif %}</a>
+  {% if not workshops %}<a href="{{ base }}?attention=1" class="{{ 'current' if attention }}">
+    Need attention {% if needs_attention %}<span class="count">{{ needs_attention }}</span>{% endif %}</a>{% endif %}
   <a href="{{ base }}?status=archived" class="{{ 'current' if status == 'archived' and not attention }}">Removed{% if totals.removed %} <span class="count count-plain">{{ totals.removed }}</span>{% endif %}</a>
 </nav>
 {% if not status and not attention %}<p class="muted">Removed ones are not listed here. Open "Removed" to see them.</p>{% endif %}
@@ -70,7 +70,7 @@
   <thead><tr><th>{{ 'Workshop' if workshops else 'Class' }}</th>
     {% if workshops %}<th>Type</th><th>Attend</th><th>Dates</th>{% endif %}
     {% if not area %}<th>Section</th>{% endif %}
-    <th>{{ area.category_label if area else 'Category' }}</th><th>Teacher</th><th>Price</th>{% if not workshops %}<th>Videos</th>{% endif %}<th>Status</th><th>Ready?</th></tr></thead>
+    <th>{{ area.category_label if area else 'Category' }}</th><th>Teacher</th><th>Price</th>{% if not workshops %}<th>Videos</th>{% endif %}<th>Status</th>{% if not workshops %}<th>Ready?</th>{% endif %}</tr></thead>
   <tbody>
   {% for r in rows %}
     <tr>
@@ -86,7 +86,7 @@
       <td>{% if r.free %}<span class="badge badge-ready">Free</span>{% else %}{{ r.price }}{% endif %}</td>
       {% if not workshops %}<td>{{ r.video_count }}</td>{% endif %}
       <td>{{ ui.status_badge(r.item.status) }}</td>
-      <td>{% if r.ready %}<span class="badge badge-ready">Ready</span>{% else %}<span class="muted">Missing: {{ r.missing|join(', ')|lower }}</span>{% endif %}</td>
+      {% if not workshops %}<td>{% if r.ready %}<span class="badge badge-ready">Ready</span>{% else %}<span class="muted">Missing: {{ r.missing|join(', ')|lower }}</span>{% endif %}</td>{% endif %}
     </tr>
   {% endfor %}
   </tbody>

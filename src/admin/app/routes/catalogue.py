@@ -220,6 +220,8 @@ def _class_list(request: Request, db: Session, me: Account, *, heading: str, lea
         area_id = chosen.id if chosen else (0 if section == "none" else None)
     if workshops and type in classes_svc.EVENT_FORMATS:
         formats = (type,)
+    if workshops:  # workshops have no Need attention view
+        attention = ""
     rows = classes_svc.list_classes(db, q, status, attention_only=attention == "1",
                                     category_id=int_or_none(category), teacher_id=int_or_none(teacher),
                                     free_only=free == "1", area_id=area_id, formats=formats,
@@ -236,7 +238,8 @@ def _class_list(request: Request, db: Session, me: Account, *, heading: str, lea
     new_link = "/classes/new" + ("?" + "&".join(f"{k}={v}" for k, v in new_query.items()) if new_query else "")
     return page(request, "classes_list.html", me=me, rows=paged.rows, paged=paged, heading=heading, lead=lead,
                 base=base, area=area, workshops=workshops, q=q, status=status, attention=attention == "1",
-                needs_attention=len(rows) if attention == "1" else classes_svc.count_attention(db, area_id, formats),
+                needs_attention=(0 if workshops else len(rows) if attention == "1"
+                                 else classes_svc.count_attention(db, area_id, formats)),
                 category=category, teacher=teacher, free=free == "1", section=section, mode=mode, when=when,
                 type=type, sections=classes_svc.areas(db), category_groups=groups,
                 totals=classes_svc.count_by_status(db, area_id, formats),

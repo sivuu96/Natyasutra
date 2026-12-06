@@ -263,3 +263,18 @@ def test_class_lists_count_all_and_removed(db, refs):
     page = client.get("/classes/section/dance").text
     assert 'All <span class="count count-plain">2</span>' in page
     assert 'Removed <span class="count count-plain">1</span>' in page
+
+
+def test_workshops_have_no_ready_column_or_need_attention(db, refs):
+    from app.models import Collection
+    admin = make_account(db, "anitha@invis.in", "admin")
+    item = make_class(db, admin, "Navarasa Workshop")
+    c = db.get(Collection, item.id)
+    c.area_id, c.format = refs["dance"], "workshop"
+    db.commit()
+    sign_in("anitha@invis.in")
+    page = client.get("/workshops").text
+    assert "Navarasa Workshop" in page
+    assert "Ready?" not in page and "Need attention" not in page and "Missing:" not in page
+    assert "Navarasa Workshop" in client.get("/workshops?attention=1").text  # an old link still lists everything
+    assert "Need attention" in client.get("/classes/section/dance").text
