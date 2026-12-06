@@ -162,6 +162,9 @@ button[disabled] { opacity: 0.45; cursor: not-allowed; }
 .sidebar a.current { background: var(--brand); color: #fff; font-weight: 600; }
 .nav-group { margin: 1rem 0 0.25rem 0.75rem; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .shell .page { flex: 1; min-width: 0; margin: 0; }
+/* Pages without the sidebar (sign in, the code, errors) sit in the middle of the screen. */
+.no-nav .shell .page { margin: 0 auto; }
+.no-nav .narrow { margin-top: 12vh; }
 .topsearch { flex: 1; max-width: 32rem; }
 .topsearch input { padding: 0.45rem 0.7rem; font-size: 1rem; }
 .who { font-size: 0.95rem; }
