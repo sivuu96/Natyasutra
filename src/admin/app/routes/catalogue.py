@@ -242,11 +242,20 @@ def _class_list(request: Request, db: Session, me: Account, *, heading: str, lea
                                  else classes_svc.count_attention(db, area_id, formats)),
                 category=category, teacher=teacher, free=free == "1", section=section, mode=mode, when=when,
                 type=type, sections=classes_svc.areas(db), category_groups=groups,
-                totals=classes_svc.count_by_status(db, area_id, formats),
+                totals=_tab_totals(db, area_id, formats, len(rows), attention == "1", status),
                 teachers=items.contributors(db, ("guru",)), new_link=new_link,
                 new_label="Add a workshop" if workshops else "Add a class",
                 empty_text=("No workshops match. Try a different search, or add one." if workshops else
                             "No classes match. Try a different search, or add a new class."))
+
+
+def _tab_totals(db: Session, area_id, formats, shown: int, attention: bool, status: str) -> dict:
+    """The counts on the All and Removed tabs. The tab being looked at counts what the filters show;
+    the other counts everything it would hold."""
+    totals = classes_svc.count_by_status(db, area_id, formats)
+    if not attention:
+        totals["removed" if status == "archived" else "all"] = shown
+    return totals
 
 
 @router.get("/classes", response_class=HTMLResponse)

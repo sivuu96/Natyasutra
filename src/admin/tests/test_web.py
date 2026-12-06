@@ -278,3 +278,19 @@ def test_workshops_have_no_ready_column_or_need_attention(db, refs):
     assert "Ready?" not in page and "Need attention" not in page and "Missing:" not in page
     assert "Navarasa Workshop" in client.get("/workshops?attention=1").text  # an old link still lists everything
     assert "Need attention" in client.get("/classes/section/dance").text
+
+
+def test_the_all_count_follows_the_filters(db, refs):
+    from app.models import Collection
+    admin = make_account(db, "anitha@invis.in", "admin")
+    for title, status in [("One", "draft"), ("Two", "published"), ("Three", "published"), ("Gone", "archived")]:
+        item = make_class(db, admin, title)
+        item.status = status
+        db.get(Collection, item.id).area_id = refs["dance"]
+    db.commit()
+    sign_in("anitha@invis.in")
+    assert 'All <span class="count count-plain">3</span>' in client.get("/classes/section/dance").text
+    live = client.get("/classes/section/dance?status=published").text
+    assert 'All <span class="count count-plain">2</span>' in live
+    assert 'Removed <span class="count count-plain">1</span>' in live
+    assert 'All <span class="count count-plain">1</span>' in client.get("/classes/section/dance?q=Thr").text

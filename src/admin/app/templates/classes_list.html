@@ -15,7 +15,7 @@
 </div>
 
 <nav class="segmented" aria-label="Show">
-  <a href="{{ base }}" class="{{ 'current' if not attention and not status }}">All <span class="count count-plain">{{ totals.all }}</span></a>
+  <a href="{{ base }}" class="{{ 'current' if not attention and status != 'archived' }}">All <span class="count count-plain">{{ totals.all }}</span></a>
   {% if not workshops %}<a href="{{ base }}?attention=1" class="{{ 'current' if attention }}">
     Need attention {% if needs_attention %}<span class="count">{{ needs_attention }}</span>{% endif %}</a>{% endif %}
   <a href="{{ base }}?status=archived" class="{{ 'current' if status == 'archived' and not attention }}">Removed{% if totals.removed %} <span class="count count-plain">{{ totals.removed }}</span>{% endif %}</a>
