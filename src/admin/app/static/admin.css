@@ -107,6 +107,8 @@ button:focus-visible, a:focus-visible, .btn:focus-visible { outline: 3px solid #
 .tabs a { border-radius: 8px 8px 0 0; border-bottom: none; }
 .segmented a.current, .tabs a.current { background: var(--brand); border-color: var(--brand); color: #fff; }
 .count { display: inline-block; min-width: 1.6rem; padding: 0 0.4rem; border-radius: 999px; background: var(--error); color: #fff; text-align: center; font-size: 0.9rem; }
+.count-plain { background: #efe7de; color: var(--ink); }
+.segmented a.current .count-plain { background: #fff; color: var(--brand); }
 
 .badge { display: inline-block; padding: 0.15rem 0.6rem; border-radius: 999px; font-size: 0.92rem; font-weight: 600; border: 1px solid var(--line); background: #f3ece4; color: var(--ink); white-space: nowrap; }
 .badge-published { background: var(--ok-bg); color: var(--ok); border-color: #b7dfc4; }

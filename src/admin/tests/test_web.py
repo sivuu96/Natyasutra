@@ -249,3 +249,17 @@ def test_a_new_class_needs_a_section(db, refs):
                            follow_redirects=True)
     assert "Please choose a section" in response.text
     assert db.query(Item).filter_by(title="No home").count() == 0
+
+
+def test_class_lists_count_all_and_removed(db, refs):
+    from app.models import Collection
+    admin = make_account(db, "anitha@invis.in", "admin")
+    for title, status in [("One", "draft"), ("Two", "published"), ("Gone", "archived")]:
+        item = make_class(db, admin, title)
+        item.status = status
+        db.get(Collection, item.id).area_id = refs["dance"]
+    db.commit()
+    sign_in("anitha@invis.in")
+    page = client.get("/classes/section/dance").text
+    assert 'All <span class="count count-plain">2</span>' in page
+    assert 'Removed <span class="count count-plain">1</span>' in page

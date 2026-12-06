@@ -239,6 +239,7 @@ def _class_list(request: Request, db: Session, me: Account, *, heading: str, lea
                 needs_attention=len(rows) if attention == "1" else classes_svc.count_attention(db, area_id, formats),
                 category=category, teacher=teacher, free=free == "1", section=section, mode=mode, when=when,
                 type=type, sections=classes_svc.areas(db), category_groups=groups,
+                totals=classes_svc.count_by_status(db, area_id, formats),
                 teachers=items.contributors(db, ("guru",)), new_link=new_link,
                 new_label="Add a workshop" if workshops else "Add a class",
                 empty_text=("No workshops match. Try a different search, or add one." if workshops else

@@ -319,6 +319,21 @@ def count_attention(db: Session, area_id: int | None = None, formats: tuple[str,
     return len(list_classes(db, attention_only=True, area_id=area_id, formats=formats))
 
 
+def count_by_status(db: Session, area_id: int | None = None,
+                    formats: tuple[str, ...] | None = None) -> dict[str, int]:
+    """How many classes a list holds: 'all' (not removed) and 'removed', before any filter."""
+    stmt = (select(Item.status == "archived", func.count()).join(Collection, Collection.item_id == Item.id)
+            .where(Item.kind == "collection", Collection.kind == "programme", Item.deleted_at.is_(None)))
+    if area_id == 0:
+        stmt = stmt.where(Collection.area_id.is_(None))
+    elif area_id:
+        stmt = stmt.where(Collection.area_id == area_id)
+    if formats:
+        stmt = stmt.where(Collection.format.in_(formats))
+    counts = {bool(removed): n for removed, n in db.execute(stmt.group_by(Item.status == "archived")).all()}
+    return {"all": counts.get(False, 0), "removed": counts.get(True, 0)}
+
+
 def count_classes(db: Session) -> int:
     return db.execute(select(func.count()).select_from(Collection).join(Item, Item.id == Collection.item_id)
                       .where(Collection.kind == "programme", Item.deleted_at.is_(None))).scalar_one()

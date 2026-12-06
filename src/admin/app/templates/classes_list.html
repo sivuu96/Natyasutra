@@ -15,10 +15,10 @@
 </div>
 
 <nav class="segmented" aria-label="Show">
-  <a href="{{ base }}" class="{{ 'current' if not attention and not status }}">All</a>
+  <a href="{{ base }}" class="{{ 'current' if not attention and not status }}">All <span class="count count-plain">{{ totals.all }}</span></a>
   <a href="{{ base }}?attention=1" class="{{ 'current' if attention }}">
     Need attention {% if needs_attention %}<span class="count">{{ needs_attention }}</span>{% endif %}</a>
-  <a href="{{ base }}?status=archived" class="{{ 'current' if status == 'archived' and not attention }}">Removed</a>
+  <a href="{{ base }}?status=archived" class="{{ 'current' if status == 'archived' and not attention }}">Removed{% if totals.removed %} <span class="count count-plain">{{ totals.removed }}</span>{% endif %}</a>
 </nav>
 {% if not status and not attention %}<p class="muted">Removed ones are not listed here. Open "Removed" to see them.</p>{% endif %}
 
