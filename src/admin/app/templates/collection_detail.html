@@ -4,6 +4,7 @@
 {% block title %}{{ item.title }}{% endblock %}
 {% block content %}
 {% if collection.kind == 'video_playlist' %}<p><a href="/free{{ '?tab=' ~ area.code if area else '' }}">&larr; Free</a></p>
+{% elif free_album %}<p><a href="/free?tab=albums">&larr; Free music albums</a></p>
 {% else %}<p><a href="{{ ctype.path }}">&larr; All {{ ctype.plural|lower }}</a></p>{% endif %}
 <div class="heading-row">
   <div>

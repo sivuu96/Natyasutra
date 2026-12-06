@@ -130,3 +130,18 @@ def test_copying_a_video_from_another_class_makes_a_separate_copy(db, refs, admi
         svc.copy_video(db, target, admin, copy.id)
     db.rollback()
     assert db.get(Collection, target.id).kind == "programme"
+
+
+def test_a_free_album_is_listed_only_under_free_and_free_lists_playlists_only(db, refs, admin):
+    from app import pricing
+    free_album, paid_album = make_album(db, admin, "Free Album"), make_album(db, admin, "Paid Album")
+    pricing.set_price(db, free_album, admin, {"access": "free"})
+    pricing.set_price(db, paid_album, admin, {"access": "pay_once", "price": "199"})
+    playlist = items.create_collection(db, admin, "video_playlist", "Kathak Basics", area_id=refs["dance"])
+    client = TestClient(app)
+    sign_in(client, "anitha@invis.in")
+    music = client.get("/music").text
+    assert "Paid Album" in music and "Free Album" not in music
+    assert "Free Album" in client.get("/free?tab=albums").text
+    dance = client.get("/free?tab=dance").text
+    assert f"/playlists/{playlist.id}?tab=members" in dance and "Search videos" not in dance

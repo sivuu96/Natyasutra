@@ -413,10 +413,9 @@ def latest_until(request: Request, item_id: int, form: FormData = Depends(posted
 
 
 @router.get("/free", response_class=HTMLResponse)
-def free_list(request: Request, tab: str = "", playlist: str = "", q: str = "",
-              me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
-    """Free videos (YouTube), by section, and free music albums. No dance class is free: a section's
-    tab lists its free videos and playlists, and any free workshop or (where allowed) free class."""
+def free_list(request: Request, tab: str = "", me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+    """Free content. A section's tab lists its free video playlists (each opens to its videos) and any
+    free workshop or webinar; the albums tab lists the free music albums, which are listed only here."""
     sections = classes_svc.areas(db)
     if tab == "albums" or not sections:
         albums = items.free_albums(db)
@@ -424,10 +423,9 @@ def free_list(request: Request, tab: str = "", playlist: str = "", q: str = "",
                     album_urls=items.item_urls(db, albums))
     current = next((a for a in sections if a.code == tab), sections[0])
     playlists = items.free_playlists(db, current.id)
-    videos = items.free_videos(db, current.id, int_or_none(playlist), q)
     others = classes_svc.list_classes(db, area_id=current.id, free_only=True)
-    return page(request, "free.html", me=me, sections=sections, tab=current, playlists=playlists, videos=videos,
-                playlist=playlist, q=q, others=others, albums=[], album_urls={})
+    return page(request, "free.html", me=me, sections=sections, tab=current, playlists=playlists,
+                others=others, albums=[], album_urls={})
 
 
 @router.get("/classes/new", response_class=HTMLResponse)
@@ -609,9 +607,15 @@ def _ctype(kind: str) -> items.CollectionType:
     return items.COLLECTION_TYPES[kind]
 
 
-def _collection_list(request, db, me, kinds: tuple[str, ...], title: str, path: str, q: str, status: str, kind: str, p):
+def _collection_list(request, db, me, kinds: tuple[str, ...], title: str, path: str, q: str, status: str, kind: str, p,
+                     without_free: bool = False):
     stmt = (select(Item, Collection).join(Collection, Collection.item_id == Item.id)
             .where(Item.deleted_at.is_(None), Collection.kind.in_((kind,) if kind in kinds else kinds)))
+    free_count = 0
+    if without_free:  # Music: free albums are listed only under Free
+        free_ids = [a.id for a in items.free_albums(db)]
+        free_count = len(free_ids)
+        stmt = stmt.where(Item.id.not_in(free_ids or [0]))
     if q.strip():
         stmt = stmt.where(Item.title.like(f"%{q.strip()}%"))
     if status:
@@ -622,7 +626,7 @@ def _collection_list(request, db, me, kinds: tuple[str, ...], title: str, path: 
     counts = dict(db.execute(select(Membership.collection_item_id, func.count())
                              .where(Membership.collection_item_id.in_(ids)).group_by(Membership.collection_item_id)).all())
     return page(request, "collections_list.html", me=me, paged=paged, counts=counts, q=q, status=status,
-                kind=kind, kinds=kinds, title=title, path=path, types=items.COLLECTION_TYPES,
+                kind=kind, kinds=kinds, title=title, path=path, types=items.COLLECTION_TYPES, free_count=free_count,
                 summaries=pricing.price_summaries(db, [i.id for i, c in paged.rows
                                                       if items.COLLECTION_TYPES[c.kind].priced]))
 
@@ -630,7 +634,7 @@ def _collection_list(request, db, me, kinds: tuple[str, ...], title: str, path: 
 @router.get("/music", response_class=HTMLResponse)
 def music_list(request: Request, q: str = "", status: str = "", p: str = "1", me: Account = Depends(require(VIEW)),
                db: Session = Depends(get_db)):
-    return _collection_list(request, db, me, ("album",), "Music", "/music", q, status, "album", p)
+    return _collection_list(request, db, me, ("album",), "Music", "/music", q, status, "album", p, without_free=True)
 
 
 @router.get("/galleries", response_class=HTMLResponse)
@@ -759,6 +763,8 @@ def _collection_detail(request, db, me, item_id, kinds, tab, q):
         ctx["description"] = items.description_text(db, item.id)
         if collection.kind == "album":
             ctx["delete_blockers"] = items.delete_blockers(db, item.id)
+    if collection.kind == "album":
+        ctx["free_album"] = any(a.id == item.id for a in items.free_albums(db))
     if tab == "videos":
         ctx["album_videos"] = items.album_videos(db, item.id)
     checks = []

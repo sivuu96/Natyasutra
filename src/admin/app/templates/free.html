@@ -13,47 +13,18 @@
 
 {% if tab %}
 <div class="heading-row">
-  <h2>Free {{ tab.short_label|lower }} videos <span class="count">{{ videos|length }}</span></h2>
+  <h2>Free {{ tab.short_label|lower }} video playlists <span class="count">{{ playlists|length }}</span></h2>
   {% if 'programme.update' in perms %}<a class="btn-primary" href="/playlists/new?area={{ tab.code }}">Add a free video playlist</a>{% endif %}
 </div>
-<form method="get" action="/free" class="filters">
-  <input type="hidden" name="tab" value="{{ tab.code }}">
-  <div><label for="q">Search videos</label><input id="q" name="q" type="search" value="{{ q }}"></div>
-  <div><label for="playlist">Playlist</label>
-    <select id="playlist" name="playlist"><option value="">Any</option>
-      {% for pl, n in playlists %}<option value="{{ pl.id }}" {% if playlist == pl.id|string %}selected{% endif %}>{{ pl.title }} ({{ n }})</option>{% endfor %}
-    </select></div>
-  <button class="btn-primary" type="submit">Show</button>
-</form>
-{% if videos %}
-<table class="table">
-  <thead><tr><th>Video</th><th>Playlist</th><th>Teacher</th><th>{{ tab.category_label }}</th><th>Status</th></tr></thead>
-  <tbody>
-  {% for v in videos %}
-    <tr>
-      <td><a href="/media/{{ v.video.id }}"><strong>{{ v.video.title }}</strong></a>
-        {% if v.media.external_ref %}<br><a class="small" href="{{ v.media.external_ref }}" target="_blank" rel="noopener">Watch on YouTube</a>{% endif %}</td>
-      <td><a href="/playlists/{{ v.playlist.id }}">{{ v.playlist.title }}</a></td>
-      <td>{{ v.teacher or '—' }}</td>
-      <td>{{ v.category or '—' }}</td>
-      <td>{{ ui.item_badge(v.video) }}</td>
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
-{% else %}
-{{ ui.empty('No free ' ~ tab.short_label|lower ~ ' videos' ~ (' match.' if q or playlist else ' yet.')) }}
-{% endif %}
-
-<h2>Free video playlists <span class="count">{{ playlists|length }}</span></h2>
+<p class="muted">Open a playlist to see its videos.</p>
 {% if playlists %}
 <table class="table">
   <thead><tr><th>Playlist</th><th>Videos</th><th>Status</th></tr></thead>
   <tbody>{% for pl, n in playlists %}
-    <tr><td><a href="/playlists/{{ pl.id }}"><strong>{{ pl.title }}</strong></a></td><td>{{ n }}</td><td>{{ ui.item_badge(pl) }}</td></tr>
+    <tr><td><a href="/playlists/{{ pl.id }}?tab=members"><strong>{{ pl.title }}</strong></a></td><td>{{ n }}</td><td>{{ ui.item_badge(pl) }}</td></tr>
   {% endfor %}</tbody>
 </table>
-{% else %}{{ ui.empty('No free video playlists yet.') }}{% endif %}
+{% else %}{{ ui.empty('No free ' ~ tab.short_label|lower ~ ' video playlists yet.') }}{% endif %}
 
 {% if others %}
 <h2>Free workshops and webinars <span class="count">{{ others|length }}</span></h2>
@@ -66,7 +37,11 @@
 </table>
 {% endif %}
 {% else %}
-<h2>Free music albums <span class="count">{{ albums|length }}</span></h2>
+<div class="heading-row">
+  <h2>Free music albums <span class="count">{{ albums|length }}</span></h2>
+  {% if 'programme.update' in perms %}<a class="btn-primary" href="/music/new?kind=album">Add a music album</a>{% endif %}
+</div>
+<p class="muted">Albums whose price is free are listed only here. Paid albums are under Music.</p>
 {% if albums %}
 <table class="table">
   <thead><tr><th>Album</th><th>Status</th></tr></thead>

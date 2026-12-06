@@ -6,6 +6,7 @@
   <div>
     <h1>{{ title }}</h1>
     <p class="lead">{% for k in kinds %}{{ types[k].intro }} {% endfor %}</p>
+    {% if free_count %}<p class="muted">Free albums are listed only under <a href="/free?tab=albums">Free &gt; Music albums</a> ({{ free_count }}).</p>{% endif %}
   </div>
   {% if 'programme.update' in perms %}
   <div class="inline-row">
