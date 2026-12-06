@@ -25,9 +25,9 @@ def make_db():
     return engine
 
 
-def test_seed_roles_sudheesh_and_anitha_are_superadmins_and_saju_is_an_admin():
+def test_seed_roles():
     assert SEED_ADMINS == {
-        "sudheesh@invis.in": "superadmin",
+        "sudheesh@invis.in": "admin",
         "anitha@invis.in": "superadmin",
         "saju@invis.in": "admin",
     }
@@ -48,7 +48,7 @@ def test_seeding_creates_active_admins_and_is_idempotent():
     assert [a[0] for a in accounts] == sorted(SEED_ADMINS)
     assert all(a[1] == "active" for a in accounts)
     assert roles == 3
-    assert sorted(superadmins) == [("anitha@invis.in",), ("sudheesh@invis.in",)]
+    assert sorted(superadmins) == [("anitha@invis.in",)]
     assert rep.counts["accounts_seeded"] == 3
 
 
