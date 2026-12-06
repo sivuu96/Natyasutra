@@ -149,8 +149,9 @@ def logout(request: Request, form: FormData = Depends(posted)):
 
 @app.get("/confirm", response_class=HTMLResponse)
 def confirm_form(request: Request, next: str = "/", me: Account = Depends(current_admin)):
-    return page(request, "confirm.html", me=me, next=safe_next(next), sent=request.session.get("stepup_sent", False),
-                fresh=stepup_fresh(request))
+    if stepup_fresh(request):  # already confirmed, e.g. the browser's Back button: go on to the page
+        return redirect(safe_next(next))
+    return page(request, "confirm.html", me=me, next=safe_next(next), sent=request.session.get("stepup_sent", False))
 
 
 @app.post("/confirm/send")

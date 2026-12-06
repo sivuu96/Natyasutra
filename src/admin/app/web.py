@@ -174,6 +174,8 @@ def page(request: Request, name: str, status_code: int = 200, **context):
     steps, back_to = None, None
     if nav and request.method == "GET" and status_code == 200:
         steps, back_to = trail.step(request, {path for _, entries in nav for _, path in entries})
+    elif nav and status_code == 200:  # a form shown again with a mistake keeps its back link
+        back_to = trail.before(request)
     response = templates.TemplateResponse(request, name, {
         "messages": messages,
         "csrf": csrf_token(request),

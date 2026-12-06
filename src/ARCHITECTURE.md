@@ -608,7 +608,13 @@ left (its search, filters and tab), and the main Save buttons have a "Save and g
 returns there (`app/trail.py`). The session keeps a short trail of pages, each placed after the page its
 link was clicked on (the browser's Referer, same site only; nginx sends `Referrer-Policy: same-origin`),
 so the browser's Back button and several browser tabs do not mix it up. A sidebar page starts a new
-trail. A page opened from a bookmark shows its usual back link. Deleting a class or an album returns to
+trail. A page opened from a bookmark shows its usual back link. Only pages you choose to open are
+steps: a page the app sends you to by itself (signing in, "Confirm it's you", an error page; the list is
+`trail.PASSING`) is passed through, never a step or a way back, and leaves the trail as it was, so going
+back from it, confirmed or not, lands where you would have been without it. The trail holds each page
+once, so a back link can never lead into a loop (a test walks back links and checks this). Once
+confirmed, the browser's Back button to the confirm page goes straight on to the page it was for. A form
+shown again with a mistake keeps its back link. Deleting a class or an album returns to
 the list it was opened from. A mistake on a "new" form shows the form again with what was typed.
 Free has a Removed list per section (and for music albums), like the class lists: a free playlist or
 album removed from the site is kept there (a removed free album is never listed under Music), and can be

@@ -3,6 +3,7 @@ from (app/trail.py), "Save and go back" returns there, deleting returns to the l
 mistake on a new form keeps what was typed."""
 
 import re
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -166,3 +167,110 @@ def test_a_removed_free_album_is_under_free_removed_not_music(db, refs, admin, c
     assert "Free Ragas" in client.get("/free?tab=albums&status=archived").text
     assert "Free Ragas" not in client.get("/free?tab=albums").text
     assert "Free Ragas" not in client.get("/music?status=archived").text
+
+
+def test_confirm_its_you_is_never_a_way_back(db, refs, client, monkeypatch):
+    """Admins and policies > an admin > a change asks 'Confirm it's you' > after confirming, the admin's
+    page goes back to Admins and policies, not to the confirm page (which led back to the admin: a loop)."""
+    boss = make_account(db, "boss@invis.in", "superadmin")
+    other = make_account(db, "sudheesh@invis.in", "superadmin")
+    signed_in = TestClient(app)
+    token = lambda path: csrf(signed_in.get(path).text)  # noqa: E731
+    signed_in.post("/login", data={"email": "boss@invis.in", "csrf_token": token("/login")})
+    pin = [p for to, p in mailer._outbox if to == "boss@invis.in"][-1]
+    signed_in.post("/login/code", data={"pin": pin, "csrf_token": token("/login/code")})
+    open_from(signed_in, "/admins", "/")
+    page = open_from(signed_in, f"/admins/{other.id}", "/admins").text
+    here = f"/admins/{other.id}"
+    real = time.time
+    monkeypatch.setattr(time, "time", lambda: real() + 11 * 60)  # the sign-in confirmation has run out
+    response = signed_in.post(f"{here}/superadmin", data={"csrf_token": csrf(page)},
+                              headers={"referer": f"http://testserver{here}"}, follow_redirects=False)
+    confirm = response.headers["location"]
+    assert confirm.startswith("/confirm?next=")
+    page = open_from(signed_in, confirm, here).text
+    signed_in.post("/confirm/send", data={"csrf_token": csrf(page), "next": here},
+                   headers={"referer": f"http://testserver{confirm}"})
+    page = open_from(signed_in, confirm, confirm).text
+    pin = [p for to, p in mailer._outbox if to == "boss@invis.in"][-1]
+    response = signed_in.post("/confirm", data={"csrf_token": csrf(page), "pin": pin, "next": here},
+                              headers={"referer": f"http://testserver{confirm}"}, follow_redirects=False)
+    assert response.headers["location"] == here
+    assert back_link(open_from(signed_in, here, confirm).text) == ("/admins", "Admins and policies")
+    # the browser's Back button to the confirm page, once confirmed, goes on to the page it was for
+    response = open_from(signed_in, confirm, here)
+    assert response.url.path == here and back_link(response.text)[0] == "/admins"
+    assert boss.id
+
+
+def test_going_back_from_confirm_without_confirming_is_not_a_loop(db, refs, client, monkeypatch):
+    """The case reported: a change asks 'Confirm it's you', and you go back without confirming."""
+    other = make_account(db, "sudheesh@invis.in", "superadmin")
+    me = make_account(db, "boss@invis.in", "superadmin")
+    signed_in = TestClient(app)
+    token = lambda path: csrf(signed_in.get(path).text)  # noqa: E731
+    signed_in.post("/login", data={"email": me.email, "csrf_token": token("/login")})
+    pin = [p for to, p in mailer._outbox if to == me.email][-1]
+    signed_in.post("/login/code", data={"pin": pin, "csrf_token": token("/login/code")})
+    real = time.time
+    monkeypatch.setattr(time, "time", lambda: real() + 11 * 60)
+    open_from(signed_in, "/admins", "/")
+    here = f"/admins/{other.id}"
+    page = open_from(signed_in, here, "/admins").text
+    confirm = signed_in.post(f"{here}/superadmin", data={"csrf_token": csrf(page)},
+                             headers={"referer": f"http://testserver{here}"}, follow_redirects=False).headers["location"]
+    page = open_from(signed_in, confirm, here).text
+    assert 'href="/admins/' in page  # its own "Go back" link
+    for came_from in (confirm, "/admins"):  # its "Go back" link, or the browser's Back button
+        assert back_link(open_from(signed_in, here, came_from).text) == ("/admins", "Admins and policies")
+    page = open_from(signed_in, confirm, here).text  # asked again, and back again: still no loop
+    assert back_link(open_from(signed_in, here, confirm).text)[0] == "/admins"
+
+
+def test_a_page_the_app_sends_you_to_is_dropped_from_a_trail_kept_before(db):
+    from types import SimpleNamespace
+
+    from app import trail
+    old = SimpleNamespace(session={trail.SESSION_KEY: [["/admins", "Admins and policies"],
+                                                       ["/confirm?next=%2Fadmins%2F3", "Confirm it's you"],
+                                                       ["/admins/3", "sudheesh"]]})
+    assert [u for u, _ in trail._stored(old)] == ["/admins", "/admins/3"]
+
+
+def test_a_form_shown_again_with_a_mistake_keeps_its_back_link(db, refs, admin, client):
+    open_from(client, "/classes/section/dance", "/")
+    page = open_from(client, "/classes/new?area=dance", "/classes/section/dance").text
+    assert back_link(page)[0] == "/classes/section/dance"
+    response = client.post("/classes/new", data={"csrf_token": csrf(page), "title": "", "area_id": str(refs["dance"]),
+                                                 "format": "class"},
+                           headers={"referer": "http://testserver/classes/new?area=dance"})
+    assert response.status_code == 200 and back_link(response.text)[0] == "/classes/section/dance"
+
+
+def test_no_back_link_ever_leads_into_a_loop(db, refs, admin, client, monkeypatch):
+    """A long walk, with clicks forward, back links, the browser's Back button and a confirm page:
+    at every page, following the back links never comes round to the page again."""
+    cls = dance_class(db, admin, refs)
+    video = make_video(db, "Lesson 1")
+    db.add(Membership(collection_item_id=cls.id, item_id=video.id, display_order=1))
+    db.commit()
+    c, v = f"/classes/{cls.id}", f"/media/{video.id}"
+    real = time.time
+    monkeypatch.setattr(time, "time", lambda: real() + 11 * 60)  # so the confirm page asks
+    walk = [("/latest", "/"), (c, "/latest"), (f"{c}?tab=videos", c), (v, f"{c}?tab=videos"),
+            ("/confirm?next=" + v, v), (v, "/confirm?next=" + v), (f"{c}?tab=videos", v), (v, c),
+            ("/classes/section/dance", "/"), (c, "/classes/section/dance"), ("/latest", c), (c, "/latest"),
+            ("/confirm?next=" + c, c), (c, "/latest"), (v, c)]
+    for n in range(len(walk)):
+        for path, came_from in walk[:n + 1]:  # walk to step n, then click back links until there are none
+            response = open_from(client, path, came_from)
+        if response.url.path.startswith("/confirm"):
+            continue
+        url, html, seen = str(response.url).replace("http://testserver", ""), response.text, []
+        while "&larr;" in html and len(seen) < 8:
+            seen.append(url.split("?")[0])
+            href = back_link(html)[0]
+            assert not href.startswith("/confirm"), (walk[n], href)
+            html, url = open_from(client, href, url).text, href
+        seen.append(url.split("?")[0])
+        assert len(seen) == len(set(seen)), (walk[n], seen)  # no page came round again

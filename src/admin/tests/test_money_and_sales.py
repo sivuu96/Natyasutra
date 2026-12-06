@@ -206,8 +206,12 @@ def test_sensitive_change_after_ten_minutes_asks_to_confirm(db, world, monkeypat
     assert db.get(type(world["payout"]), world["payout"].id).status == "approved"
 
 
-def test_confirm_never_redirects_off_site(db, world):
+def test_confirm_never_redirects_off_site(db, world, monkeypatch):
     sign_in("sudheesh@invis.in")
+    response = client.get("/confirm?next=https://evil.example/", follow_redirects=False)
+    assert response.headers["location"] == "/"  # just signed in: already confirmed, so it goes on
+    real = time.time
+    monkeypatch.setattr(time, "time", lambda: real() + 11 * 60)
     page = client.get("/confirm?next=https://evil.example/").text
     assert 'value="/"' in page and "evil.example" not in page
 
