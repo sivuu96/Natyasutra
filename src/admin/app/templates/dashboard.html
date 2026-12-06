@@ -36,8 +36,8 @@
   <tbody>
   {% for change, item, actor in recent %}
     <tr><td class="nowrap">{{ change.created_at|when }}</td><td>{{ actor.email }}</td>
-      <td>{% if change.action == 'publish' %}Made live{% elif change.action == 'archive' %}Removed{% elif change.action == 'create' %}Created{% else %}Edited{% endif %}</td>
-      <td><a href="{{ recent_urls[item.id] }}">{{ item.title }}</a></td></tr>
+      <td>{% if change.action == 'publish' %}Made live{% elif change.action == 'archive' %}Removed{% elif change.action == 'create' %}Created{% elif change.action == 'delete' %}Deleted{% else %}Edited{% endif %}</td>
+      <td>{% if item.deleted_at %}{{ item.title }} <span class="muted">(deleted)</span>{% else %}<a href="{{ recent_urls[item.id] }}">{{ item.title }}</a>{% endif %}</td></tr>
   {% endfor %}
   </tbody>
 </table>

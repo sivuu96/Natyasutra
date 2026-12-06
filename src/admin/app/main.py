@@ -17,7 +17,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
-from app import auth, content, items, reports
+from app import auth, content, items, reports, trail
 from app import catalogue as catalogue_svc
 from app.config import get_settings
 from app.db import get_db
@@ -50,7 +50,7 @@ async def http_error(request: Request, exc: HTTPException):
     if exc.status_code == 303 and exc.headers and "Location" in exc.headers:
         return redirect(exc.headers["Location"])
     return page(request, "error.html", status_code=exc.status_code, status=exc.status_code, detail=exc.detail,
-                me=getattr(request.state, "me", None))
+                me=getattr(request.state, "me", None), came_from=trail.came_from(request))
 
 
 def _client(request: Request) -> tuple[str | None, str | None]:

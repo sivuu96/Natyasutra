@@ -274,3 +274,46 @@ def test_no_back_link_ever_leads_into_a_loop(db, refs, admin, client, monkeypatc
             html, url = open_from(client, href, url).text, href
         seen.append(url.split("?")[0])
         assert len(seen) == len(set(seen)), (walk[n], seen)  # no page came round again
+
+
+def test_an_add_form_is_used_up_once_something_is_added(db, refs, admin, client):
+    """Dance classes > Add a class > added: the new class goes back to Dance classes (not to an empty Add
+    form), and so do "Save and go back" and deleting it."""
+    open_from(client, "/classes/section/dance", "/")
+    form_url = "/classes/new?area=dance"
+    page = open_from(client, form_url, "/classes/section/dance").text
+    data = {"csrf_token": csrf(page), "title": "Odissi Basics", "area_id": str(refs["dance"]), "format": "class"}
+    client.post("/classes/new", data={**data, "title": ""}, headers={"referer": f"http://testserver{form_url}"})
+    response = client.post("/classes/new", data=data, headers={"referer": f"http://testserver{form_url}"},
+                           follow_redirects=False)
+    new = response.headers["location"]
+    page = open_from(client, new, form_url).text
+    assert back_link(page) == ("/classes/section/dance", "Dance classes")
+    class_id = re.search(r"/classes/(\d+)", new).group(1)
+    here = {"referer": f"http://testserver{new}"}
+    form = {"csrf_token": csrf(page), "title": "Odissi Basics", "area_id": str(refs["dance"]), "format": "class",
+            "visibility": "public", "then": "back"}
+    response = client.post(f"/classes/{class_id}/details", data=form, headers=here, follow_redirects=False)
+    assert response.headers["location"] == "/classes/section/dance"
+    response = client.post(f"/classes/{class_id}/delete", data={"csrf_token": csrf(page)}, headers=here,
+                           follow_redirects=False)
+    assert response.headers["location"] == "/classes/section/dance"
+
+
+def test_deleted_items_are_not_links_and_an_error_page_goes_back(db, refs, admin, client):
+    from app import items
+    from app.models import Item, ItemMedia
+    cls = dance_class(db, admin, refs, "Old Class")
+    video = make_video(db, "Intro")
+    db.add(ItemMedia(item_id=cls.id, media_id=video.id, role="hero"))
+    db.commit()
+    open_from(client, f"/classes/{cls.id}", None)
+    items.delete_item(db, db.get(Item, cls.id), admin)
+    for path in ("/", "/activity?view=content"):
+        html = client.get(path).text
+        assert "Old Class <span class=\"muted\">(deleted)</span>" in html and f'/classes/{cls.id}"' not in html
+        assert f'/items/{cls.id}"' not in html
+    assert items.used_in(db, video.id)["as_image"] == []
+    open_from(client, "/latest", "/")
+    response = open_from(client, f"/classes/{cls.id}", "/latest")  # an old bookmark or link
+    assert response.status_code == 404 and 'href="/latest">&larr; Back to Latest' in response.text

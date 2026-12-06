@@ -614,7 +614,7 @@ steps: a page the app sends you to by itself (signing in, "Confirm it's you", an
 back from it, confirmed or not, lands where you would have been without it. The trail holds each page
 once, so a back link can never lead into a loop (a test walks back links and checks this). Once
 confirmed, the browser's Back button to the confirm page goes straight on to the page it was for. A form
-shown again with a mistake keeps its back link. Deleting a class or an album returns to
+shown again with a mistake keeps its back link. An "Add" form (an address ending in /new) is used up once something is added with it: the new page takes its place in the trail, so it, "Save and go back" and deleting it return to the list it was added from, never to an empty Add form. An error page links back to the page whose link led there. A deleted item is shown as text, not a link, on the home page, in Activity and in "Where it is used". Deleting a class or an album returns to
 the list it was opened from. A mistake on a "new" form shows the form again with what was typed.
 Free has a Removed list per section (and for music albums), like the class lists: a free playlist or
 album removed from the site is kept there (a removed free album is never listed under Music), and can be

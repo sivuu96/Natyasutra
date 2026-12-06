@@ -676,7 +676,7 @@ def used_in(db: Session, item_id: int) -> dict:
         .where(Membership.item_id == item_id, Item.deleted_at.is_(None))).all()]
     as_image = [tuple(r) for r in db.execute(
         select(Item, ItemMedia.role).join(ItemMedia, ItemMedia.item_id == Item.id)
-        .where(ItemMedia.media_id == item_id)).all()]
+        .where(ItemMedia.media_id == item_id, Item.deleted_at.is_(None))).all()]
     sold = db.execute(select(func.count()).select_from(OrderItem).where(OrderItem.item_id == item_id)).scalar_one()
     coupons = db.execute(select(func.count()).select_from(CouponItem).where(CouponItem.item_id == item_id)).scalar_one()
     urls = item_urls(db, [g[0] for g in groups] + [a[0] for a in as_image])

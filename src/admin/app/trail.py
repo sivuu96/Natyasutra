@@ -14,6 +14,10 @@ lands where you would have been without it, and the back link can never lead int
 holds each page once, and only pages you chose. A form shown again with a mistake keeps the back
 link it had.
 
+An "Add" form (its address ends in /new) is used up once something is added with it: the new page
+takes its place, so the new page goes back to the list it was added from, and so do "Save and go
+back" and deleting it, never to an empty Add form.
+
 A page with no known way back (opened from a bookmark or typed in) shows its usual link instead.
 """
 
@@ -28,6 +32,7 @@ from fastapi import Request
 SESSION_KEY = "trail"
 LONGEST = 6  # steps kept; the cookie holds the session
 PASSING = ("/login", "/confirm", "/logout")  # pages the app sends you to by itself
+USED_KEY = "trail_used"  # the Add form just sent, to be replaced by the page it added
 
 
 def _key(url: str) -> str:
@@ -77,6 +82,9 @@ def step(request: Request, top_level: set[str]) -> tuple[list | None, tuple[str,
         keys = [_key(u) for u, _ in trail]
         origin = _key(came_from)
         trail = trail[:len(keys) - keys[::-1].index(origin)] if origin in keys else []
+    used = request.session.pop(USED_KEY, None)
+    if used and came_from is not None and _key(came_from) == used and here != used:
+        trail = [s for s in trail if _key(s[0]) != used]  # the Add form is used up: this page replaces it
     keys = [_key(u) for u, _ in trail]
     if here in keys:  # this page, or one of its tabs, again
         trail = trail[:keys.index(here) + 1]
@@ -93,6 +101,22 @@ def remember(request: Request, trail: list, html: str) -> None:
     name = (title.group(1) if title else "").split("·")[0]
     trail[-1][1] = _label(name, trail[-1][0])
     request.session[SESSION_KEY] = [[u[:400], label] for u, label in trail]
+
+
+def sent(request: Request) -> None:
+    """Every POST: note an Add form being sent, so the page it leads to takes its place."""
+    came_from = _same_site_referer(request)
+    if came_from and _key(came_from).endswith("/new"):
+        request.session[USED_KEY] = _key(came_from)
+
+
+def came_from(request: Request) -> tuple[str, str] | None:
+    """For an error page: the page whose link led here (url, its name if known), so it is not a dead end."""
+    url = _same_site_referer(request)
+    if not url or _passing(_key(url)) or _key(url) == _key(request.url.path):
+        return None
+    named = {_key(u): label for u, label in _stored(request) if label}
+    return url, named.get(_key(url), "the page you were on")
 
 
 def before(request: Request) -> tuple[str, str] | None:

@@ -98,6 +98,7 @@ async def posted(request: Request) -> FormData:
     if not csrf_matches(request.session.get("csrf"), form.get("csrf_token")):
         raise HTTPException(status_code=400, detail="This form has expired. Please reload the page and try again.")
     request.state.then_back = form.get("then") == "back"  # "Save and go back" (run)
+    trail.sent(request)
     return FormData(form)
 
 
