@@ -618,6 +618,9 @@ def _collection_list(request, db, me, kinds: tuple[str, ...], title: str, path: 
     stmt = (select(Item, Collection).join(Collection, Collection.item_id == Item.id)
             .where(Item.deleted_at.is_(None), Collection.kind.in_((kind,) if kind in kinds else kinds)))
     free_count = 0
+    if "category" in kinds:  # art form pages are under Art forms
+        from app.artforms import art_form_page_ids
+        stmt = stmt.where(Item.id.not_in(art_form_page_ids(db) or [0]))
     if without_free:  # Music: free albums are listed only under Free
         free_ids = [a.id for a in items.free_albums(db)]
         free_count = len(free_ids)
@@ -662,9 +665,9 @@ def _new_form(request, me, db, kind):
         raise HTTPException(status_code=400, detail="These are made by customers, not in the admin.")
     from app.models import DimCategory
     taken = select(Collection.category_id).where(Collection.category_id.is_not(None))
-    free_forms = list(db.execute(select(DimCategory).where(DimCategory.domain == "dance",
+    free_forms = list(db.execute(select(DimCategory).where(DimCategory.domain != "dance",
                                                            DimCategory.id.not_in(taken))
-                                 .order_by(DimCategory.label)).scalars()) if kind == "category" else []
+                                 .order_by(DimCategory.domain, DimCategory.label)).scalars()) if kind == "category" else []
     return page(request, "collection_new.html", me=me, ctype=ctype, free_forms=free_forms)
 
 
@@ -855,6 +858,10 @@ def gallery_detail(request: Request, item_id: int, tab: str = "details", q: str 
 @router.get("/collections/{item_id}", response_class=HTMLResponse)
 def collection_detail(request: Request, item_id: int, tab: str = "details", q: str = "",
                       me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+    from app.artforms import art_form_of_page
+    art_form = art_form_of_page(db, item_id)
+    if art_form is not None:
+        return redirect(f"/art-forms/{art_form.id}?tab={tab if tab in ('images', 'history') else 'details'}")
     return _collection_detail(request, db, me, item_id, ("project", "collection", "category", "playlist"), tab, q)
 
 

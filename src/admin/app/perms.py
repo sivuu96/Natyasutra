@@ -118,6 +118,8 @@ NAV: list[tuple[str, list[tuple[str, str, str | None]]]] = [
     ("Catalogue", [
         (CLASS_SECTIONS, "", "programme.view"),
         ("Workshops", "/workshops", "programme.view"),
+        ("Art forms", "/art-forms", "programme.view"),
+        ("Programmes", "/programmes", "programme.view"),
         ("Free", "/free", "programme.view"),
         ("Latest", "/latest", "programme.view"),
         ("Music", "/music", "programme.view"),

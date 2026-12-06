@@ -51,8 +51,9 @@ COLLECTION_TYPES: dict[str, CollectionType] = {
                               intro="Productions, such as Gita Govindam. Artist fees are paid as payouts."),
     "collection": CollectionType("collection", "Collection", "Collections", "/collections", None, "item",
                                  intro="Hand-picked groups of classes or other content."),
-    "category": CollectionType("category", "Dance form page", "Dance form pages", "/collections", None, "item",
-                               category_domain="dance", intro="The page for a dance form, with its images and text."),
+    "category": CollectionType("category", "Topic page", "Topic pages", "/collections", None, "item",
+                               category_domain="culture",
+                               intro="Pages for a topic, such as Ayurveda or Heritage. Dance form pages are under Art forms."),
     "video_playlist": CollectionType("video_playlist", "Free video playlist", "Free video playlists", "/playlists",
                                      ("video",), "video",
                                      intro="Free videos on YouTube, in a section such as Dance. No dance class is free: "
@@ -77,9 +78,20 @@ def item_url(db: Session, item: Item) -> str:
         kind = collection_kind(db, item.id)
         if kind == "programme":
             return f"/classes/{item.id}"
+        if kind == "category":
+            art_form = _art_form_url(db, item.id)
+            if art_form:
+                return art_form
         ctype = COLLECTION_TYPES.get(kind)
         return f"{ctype.path if ctype else '/collections'}/{item.id}"
     return f"{KIND_PATHS.get(item.kind, '/media')}/{item.id}"
+
+
+def _art_form_url(db: Session, item_id: int) -> str | None:
+    """An art form's page is edited on the art form (app/artforms.py)."""
+    from app.artforms import art_form_of_page
+    category = art_form_of_page(db, item_id)
+    return f"/art-forms/{category.id}" if category else None
 
 
 def item_urls(db: Session, items: list[Item]) -> dict[int, str]:
@@ -92,6 +104,8 @@ def item_urls(db: Session, items: list[Item]) -> dict[int, str]:
             kind = kinds.get(item.id)
             if kind == "programme":
                 urls[item.id] = f"/classes/{item.id}"
+            elif kind == "category" and _art_form_url(db, item.id):
+                urls[item.id] = _art_form_url(db, item.id)
             else:
                 ctype = COLLECTION_TYPES.get(kind)
                 urls[item.id] = f"{ctype.path if ctype else '/collections'}/{item.id}"
@@ -144,10 +158,10 @@ def create_collection(db: Session, actor: Account, ckind: str, title: str, categ
                       area_id: int | None = None) -> Item:
     if ckind == "category":
         if not category_id:
-            raise ValidationError("Please choose the dance form this page is for.")
+            raise ValidationError("Please choose what this page is for.")
         taken = db.execute(select(Collection.item_id).where(Collection.category_id == category_id)).scalar()
         if taken:
-            raise ValidationError("That dance form already has a page.")
+            raise ValidationError("That already has a page.")
     if ckind == "video_playlist":
         from app.models import DimClassArea
         if area_id is None or db.get(DimClassArea, area_id) is None:

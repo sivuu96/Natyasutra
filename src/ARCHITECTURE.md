@@ -510,6 +510,7 @@ Prefixes group the tables: `usr_` people and access, `cnt_` content, `dim_` fixe
 | [db/ddl/018_class_sections.sql](db/ddl/018_class_sections.sql) | Class sections (`dim_class_area`); a class's section, format (class, workshop, webinar), how a workshop is attended and its venue; category kinds become text | Dance, Music and Culture classes, Workshops, Free, Settings > Lists > Class sections |
 | [db/ddl/020_catalogue_review.sql](db/ddl/020_catalogue_review.sql) | Free video playlists (`cnt_collection.kind = 'video_playlist'`); the wait before buyers can download a class's practice audio (per section, 14 days, and per class); a class's single trailer column goes (a class can have several trailers); "Culture classes" named Culture; teacher and artist pages get a publish state and date | Audio tab, Free, Publish card, Settings > Lists > Class sections |
 | [db/ddl/021_second_review.sql](db/ddl/021_second_review.sql) | Headings and smaller headings in titled sections (`heading_level`); the hand-picked Latest list (`cnt_latest`) | Latest, an article's sections, a class's Latest card |
+| [db/ddl/022_programme_addresses.sql](db/ddl/022_programme_addresses.sql) | A programme's web address (`dim_level.slug`), kept from the old site's listing pages | Programmes |
 
 `cnt_item` is the one table every piece of content has a row in (a class or course, a video
 or track, an article, a product), with its kind, slug, title, status
@@ -618,6 +619,21 @@ right article, and to the heading within it: each old page is still a row in `cn
 with its `legacy_id` in `tb_pages` and its old address as the slug), and its section has the old
 page's title.
 
+**Art forms and programmes.** Every class is filed under an art form and a programme, each managed
+on its own sidebar page (`app/artforms.py`). An art form (Kathak, Odissi...) is a `dim_category` row
+of domain `dance` inside the top-level "Dance" row, plus its public page: the `cnt_collection` of kind
+`category` pointing at it, with its text, sections (banner text, mudra, quote), pictures and publish
+state. `/art-forms/{id}` shows both as one thing, with its classes and gurus (`usr_contributor_categories`);
+the page's address under Collections redirects there, and Collections lists only topic pages
+(Ayurveda, Heritage...). A new art form gets its page at once, Not live. A programme (Beginners,
+Master Class, Padam/Javeli...) is a `dim_level` row, one per class, with the address of its old
+listing page (`slug`: beginners-course, master-class...); the public site must keep those addresses.
+Both can be added from the class form and come back to it. Hidden ones (`is_active` 0) stay on the
+classes that have them but are not offered for others: the old duplicates, the workshop kinds the
+old site filed as dance forms (a workshop records them in its format and how people attend), the
+"Workshop / Webinar" programme and the Gita Govinda sub-levels. Culture topics and music styles are
+still edited in Settings > Lists > Categories.
+
 **Class audio.** A class's practice audio is media (type audio) linked with role `audio`, in order.
 Buyers listen at once and can download from `audio_download_after_days` after buying: the class's
 own number, else its section's (14). The public site enforces the wait from the purchase date.
@@ -631,6 +647,8 @@ the old site, publishes the teacher and artist pages that were public, and gives
 its YouTube link (the old site kept it in `tb_video`'s trailer field, so the first loads made each
 trailer a video with no link). The second review (same day, same script) turns the old site's
 long pages into articles with headings (above) and copies the old What's new list into Latest.
+Once, on 2026-12-07, it gives programmes their old addresses and order and hides the old leftovers
+(above).
 
 The rules behind both loads are in `studio/docs/content-model.md`, section 6.
 

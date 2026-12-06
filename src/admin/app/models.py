@@ -161,6 +161,7 @@ class DimLevel(Base):
     code: Mapped[str] = mapped_column(String(60))
     parent_id: Mapped[int | None] = mapped_column(SmallId, ForeignKey("dim_level.id"), nullable=True)
     label: Mapped[str] = mapped_column(String(120))
+    slug: Mapped[str | None] = mapped_column(String(120), nullable=True)  # web address of its page
     description: Mapped[str | None] = mapped_column(String(500), nullable=True)
     sort_order: Mapped[int] = mapped_column(SmallInteger, default=0)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)

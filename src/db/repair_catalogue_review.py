@@ -4,8 +4,9 @@ Moves each class's practice audio to its class, turns the old free classes (and 
 class "India: Our Heritage, Our Pride") into free video playlists, deletes the Neela Varnam draft,
 gives live items the date they went live on the old site, publishes the teacher and artist pages
 that were public, gives each class trailer its YouTube link, makes the old site's long pages
-articles with headings, and fills the Latest list from the old site's What's new. Needs 020_catalogue_review.sql
-and 021_second_review.sql applied first (db/migrate.py; the deploy does it). A second run changes nothing. One transaction.
+articles with headings, fills the Latest list from the old site's What's new, gives programmes their old web
+addresses and hides old leftover art forms and programmes. Needs 020_catalogue_review.sql,
+021_second_review.sql and 022_programme_addresses.sql applied first (db/migrate.py; the deploy does it). A second run changes nothing. One transaction.
 
 Usage (from the src/ folder):
     LEGACY_DATABASE_URL=... DATABASE_URL=... python db/repair_catalogue_review.py

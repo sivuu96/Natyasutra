@@ -1,0 +1,146 @@
+"""Art forms and programmes (app/artforms.py)."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import HTMLResponse
+from sqlalchemy.orm import Session
+
+from app import artforms as svc
+from app import items
+from app.content import ValidationError
+from app.db import get_db
+from app.models import Account
+from app.routes.catalogue import publish_context, tab_context
+from app.web import FormData, flash, not_found, page, posted, redirect, require, run
+
+router = APIRouter()
+VIEW, EDIT = "programme.view", "programme.update"
+ART_FORM_TABS = {"details": "Details and page text", "images": "Pictures", "classes": "Classes and workshops",
+                 "gurus": "Gurus", "history": "History"}
+
+
+def _safe_back(raw: str | None) -> str | None:
+    raw = (raw or "").strip()
+    return raw if raw.startswith("/") and not raw.startswith("//") else None
+
+
+# ---------- art forms ----------
+
+@router.get("/art-forms", response_class=HTMLResponse)
+def art_forms_list(request: Request, hidden: str = "", me: Account = Depends(require(VIEW)),
+                   db: Session = Depends(get_db)):
+    root = svc.dance_root(db)
+    return page(request, "art_forms.html", me=me, rows=svc.art_forms(db, hidden == "1"), hidden=hidden == "1",
+                hidden_count=svc.hidden_count(db, svc.DimCategory),
+                overview=svc.page_of(db, root.id) if root else None)
+
+
+@router.post("/art-forms/new")
+def art_form_new(request: Request, form: FormData = Depends(posted), me: Account = Depends(require(EDIT)),
+                 db: Session = Depends(get_db)):
+    back = _safe_back(form.get("back"))
+    try:
+        category = svc.create_art_form(db, me, form.get("name") or "")
+    except ValidationError as exc:
+        db.rollback()
+        flash(request, str(exc), "error")
+        return redirect(back or "/art-forms")
+    if back:
+        flash(request, f"{category.label} has been added. You can choose it now. Its page is Not live: "
+                       f"fill it in under Art forms when you are ready.")
+        return redirect(back)
+    flash(request, f"{category.label} has been added, and can be chosen for classes now. Its page is Not live: "
+                   f"add its text and pictures, then publish it.")
+    return redirect(f"/art-forms/{category.id}")
+
+
+@router.get("/art-forms/{category_id}", response_class=HTMLResponse)
+def art_form_detail(request: Request, category_id: int, tab: str = "details", q: str = "",
+                    me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+    try:
+        category = svc.get_art_form(db, category_id)
+    except LookupError:
+        raise not_found("art form")
+    tab = tab if tab in ART_FORM_TABS else "details"
+    page_item = svc.page_of(db, category.id)
+    ctx: dict = {}
+    if page_item is not None:
+        ctx.update(publish_context(db, page_item))
+        if tab in ("images", "history"):
+            ctx.update(tab_context(db, page_item, tab, q))
+        if tab == "details":
+            ctx.update(description=items.description_text(db, page_item.id),
+                       sections=items.sections(db, page_item.id))
+    if tab == "classes":
+        ctx["classes"] = svc.classes_of(db, category.id)
+    if tab == "gurus":
+        ctx["gurus"] = svc.gurus_of(db, category.id)
+    return page(request, "art_form.html", me=me, category=category, item=page_item, tab=tab, tabs=ART_FORM_TABS,
+                base=f"/art-forms/{category.id}", **ctx)
+
+
+def _art_form_action(request, db, category_id, fn, ok):
+    try:
+        category = svc.get_art_form(db, category_id)
+    except LookupError:
+        raise not_found("art form")
+    return run(request, db, f"/art-forms/{category_id}", lambda: fn(category), ok)
+
+
+@router.post("/art-forms/{category_id}")
+def art_form_save(request: Request, category_id: int, form: FormData = Depends(posted),
+                  me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
+    return _art_form_action(request, db, category_id, lambda c: svc.save_art_form(db, me, c, form),
+                            lambda changed: "Saved." if changed else "Nothing was changed.")
+
+
+@router.post("/art-forms/{category_id}/page")
+def art_form_make_page(request: Request, category_id: int, form: FormData = Depends(posted),
+                       me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
+    return _art_form_action(request, db, category_id, lambda c: svc.make_page(db, me, c),
+                            "Its page has been made, Not live. Add its text and pictures, then publish it.")
+
+
+# ---------- programmes ----------
+
+@router.get("/programmes", response_class=HTMLResponse)
+def programmes_list(request: Request, hidden: str = "", me: Account = Depends(require(VIEW)),
+                    db: Session = Depends(get_db)):
+    return page(request, "programmes.html", me=me, rows=svc.programmes(db, hidden == "1"), hidden=hidden == "1",
+                hidden_count=svc.hidden_count(db, svc.DimLevel))
+
+
+@router.post("/programmes/new")
+def programme_new(request: Request, form: FormData = Depends(posted), me: Account = Depends(require(EDIT)),
+                  db: Session = Depends(get_db)):
+    back = _safe_back(form.get("back"))
+    try:
+        level = svc.create_programme(db, me, form.get("name") or "")
+    except ValidationError as exc:
+        db.rollback()
+        flash(request, str(exc), "error")
+        return redirect(back or "/programmes")
+    flash(request, f"{level.label} has been added, and can be chosen for classes now.")
+    return redirect(back or f"/programmes/{level.id}")
+
+
+@router.get("/programmes/{level_id}", response_class=HTMLResponse)
+def programme_detail(request: Request, level_id: int, me: Account = Depends(require(VIEW)),
+                     db: Session = Depends(get_db)):
+    try:
+        level = svc.get_programme(db, level_id)
+    except LookupError:
+        raise not_found("programme")
+    return page(request, "programme.html", me=me, level=level, classes=svc.classes_in(db, level.id))
+
+
+@router.post("/programmes/{level_id}")
+def programme_save(request: Request, level_id: int, form: FormData = Depends(posted),
+                   me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
+    try:
+        level = svc.get_programme(db, level_id)
+    except LookupError:
+        raise not_found("programme")
+    return run(request, db, f"/programmes/{level_id}", lambda: svc.save_programme(db, me, level, form),
+               lambda changed: "Saved." if changed else "Nothing was changed.")

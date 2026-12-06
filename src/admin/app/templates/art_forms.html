@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}Art forms{% endblock %}
+{% block content %}
+<div class="heading-row">
+  <div>
+    <h1>Art forms</h1>
+    <p class="lead">The dance forms classes, workshops and gurus are filed under. Each has its own page on the
+      website, with its text and pictures. Open one to edit it and to see its classes and gurus.</p>
+  </div>
+</div>
+{% if 'programme.update' in perms and not hidden %}
+<form method="post" action="/art-forms/new" class="filters">
+  {{ ui.csrf_input() }}
+  <div><label for="name">New art form</label><input id="name" name="name" maxlength="120" required placeholder="Manipuri"></div>
+  <button class="btn-primary" type="submit">Add the art form</button>
+</form>
+<p class="hint">It can be chosen for classes at once. Its page starts Not live, for you to fill in and publish.</p>
+{% endif %}
+
+<nav class="tabs" aria-label="Which art forms">
+  <a href="/art-forms" {% if not hidden %}class="current" aria-current="page"{% endif %}>Can be chosen</a>
+  <a href="/art-forms?hidden=1" {% if hidden %}class="current" aria-current="page"{% endif %}>Hidden ({{ hidden_count }})</a>
+</nav>
+{% if hidden %}<p class="muted">Hidden art forms can't be chosen for a class, and their pages are not listed. Classes that
+  already have one keep it. Open one and tick "Can be chosen" to bring it back.</p>{% endif %}
+
+{% if rows %}
+<table class="table">
+  <thead><tr><th>Art form</th><th>Its page</th><th>Classes (live)</th><th>Workshops and webinars</th><th>Gurus</th></tr></thead>
+  <tbody>{% for r in rows %}
+    <tr>
+      <td><a href="/art-forms/{{ r.category.id }}"><strong>{{ r.category.label }}</strong></a></td>
+      <td>{% if r.page %}{{ ui.item_badge(r.page) }}{% else %}<span class="muted">No page yet</span>{% endif %}</td>
+      <td>{{ r.classes }} ({{ r.live_classes }})</td>
+      <td>{{ r.workshops or '—' }}</td>
+      <td>{{ r.gurus or '—' }}</td>
+    </tr>
+  {% endfor %}</tbody>
+</table>
+{% else %}{{ ui.empty('No hidden art forms.' if hidden else 'No art forms yet. Add one above.') }}{% endif %}
+{% if overview and not hidden %}
+<p class="muted">The page that lists all dance forms on the website is <a href="/collections/{{ overview.id }}">{{ overview.title }}</a>.</p>
+{% endif %}
+{% endblock %}

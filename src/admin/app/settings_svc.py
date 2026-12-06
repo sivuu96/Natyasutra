@@ -20,7 +20,7 @@ from app.forms import Field
 from app.models import (
     Account, AccountRole, AdminAction, ContentChange, DeductionHead, DimArticleType, DimAttributeKey, DimCategory,
     DimClassArea,
-    DimCountry, DimLanguage, DimLevel, DimMaritalStatus, DimRole, DimSectionType, DimState, DimTrackType, Item,
+    DimCountry, DimLanguage, DimMaritalStatus, DimRole, DimSectionType, DimState, DimTrackType, Item,
     LoginAttempt, Permission, Policy, PolicyAssignment, PolicyPermission,
 )
 from app.web import audit
@@ -44,7 +44,6 @@ def _parents(db: Session, model) -> dict:
 
 def ref_lists(db: Session | None = None) -> dict[str, RefList]:
     cats = _parents(db, DimCategory) if db else {}
-    levels = _parents(db, DimLevel) if db else {}
     countries = ({c.id: c.name for c in db.execute(select(DimCountry).order_by(DimCountry.name)).scalars()}
                  if db else {})
     domains = {"dance": "Dance", "music": "Music", "product": "Products", "theme": "Themes"}
@@ -61,8 +60,9 @@ def ref_lists(db: Session | None = None) -> dict[str, RefList]:
                   choices=domains),
             Field("parent_id", "Inside", "choice", choices=cats),
             Field("description", "Description", "textarea", max=500), order, active],
-            help="Dance forms, music styles, culture topics, product categories and themes. A class section's "
-                 "categories are the ones used for its kind.",
+            help="Culture topics, music styles, product categories and themes. A class section's "
+                 "categories are the ones used for its kind. Dance forms are easier to manage under "
+                 "Catalogue > Art forms, with their pages; programmes are under Catalogue > Programmes.",
             order_by=(DimCategory.domain, DimCategory.sort_order, DimCategory.label)),
         "class-sections": RefList("class-sections", "Class sections", DimClassArea, [
             Field("code", "Code", required=True, max=40,
@@ -80,11 +80,6 @@ def ref_lists(db: Session | None = None) -> dict[str, RefList]:
             help="The sections of classes in the sidebar: Dance classes, Music classes and so on. A new one "
                  "appears in the sidebar, in Free and in the class form at once. Workshops are a separate list.",
             order_by=(DimClassArea.sort_order, DimClassArea.label)),
-        "levels": RefList("levels", "Levels", DimLevel, [
-            Field("code", "Code", required=True, max=60), Field("label", "Name", required=True, max=120),
-            Field("parent_id", "Inside", "choice", choices=levels),
-            Field("description", "Description", "textarea", max=500), order, active],
-            order_by=(DimLevel.sort_order, DimLevel.label)),
         "languages": RefList("languages", "Languages", DimLanguage, [
             Field("code", "Code", required=True, max=10, help="A language tag, for example en, ml, hi."),
             Field("label", "Name", required=True, max=120), order, active],

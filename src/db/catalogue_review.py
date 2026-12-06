@@ -31,6 +31,14 @@
 9. Latest (second review). The old site's What's new list (tb_whatsnew_home), as shown when the
    site moved (status 1), becomes the Latest list (cnt_latest), newest first, with its show-until
    dates. Only when Latest is still empty, so the team's own changes are never undone.
+10. Art forms and programmes (2026-12-07). Each programme gets the web address of its old listing
+   page (tb_level.filename, such as beginners-course), in the old site's order. Old leftovers are hidden (is_active 0: kept,
+   and kept on the classes that have them, but not offered for new ones): the misspelt copy
+   Mohiniyatam, the workshop kinds filed as dance forms (NatyaSutraLive and Online, Offline and
+   Hybrid Workshop, Online Webinar: a workshop records these in its format and how people attend),
+   the programmes 'Workshop / Webinar' and 'Javelis' (copy of Padam/Javeli), and the Gita Govinda
+   sub-levels (tb_level_sub). Done once, when no programme has an address yet, so the team's own
+   choices are never undone.
 4. Published dates. Everything live gets the date it went live on the old site (published_on, or
    added_on where that is all there is). Where the old site has no date, it stays empty and the
    admin shows "date not known": no date is invented.
@@ -384,6 +392,31 @@ def latest_from_old_site(legacy: Connection, target: Connection, counts: Counter
         counts["latest_from_old_site"] += 1
 
 
+HIDDEN_CATEGORIES = (4, 13, 14, 15, 19, 20)  # tb_category ids: Mohiniyatam, NatyaSutraLive and its workshop kinds
+HIDDEN_LEVELS = (8, 12)  # tb_level ids: Workshop / Webinar, Javelis
+
+
+def art_forms_and_programmes(legacy: Connection, target: Connection, counts: Counter) -> None:
+    if target.execute(text("SELECT 1 FROM dim_level WHERE slug IS NOT NULL")).first():
+        return
+    for position, row in enumerate(_rows(legacy, "SELECT id FROM tb_level ORDER BY id"), start=1):
+        target.execute(text("UPDATE dim_level SET sort_order = :o WHERE legacy_table = 'tb_level' AND legacy_id = :i "
+                            "AND sort_order = 0"), {"o": position, "i": row["id"]})
+    for row in _rows(legacy, "SELECT id, filename FROM tb_level WHERE filename IS NOT NULL AND filename <> ''"):
+        done = target.execute(text(
+            "UPDATE dim_level SET slug = :s WHERE legacy_table = 'tb_level' AND legacy_id = :i AND slug IS NULL "
+            "AND NOT EXISTS (SELECT 1 FROM (SELECT id FROM dim_level WHERE slug = :s) taken)"),
+            {"s": row["filename"].strip().lower(), "i": row["id"]}).rowcount
+        counts["programme_address_set"] += done
+    hidden = target.execute(text(
+        "UPDATE dim_category SET is_active = 0 WHERE legacy_table = 'tb_category' AND is_active = 1 "
+        f"AND legacy_id IN ({', '.join(str(i) for i in HIDDEN_CATEGORIES)})")).rowcount
+    hidden += target.execute(text(
+        "UPDATE dim_level SET is_active = 0 WHERE is_active = 1 AND (legacy_table = 'tb_level_sub' OR "
+        f"(legacy_table = 'tb_level' AND legacy_id IN ({', '.join(str(i) for i in HIDDEN_LEVELS)})))")).rowcount
+    counts["leftover_hidden"] += hidden
+
+
 def free_classes_left(target: Connection) -> int:
     """Classes still priced free (a class is never free). Reported, never changed here."""
     return target.execute(text(
@@ -422,6 +455,9 @@ def apply(legacy: Connection, target: Connection) -> Counter:
     if not target.execute(text("SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE() "
                                "AND table_name = 'cnt_latest'")).first():
         raise RuntimeError("The Latest list is missing. Run db/migrate.py first (021).")
+    if not target.execute(text("SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() "
+                               "AND table_name = 'dim_level' AND column_name = 'slug'")).first():
+        raise RuntimeError("Programme addresses are missing. Run db/migrate.py first (022).")
     counts: Counter = Counter()
     move_class_audio(legacy, target, counts)
     unlink_deleted_audio(target, counts)
@@ -434,4 +470,5 @@ def apply(legacy: Connection, target: Connection) -> Counter:
     new_trailers(target, counts)
     long_pages(legacy, target, counts)
     latest_from_old_site(legacy, target, counts)
+    art_forms_and_programmes(legacy, target, counts)
     return +counts  # only what changed

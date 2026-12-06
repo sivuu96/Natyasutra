@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% import "_item_tabs.html" as t with context %}
+{% block title %}{{ category.label }}{% endblock %}
+{% block content %}
+<p><a href="/art-forms{{ '?hidden=1' if not category.is_active }}">&larr; All art forms</a></p>
+<div class="heading-row">
+  <div>
+    <h1>{{ category.label }}</h1>
+    <p class="lead">Art form · {% if not category.is_active %}<span class="badge badge-draft">Hidden</span> · {% endif %}
+      {% if item %}its page is {{ ui.item_badge(item) }}{% else %}no page yet{% endif %}</p>
+  </div>
+</div>
+<nav class="tabs" aria-label="Sections">
+  {% for name, label in tabs.items() %}
+    <a href="{{ base }}?tab={{ name }}" {% if name == tab %}class="current" aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
+
+<div class="class-layout">
+<section class="class-main">
+{% if not item and tab in ('details', 'images', 'history') %}
+<div class="card stack">
+  <p>This art form has no page on the website yet.</p>
+  {% if 'programme.update' in perms %}<div>{{ ui.post_button(base ~ '/page', 'Make its page', 'btn-primary') }}</div>{% endif %}
+</div>
+{% endif %}
+
+{% if tab == 'details' %}
+<form method="post" action="{{ base }}" class="stack card">
+  {{ ui.csrf_input() }}
+  <label for="label">Name</label>
+  <input id="label" name="label" value="{{ category.label }}" maxlength="120" required>
+  <p class="hint">Shown in the class form, on the website and on the page. Changing it changes it everywhere.</p>
+  {% if item %}
+  <label for="slug">Web address</label>
+  <input id="slug" name="slug" value="{{ item.slug }}" maxlength="190">
+  <p class="hint">The last part of the page's address, for example kathak.</p>
+  <label for="short_description">Short description (shown on cards, up to 500 characters)</label>
+  <textarea id="short_description" name="short_description" rows="2" maxlength="500">{{ item.short_description or '' }}</textarea>
+  <label for="description">About the art form (plain text. Leave a blank line between paragraphs.)</label>
+  <textarea id="description" name="description" rows="10" maxlength="20000">{{ description }}</textarea>
+  {% endif %}
+  <div class="two-up">
+    <div class="field"><label for="sort_order">Order in lists</label>
+      <input id="sort_order" name="sort_order" type="number" min="0" max="9999" value="{{ category.sort_order }}">
+      <p class="hint">Lower comes first. Equal numbers go by name.</p></div>
+    <div class="field"><label class="check"><input type="checkbox" name="is_active" value="1" {% if category.is_active %}checked{% endif %}> Can be chosen</label>
+      <p class="hint">Untick to hide it: it can no longer be chosen for a class. Classes that have it keep it.</p></div>
+  </div>
+  {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save</button></div>{% endif %}
+</form>
+{% if item %}{{ t.sections_block(item, sections, 'this art form', 'More on the page') }}{% endif %}
+{% endif %}
+
+{% if tab == 'images' and item %}{{ t.images_tab(item) }}{% endif %}
+{% if tab == 'history' and item %}{{ t.history_tab(item) }}{% endif %}
+
+{% if tab == 'classes' %}
+<div class="heading-row"><h2>Classes, workshops and webinars</h2>
+  {% if 'programme.update' in perms %}<a class="btn" href="/classes/new">Add a class</a>{% endif %}</div>
+<p class="muted">Every class, workshop and webinar with {{ category.label }} as its art form. Set it on the class's Details tab.</p>
+{% if classes %}
+<table class="table">
+  <thead><tr><th>Title</th><th>Type</th><th>Programme</th><th>Status</th></tr></thead>
+  <tbody>{% for it, c, level in classes %}
+    <tr><td><a href="/classes/{{ it.id }}">{{ it.title }}</a></td>
+      <td>{{ FORMAT_LABELS.get(c.format, c.format) }}</td>
+      <td>{% if level %}<a href="/programmes/{{ level.id }}">{{ level.label }}</a>{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td>{{ ui.item_badge(it) }}</td></tr>
+  {% endfor %}</tbody>
+</table>
+{% else %}{{ ui.empty('No classes have this art form yet.') }}{% endif %}
+{% endif %}
+
+{% if tab == 'gurus' %}
+<h2>Gurus</h2>
+<p class="muted">Gurus and artists who have {{ category.label }} among their art forms. Add or take it away on the person's
+  page, on its Dance forms tab.</p>
+{% if gurus %}
+<table class="table"><tbody>{% for g in gurus %}
+  <tr><td><a href="/people/{{ g.id }}?tab=forms">{{ g.display_name }}</a></td><td>{{ g.contributor_type|capitalize }}</td></tr>
+{% endfor %}</tbody></table>
+{% else %}{{ ui.empty('No gurus have this art form yet.') }}{% endif %}
+{% endif %}
+</section>
+<aside class="class-side">
+  {% if item %}{{ ui.publish_card('/items/' ~ item.id ~ '/publish', request.url.path ~ ('?' ~ request.url.query if request.url.query else ''), publishing, publish_blockers, videos_not_live, 'this page', india_now) }}{% endif %}
+</aside>
+</div>
+{% endblock %}

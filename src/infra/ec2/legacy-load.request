@@ -12,7 +12,10 @@ repair-catalogue-review
 #   repair-catalogue-review  moves each class's practice audio to its class, turns the old free
 #                          classes into free video playlists, deletes the Neela Varnam draft, gives
 #                          live items their old-site live date, publishes teacher and artist pages
-#                          (needs 020, which the deploy applies; safe to repeat)
+#                          (needs 020, which the deploy applies; safe to repeat). Since 2026-12-07 it
+#                          also gives programmes their old web addresses and hides old leftover art
+#                          forms and programmes, once (needs 022)
 # Dev: load and repair-video-audio run 2026-12-05; repair-class-teachers run 2026-12-05, and again
 # 2026-12-05 for the free classes. repair-class-sections run 2026-12-06. seed-admins run 2026-12-06
-# (anitha@invis.in made a superadmin). repair-catalogue-review requested 2026-12-06.
+# (anitha@invis.in made a superadmin). repair-catalogue-review requested 2026-12-06, and again
+# 2026-12-07 for art forms and programmes.

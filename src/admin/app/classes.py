@@ -342,8 +342,9 @@ def class_categories(db: Session) -> list[tuple[DimClassArea, list[DimCategory]]
     sections = areas(db)
     by_domain: dict[str, list[DimCategory]] = {}
     for c in db.execute(select(DimCategory).where(
-            DimCategory.domain.in_([a.category_domain for a in sections] or [""]), DimCategory.is_active.is_(True))
-            .order_by(DimCategory.label)).scalars():
+            DimCategory.domain.in_([a.category_domain for a in sections] or [""]), DimCategory.is_active.is_(True),
+            (DimCategory.domain != "dance") | DimCategory.parent_id.is_not(None))  # not the 'Dance' heading
+            .order_by(DimCategory.sort_order, DimCategory.label)).scalars():
         by_domain.setdefault(c.domain, []).append(c)
     return [(a, by_domain.get(a.category_domain, [])) for a in sections]
 
@@ -361,7 +362,7 @@ def class_options(db: Session, keep_area_id: int | None = None) -> dict:
             Contributor.contributor_type == "guru", Contributor.status == "active")
             .order_by(Contributor.display_name)).scalars()),
         "levels": list(db.execute(select(DimLevel).where(DimLevel.is_active.is_(True))
-                                  .order_by(DimLevel.label)).scalars()),
+                                  .order_by(DimLevel.sort_order, DimLevel.label)).scalars()),
         "categories": list(db.execute(select(DimCategory).where(
             DimCategory.domain == "dance", DimCategory.is_active.is_(True))
             .order_by(DimCategory.label)).scalars()),
@@ -474,7 +475,7 @@ def update_details(db: Session, item: Item, actor: Account, form: dict[str, str]
     short = require_text(form.get("short_description"), "Short description", 500, required=False)
     description = require_text(form.get("description"), "Description", 5000, required=False)
     visibility = require_choice(form.get("visibility"), VISIBILITY_LABELS, "who can see it")
-    level_id = _optional_int(form.get("level_id"), "level")
+    level_id = _optional_int(form.get("level_id"), "programme")
     teacher_id = _optional_int(form.get("teacher_id"), "teacher")
     area_id = _optional_int(form.get("area_id"), "section")
     area = db.get(DimClassArea, area_id) if area_id else None

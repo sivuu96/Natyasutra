@@ -49,17 +49,20 @@
       <select id="teacher_id" name="teacher_id"><option value="">Not chosen yet</option>
         {% for p in options.teachers %}<option value="{{ p.id }}" {% if teacher and teacher.id == p.id %}selected{% endif %}>{{ p.display_name }}</option>{% endfor %}
       </select></div>
-    <div class="field"><label for="level_id">Level</label>
+    <div class="field"><label for="level_id">Programme</label>
       <select id="level_id" name="level_id"><option value="">Not chosen yet</option>
         {% for l in options.levels %}<option value="{{ l.id }}" {% if level and level.id == l.id %}selected{% endif %}>{{ l.label }}</option>{% endfor %}
-      </select></div>
+        {% if level and not level.is_active %}<option value="{{ level.id }}" selected>{{ level.label }} (hidden)</option>{% endif %}
+      </select>
+      <p class="hint">Such as Beginners or Master Class. <a href="/programmes">All programmes</a></p></div>
     <div class="field"><label for="category_id">{{ area.category_label if area else 'Dance form, music style or topic' }}</label>
       <select id="category_id" name="category_id"><option value="">Not chosen yet</option>
         {% for a, cats in options.grouped_categories %}<optgroup label="{{ a.label }}">
           {% for c in cats %}<option value="{{ c.id }}" {% if category and category.id == c.id %}selected{% endif %}>{{ c.label }}</option>{% endfor %}
         </optgroup>{% endfor %}
+        {% if category and not category.is_active %}<option value="{{ category.id }}" selected>{{ category.label }} (hidden)</option>{% endif %}
       </select>
-      <p class="hint">Choose one from the class's section.</p></div>
+      <p class="hint">Choose one from the class's section. <a href="/art-forms">All art forms</a></p></div>
   </div>
   <div class="two-up">
     <div class="field"><label for="visibility">Who can see it?</label>
@@ -67,6 +70,25 @@
   </div>
   {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save details</button></div>{% endif %}
 </form>
+{% if 'programme.update' in perms %}
+<details class="card">
+  <summary>The art form or programme you need is not in the list?</summary>
+  <p class="muted">Save your changes above first. A new one can be chosen straight away; you come back here.</p>
+  <div class="two-up">
+    <form method="post" action="/art-forms/new" class="stack">
+      {{ ui.csrf_input() }}<input type="hidden" name="back" value="/classes/{{ item.id }}?tab=details">
+      <label for="new-art-form">New art form</label><input id="new-art-form" name="name" maxlength="120" required placeholder="Manipuri">
+      <div><button class="btn" type="submit">Add the art form</button></div>
+      <p class="hint">Its page on the website starts Not live. Fill it in under Art forms.</p>
+    </form>
+    <form method="post" action="/programmes/new" class="stack">
+      {{ ui.csrf_input() }}<input type="hidden" name="back" value="/classes/{{ item.id }}?tab=details">
+      <label for="new-programme">New programme</label><input id="new-programme" name="name" maxlength="120" required placeholder="Advanced">
+      <div><button class="btn" type="submit">Add the programme</button></div>
+    </form>
+  </div>
+</details>
+{% endif %}
 
 {{ t.sections_block(item, sections) }}
 

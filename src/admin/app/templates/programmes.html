@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}Programmes{% endblock %}
+{% block content %}
+<div class="heading-row">
+  <div>
+    <h1>Programmes</h1>
+    <p class="lead">The programmes classes are grouped in, such as Beginners, Master Class or Padam/Javeli. Each class
+      has one, chosen on its Details tab. Each programme lists its classes on the website, at its own address.</p>
+  </div>
+</div>
+{% if 'programme.update' in perms and not hidden %}
+<form method="post" action="/programmes/new" class="filters">
+  {{ ui.csrf_input() }}
+  <div><label for="name">New programme</label><input id="name" name="name" maxlength="120" required placeholder="Advanced"></div>
+  <button class="btn-primary" type="submit">Add the programme</button>
+</form>
+{% endif %}
+
+<nav class="tabs" aria-label="Which programmes">
+  <a href="/programmes" {% if not hidden %}class="current" aria-current="page"{% endif %}>Can be chosen</a>
+  <a href="/programmes?hidden=1" {% if hidden %}class="current" aria-current="page"{% endif %}>Hidden ({{ hidden_count }})</a>
+</nav>
+{% if hidden %}<p class="muted">Hidden programmes can't be chosen for a class. Classes that already have one keep it.
+  Open one and tick "Can be chosen" to bring it back.</p>{% endif %}
+
+{% if rows %}
+<table class="table">
+  <thead><tr><th>Order</th><th>Programme</th><th>Web address</th><th>Classes (live)</th></tr></thead>
+  <tbody>{% for r in rows %}
+    <tr>
+      <td>{{ r.level.sort_order }}</td>
+      <td><a href="/programmes/{{ r.level.id }}"><strong>{{ r.level.label }}</strong></a></td>
+      <td>{% if r.level.slug %}/{{ r.level.slug }}{% else %}<span class="muted">Not set</span>{% endif %}</td>
+      <td>{{ r.classes }} ({{ r.live_classes }})</td>
+    </tr>
+  {% endfor %}</tbody>
+</table>
+{% else %}{{ ui.empty('No hidden programmes.' if hidden else 'No programmes yet. Add one above.') }}{% endif %}
+{% endblock %}

@@ -82,7 +82,7 @@ HEAD_STAGES = {"off_the_top": "Taken off the top", "share": "A share of what is 
 COLLECTION_KINDS = {"programme": "Class", "album": "Music album", "playlist": "Customer playlist",
                     "video_playlist": "Free video playlist",
                     "gallery": "Gallery", "collection": "Collection", "project": "Project",
-                    "category": "Dance form page"}
+                    "category": "Art form or topic page"}
 
 
 def label(mapping: dict, value) -> str:

@@ -116,7 +116,7 @@ jobs:
                       "class_teacher_from_links", "class_dance_class", "class_dance_workshop",
                       "class_culture_class", "album_made_free", "class_audio", "free_class_to_playlist",
                       "live_date_set", "person_page_published", "trailer_link_moved",
-                      "page_made_a_section", "latest_from_old_site"):
+                      "page_made_a_section", "latest_from_old_site", "programme_address_set", "leftover_hidden"):
               assert counts.get(key), f"the second load loaded no {key}"
           PY
           # It must refuse to run twice.
