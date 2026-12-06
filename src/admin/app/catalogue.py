@@ -152,7 +152,7 @@ def create_media(db: Session, actor: Account, title: str, data: dict) -> Item:
     check_link(data["source"], data["external_ref"])
     if data["media_type"] == "photo" and not data.get("alt_text"):
         raise ValidationError("Describe the photo for people who can't see it.")
-    item = items.create_item(db, actor, "media", title, status="published", visibility="public")
+    item = items.create_item(db, actor, "media", title, status="draft", visibility="public")
     db.add(Media(item_id=item.id, **{k: v for k, v in data.items()}))
     log_change(db, item, actor, {"title": (None, item.title), "link": (None, data["external_ref"])}, action="create")
     db.commit()
@@ -167,21 +167,24 @@ def get_media(db: Session, item_id: int) -> tuple[Item, Media]:
     return item, media
 
 
-def update_media(db: Session, actor: Account, item: Item, media: Media, title: str, status: str, data: dict) -> dict:
-    from app.content import STATUS_LABELS, require_choice, require_text
+def update_media(db: Session, actor: Account, item: Item, media: Media, title: str, data: dict) -> dict:
+    """Title and file details. Saving never publishes: that is the Publish card."""
+    from app.content import require_text
     if media.source == "upload":
         data.pop("source", None)
         data.pop("external_ref", None)
     else:
         check_link(data["source"], data["external_ref"])
     title = require_text(title, "Title", 255)
-    status = require_choice(status, STATUS_LABELS, "a status")
     changed = apply(media, data)
-    for name, value in (("title", title), ("status", status)):
-        if getattr(item, name) != value:
-            changed[name] = (getattr(item, name), value)
-            setattr(item, name, value)
+    if item.title != title:
+        changed["title"] = (item.title, title)
+        item.title = title
     log_change(db, item, actor, changed)
+    if "source" in changed and media.media_type == "video":
+        from app.classes import sync_trailers
+        db.flush()
+        sync_trailers(db, item.id)
     db.commit()
     return changed
 

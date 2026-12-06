@@ -86,6 +86,8 @@ class Contributor(Base):
     contributor_type: Mapped[str] = mapped_column(String(20))
     display_name: Mapped[str] = mapped_column(String(255))
     status: Mapped[str] = mapped_column(String(20), default="active")
+    profile_status: Mapped[str] = mapped_column(String(10), default="draft")
+    published_from: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
 
@@ -138,7 +140,7 @@ class DimCategory(Base):
 
 
 class DimClassArea(Base):
-    """A section of classes in the admin: Dance classes, Music classes, Culture classes, and any added later."""
+    """A section of the catalogue in the admin: Dance classes, Music classes, Culture, and any added later."""
     __tablename__ = "dim_class_area"
 
     id: Mapped[int] = mapped_column(SmallId, primary_key=True, autoincrement=True)
@@ -147,6 +149,7 @@ class DimClassArea(Base):
     short_label: Mapped[str] = mapped_column(String(40))
     category_domain: Mapped[str] = mapped_column(String(30))
     category_label: Mapped[str] = mapped_column(String(40), default="Category")
+    audio_download_after_days: Mapped[int] = mapped_column(SmallInteger, default=14)
     sort_order: Mapped[int] = mapped_column(SmallInteger, default=0)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
@@ -241,7 +244,8 @@ class Item(Base):
 
 
 class Collection(Base):
-    """A grouping. kind: programme (a class), album, playlist, gallery, collection, project, category."""
+    """A grouping. kind: programme (a class), album, playlist, gallery, collection, project, category,
+    video_playlist (free videos)."""
     __tablename__ = "cnt_collection"
 
     item_id: Mapped[int] = mapped_column(BigId, ForeignKey("cnt_item.id"), primary_key=True)
@@ -251,13 +255,13 @@ class Collection(Base):
     format: Mapped[str] = mapped_column(String(10), default="class")
     delivery_mode: Mapped[str | None] = mapped_column(String(10), nullable=True)
     venue: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    audio_download_after_days: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     parent_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("cnt_collection.item_id"), nullable=True)
     level_id: Mapped[int | None] = mapped_column(SmallId, ForeignKey("dim_level.id"), nullable=True)
     category_id: Mapped[int | None] = mapped_column(SmallId, ForeignKey("dim_category.id"), nullable=True)
     starts_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     ends_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     max_participants: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    trailer_item_id: Mapped[int | None] = mapped_column(BigId, nullable=True, unique=True)
 
 
 class Media(Base):
@@ -305,9 +309,21 @@ class ContentSection(Base):
     item_id: Mapped[int] = mapped_column(BigId, ForeignKey("cnt_item.id"))
     section_type_id: Mapped[int] = mapped_column(SmallId, ForeignKey("dim_section_type.id"))
     title: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    heading_level: Mapped[int] = mapped_column(SmallInteger, default=1)  # 1 heading, 2 sub-heading
     html_text: Mapped[str] = mapped_column(Text)
     markdown_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     display_order: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class Latest(Base):
+    """The hand-picked Latest list on the website (classes, workshops and webinars)."""
+    __tablename__ = "cnt_latest"
+
+    item_id: Mapped[int] = mapped_column(BigId, ForeignKey("cnt_item.id"), primary_key=True)
+    display_order: Mapped[int] = mapped_column(SmallInteger, default=0)
+    show_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    added_by: Mapped[int | None] = mapped_column(BigId, ForeignKey("usr_accounts.id"), nullable=True)
+    added_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
 
 class ItemMedia(Base):

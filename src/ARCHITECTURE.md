@@ -508,6 +508,8 @@ Prefixes group the tables: `usr_` people and access, `cnt_` content, `dim_` fixe
 | [db/ddl/016_admin_indexes.sql](db/ddl/016_admin_indexes.sql) | No new tables: indexes on the columns the admin lists sort by (newest first) | Every list page and the sales reports |
 | [db/ddl/017_media_roles.sql](db/ddl/017_media_roles.sql) | No new tables: `cnt_item_media` can also hold a video, a trailer or an extra image | Images tab on every item |
 | [db/ddl/018_class_sections.sql](db/ddl/018_class_sections.sql) | Class sections (`dim_class_area`); a class's section, format (class, workshop, webinar), how a workshop is attended and its venue; category kinds become text | Dance, Music and Culture classes, Workshops, Free, Settings > Lists > Class sections |
+| [db/ddl/020_catalogue_review.sql](db/ddl/020_catalogue_review.sql) | Free video playlists (`cnt_collection.kind = 'video_playlist'`); the wait before buyers can download a class's practice audio (per section, 14 days, and per class); a class's single trailer column goes (a class can have several trailers); "Culture classes" named Culture; teacher and artist pages get a publish state and date | Audio tab, Free, Publish card, Settings > Lists > Class sections |
+| [db/ddl/021_second_review.sql](db/ddl/021_second_review.sql) | Headings and smaller headings in titled sections (`heading_level`); the hand-picked Latest list (`cnt_latest`) | Latest, an article's sections, a class's Latest card |
 
 `cnt_item` is the one table every piece of content has a row in (a class or course, a video
 or track, an article, a product), with its kind, slug, title, status
@@ -571,7 +573,62 @@ are in `db/class_sections.py`; the second load runs them at its end, and
 `dim_class_area`, so a superadmin adds a section (say, Yoga classes) in Settings > Lists > Class
 sections, with the kind of category its classes use, and it appears in the sidebar, in Free and in the
 class form at once. Workshops and webinars are a class's format, listed together under Workshops
-whatever their section. Free is not a flag: it is any class or album whose current price is free.
+whatever their section.
+
+**Free.** A class is never free, in any section: the Pricing tab refuses Free for a class (workshops
+and webinars can be free). Paid is a property of the class, not of its videos: its lessons are on
+Vimeo and only buyers watch them. Its only free part is its trailers: the class's YouTube videos, as
+many as it needs. So in a class a video is a trailer exactly when it is on YouTube; there is nothing
+to tick, and `cnt_membership.is_preview` is kept in step with the video's source for the site.
+Free content is free videos on YouTube, grouped in free video playlists, each in a section; a
+playlist takes only YouTube videos. Free lists a section's free videos and playlists, plus any free
+workshop or webinar; and free albums, whose current price is free.
+
+**Publishing.** Saving never publishes. Every item on the site has a Publish card (`app/publishing.py`):
+Publish now, Schedule for a date and time, or Unpublish; teacher and artist pages too (their own
+`profile_status`, apart from `status`, which says whether they can be credited). The public site must
+show a catalogue item only when
+`status = 'published' AND (published_from IS NULL OR published_from <= now) AND (published_to IS NULL OR published_to > now)`,
+with now in India time: publish dates are India time (Asia/Kolkata), like workshop dates and the old
+site's dates. A future `published_from` is a scheduled item, which goes live by itself, with no
+background job. An empty `published_from` on a live item means the old site kept no date.
+
+**A class's videos.** Each class has its own videos: a new one is added on the Videos tab with its
+title and link (Vimeo for a lesson, YouTube for a trailer), or copied from another class, which
+makes a separate video with the same title and link. A new video is live with its class when the
+class is live, otherwise Not live until the class is published.
+
+**Music.** The sidebar says Music. An album has tracks (members) and videos (`cnt_item_media` role
+`video`, in order), which are YouTube links and free to watch. An album that was never sold can be
+deleted; one that was sold can be removed from the site.
+
+**Latest.** The website's Latest list is hand-picked (`cnt_latest`, `app/latest.py`): classes,
+workshops and webinars, in the order chosen, each with an optional show-until date (India time). The
+site shows an entry only while its class is live and before its show-until date. It replaced the
+old site's What's new list.
+
+**Long articles.** An article's text after its opening is titled sections; a section is a heading
+(`heading_level` 1) or a smaller heading under the one before (2). The old site's Gita Govinda pages
+(a top page, three articles, their sub-pages and sub-sub-pages) became three articles with headings
+and smaller headings; the top page's text is the Gita Govinda collection's introduction.
+The public site must redirect the old addresses (`gita-govinda/epic/...`, one per old page) to the
+right article, and to the heading within it: each old page is still a row in `cnt_item` (deleted,
+with its `legacy_id` in `tb_pages` and its old address as the slug), and its section has the old
+page's title.
+
+**Class audio.** A class's practice audio is media (type audio) linked with role `audio`, in order.
+Buyers listen at once and can download from `audio_download_after_days` after buying: the class's
+own number, else its section's (14). The public site enforces the wait from the purchase date.
+
+The first catalogue review (2026-12-06) is applied to the loaded data by `db/catalogue_review.py`:
+the second load runs it at its end, and `db/repair_catalogue_review.py` on a database loaded
+before it. It moves the audio the first loads attached to videos (they read `tb_music.item_type` 1,
+a programme, as a video), turns the old free classes and the free Culture class "India: Our
+Heritage, Our Pride" into free video playlists, deletes the Neela Varnam draft, sets live dates from
+the old site, publishes the teacher and artist pages that were public, and gives each class trailer
+its YouTube link (the old site kept it in `tb_video`'s trailer field, so the first loads made each
+trailer a video with no link). The second review (same day, same script) turns the old site's
+long pages into articles with headings (above) and copies the old What's new list into Latest.
 
 The rules behind both loads are in `studio/docs/content-model.md`, section 6.
 

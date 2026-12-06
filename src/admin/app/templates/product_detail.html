@@ -6,7 +6,7 @@
 <p><a href="/products">&larr; All products</a></p>
 <div class="heading-row"><div>
   <h1>{{ item.title }}</h1>
-  <p class="lead">Product · {{ product.sku }} · {{ ui.status_badge(item.status) }}</p>
+  <p class="lead">Product · {{ product.sku }} · {{ ui.item_badge(item) }}</p>
 </div></div>
 {{ ui.tabs(base, tabs, tab) }}
 <div class="class-layout">
@@ -28,6 +28,9 @@
 {% if tab == 'reviews' %}{{ t.reviews_tab(item) }}{% endif %}
 {% if tab == 'history' %}{{ t.history_tab(item) }}{% endif %}
 </section>
-<aside class="class-side">{{ ui.checklist(checks, 'Before this product can go live') }}</aside>
+<aside class="class-side">
+  {{ ui.publish_card('/items/' ~ item.id ~ '/publish', request.url.path ~ ('?' ~ request.url.query if request.url.query else ''), publishing, publish_blockers, videos_not_live, 'this product', india_now) }}
+  {{ ui.checklist(checks, 'Before this product can go live') }}
+</aside>
 </div>
 {% endblock %}

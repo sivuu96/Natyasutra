@@ -61,7 +61,7 @@
   <select id="teacher" name="teacher"><option value="">Any</option>
     {% for t in teachers %}<option value="{{ t.id }}" {% if teacher == t.id|string %}selected{% endif %}>{{ t.display_name }}</option>{% endfor %}
   </select></div>
-  <label class="check"><input type="checkbox" name="free" value="1" {% if free %}checked{% endif %}> Free only</label>
+  {% if workshops %}<label class="check"><input type="checkbox" name="free" value="1" {% if free %}checked{% endif %}> Free only</label>{% endif %}
   <button class="btn-primary" type="submit">Show</button>
 </form>
 
@@ -85,7 +85,7 @@
       <td>{{ r.teacher or '—' }}</td>
       <td>{% if r.free %}<span class="badge badge-ready">Free</span>{% else %}{{ r.price }}{% endif %}</td>
       {% if not workshops %}<td>{{ r.video_count }}</td>{% endif %}
-      <td>{{ ui.status_badge(r.item.status) }}</td>
+      <td>{{ ui.item_badge(r.item) }}</td>
       {% if not workshops %}<td>{% if r.ready %}<span class="badge badge-ready">Ready</span>{% else %}<span class="muted">Missing: {{ r.missing|join(', ')|lower }}</span>{% endif %}</td>{% endif %}
     </tr>
   {% endfor %}

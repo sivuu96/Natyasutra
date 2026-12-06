@@ -266,6 +266,11 @@ Expected output on dev: `Applied: 001_auth.sql, 002_content.sql, 003_seed.sql`, 
   workshops, workshops without dates and free albums with no price. After the deploy has applied
   `018_class_sections.sql`, `db/repair_class_sections.py` fixes all of it (rules in
   `db/class_sections.py`; a second run changes nothing). Request file action: `repair-class-sections`.
+- A database loaded before the first catalogue review (dev, 2026-12-06) has each class's practice
+  audio on an unrelated video, free classes listed as dance classes, class trailers with no video
+  link, no live dates, every Gita Govinda sub-page as its own article and an empty Latest list. After the
+  deploy has applied `020_catalogue_review.sql` and `021_second_review.sql`, `db/repair_catalogue_review.py` fixes it (rules in
+  `db/catalogue_review.py`; a second run changes nothing). Request file action: `repair-catalogue-review`.
 - To change a staff member's role when nobody can sign in as a superadmin, edit `SEED_ADMINS` in
   `db/migrate_legacy.py` and request `seed-admins` (runs `db/seed_admins.py`). It adds missing
   accounts and roles and never takes a role away; to remove one, use `/admins`.

@@ -40,7 +40,7 @@
       <td>{{ counts.get(item.id, 0) }}</td>
       {% if summaries %}<td>{{ summaries.get(item.id, '') }}</td>{% endif %}
       <td>{% if c.starts_at %}{{ c.starts_at|day }}{% if c.ends_at %} – {{ c.ends_at|day }}{% endif %}{% else %}—{% endif %}</td>
-      <td>{{ ui.status_badge(item.status) }}</td>
+      <td>{{ ui.item_badge(item) }}</td>
     </tr>
   {% endfor %}
   </tbody>

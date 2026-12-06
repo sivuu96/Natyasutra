@@ -9,13 +9,13 @@
 <div class="heading-row">
   <div>
     <h1>{{ item.title }}</h1>
-    <p class="lead">{{ ui.status_badge(item.status) }} &nbsp; {{ price_summary }}{% if teacher %} · {{ teacher.display_name }}{% endif %}
+    <p class="lead">{{ ui.item_badge(item) }} &nbsp; {{ price_summary }}{% if teacher %} · {{ teacher.display_name }}{% endif %}
       · {{ area.short_label if area else 'No section' }} {{ format_labels[collection.format]|lower }}{% if collection.delivery_mode %}, {{ mode_labels[collection.delivery_mode]|lower }}{% endif %}
       {% if is_free %}<span class="badge badge-ready">Free</span>{% endif %}</p>
   </div>
 </div>
 
-{{ ui.tabs(base, tabs, tab, {'videos': videos|length}) }}
+{{ ui.tabs(base, tabs, tab, {'videos': videos|length, 'audio': audio|length}) }}
 
 <div class="class-layout">
 <section class="class-main">
@@ -27,7 +27,7 @@
   <input id="title" name="title" value="{{ item.title }}" maxlength="255" required>
   <label for="short_description">Short description (shown on the class card, up to 500 characters)</label>
   <textarea id="short_description" name="short_description" rows="2" maxlength="500">{{ item.short_description or '' }}</textarea>
-  <label for="description">Full description (plain text. Leave a blank line between paragraphs.)</label>
+  <label for="description">Opening description (plain text. Leave a blank line between paragraphs.) The longer description is in the sections below.</label>
   <textarea id="description" name="description" rows="8" maxlength="5000">{{ description }}</textarea>
   <div class="two-up">
     <div class="field"><label for="area_id">Section</label>
@@ -62,13 +62,13 @@
       <p class="hint">Choose one from the class's section.</p></div>
   </div>
   <div class="two-up">
-    <div class="field"><label for="status">Is it live on the site?</label>
-      <select id="status" name="status">{% for code, text in status_labels.items() %}<option value="{{ code }}" {% if item.status == code %}selected{% endif %}>{{ text }}</option>{% endfor %}</select></div>
     <div class="field"><label for="visibility">Who can see it?</label>
       <select id="visibility" name="visibility">{% for code, text in visibility_labels.items() %}<option value="{{ code }}" {% if item.visibility == code %}selected{% endif %}>{{ text }}</option>{% endfor %}</select></div>
   </div>
   {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save details</button></div>{% endif %}
 </form>
+
+{{ t.sections_block(item, sections) }}
 
 <h2>Live class dates (for workshops and live batches)</h2>
 <form method="post" action="/items/{{ item.id }}/schedule" class="card stack">
@@ -82,12 +82,12 @@
 <h2>Remove or delete this class</h2>
 <div class="card stack">
   {% if item.status != 'archived' %}
-  <p><strong>Remove from the site</strong> hides the class from visitors. It is kept, with its history and sales,
-    and can be brought back by changing "Is it live on the site?".</p>
+  <p><strong>Remove from the site</strong> hides the class from visitors and from the class lists (it moves to Removed).
+    It is kept, with its history and sales, and can be brought back by publishing it again.</p>
   <div>{{ ui.post_button('/classes/' ~ item.id ~ '/remove', 'Remove from the site', 'btn-danger',
          'Remove this class from the site? It is kept and can be brought back.') }}</div>
   {% else %}
-  <p>This class is removed from the site. To bring it back, change "Is it live on the site?" above and save.</p>
+  <p>This class is removed from the site. To bring it back, publish it again.</p>
   {% endif %}
   {% if delete_blockers %}
   <p class="muted">It can't be deleted because it has {{ delete_blockers|join(', ') }}. Removing it keeps those
@@ -104,10 +104,10 @@
 
 {% if tab == 'videos' %}
 <h2>Videos in this class</h2>
-<p class="muted">Videos appear to visitors in this order. A free preview can be watched without buying. The trailer is the video shown first on the class page.</p>
+<p class="muted">Videos appear to visitors in this order. The class is paid: its lessons are on Vimeo and only buyers can watch them. Its YouTube videos are its trailers, free for anyone. A class can have several trailers.</p>
 {% if videos %}
 <table class="table">
-  <thead><tr><th>#</th><th>Video</th><th>Free preview</th><th>Trailer</th><th>Move</th><th></th></tr></thead>
+  <thead><tr><th>#</th><th>Video</th><th>Type</th><th>Move</th><th></th></tr></thead>
   <tbody>
   {% for v in videos %}
     <tr>
@@ -120,13 +120,9 @@
         </form>
         <a class="small" href="/media/{{ v.item.id }}">Open in the library</a>
       </td>
-      <td>
-        <form method="post" action="/classes/{{ item.id }}/videos/{{ v.item.id }}/preview" class="inline">
-          {{ ui.csrf_input() }}
-          <button class="{{ 'btn-on' if v.is_preview else 'btn' }}" type="submit">{{ 'Free preview: on' if v.is_preview else 'Make free preview' }}</button>
-        </form>
-      </td>
-      <td>{% if v.is_trailer %}<span class="badge badge-ready">Trailer</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td>{% if v.is_trailer %}<span class="badge badge-ready">Trailer</span> <span class="muted small">YouTube, free</span>
+          {% elif v.source == 'vimeo' %}Lesson <span class="muted small">Vimeo, paid</span>
+          {% else %}<span class="badge badge-draft">No video link</span> <span class="muted small">Add its Vimeo or YouTube link in the library</span>{% endif %}</td>
       <td class="nowrap">
         <form method="post" action="/classes/{{ item.id }}/videos/{{ v.item.id }}/move" class="inline">
           {{ ui.csrf_input() }}<input type="hidden" name="direction" value="up">
@@ -141,7 +137,7 @@
         <form method="post" action="/classes/{{ item.id }}/videos/{{ v.item.id }}/remove" class="inline"
               onsubmit="return confirm('Remove this video from the class? The video itself is kept.');">
           {{ ui.csrf_input() }}
-          <button class="btn-danger" type="submit">Remove from class</button>
+          <button class="btn-danger" type="submit">Remove</button>
         </form>
       </td>
     </tr>
@@ -149,36 +145,97 @@
   </tbody>
 </table>
 
-<form method="post" action="/classes/{{ item.id }}/trailer" class="card stack">
-  {{ ui.csrf_input() }}
-  <label for="trailer">Trailer</label>
-  <div class="inline-row">
-    <select id="trailer" name="video_id"><option value="">No trailer</option>
-      {% for v in videos %}<option value="{{ v.item.id }}" {% if v.is_trailer %}selected{% endif %}>{{ v.item.title }}</option>{% endfor %}
-    </select>
-    <button class="btn-primary" type="submit">Save trailer</button>
-  </div>
-  <p class="muted">Each video can be the trailer for one class only.</p>
-</form>
 {% else %}
 {{ ui.empty('This class has no videos yet. Add one below.') }}
 {% endif %}
 
+{% if 'programme.update' in perms %}
 <h2>Add a video</h2>
+<form method="post" action="/classes/{{ item.id }}/videos/new" class="card stack">
+  {{ ui.csrf_input() }}
+  <div class="two-up">
+    <div class="stack"><label for="nv-title">Title</label><input id="nv-title" name="title" maxlength="255" required placeholder="Part 5 - Teermanam"></div>
+    <div class="stack"><label for="nv-url">Link</label><input id="nv-url" name="url" type="url" maxlength="500" required placeholder="https://vimeo.com/..."></div>
+  </div>
+  <p class="hint">A Vimeo link is a paid lesson. A YouTube link is a free trailer. {% if item.status == 'published' %}The class is live, so the video goes live with it.{% else %}It goes live when you publish the class.{% endif %}</p>
+  <div class="actions"><button class="btn-primary" type="submit">Add video</button></div>
+</form>
+
+<h2>Copy a video from another class</h2>
 <form method="get" action="/classes/{{ item.id }}" class="filters">
   <input type="hidden" name="tab" value="videos">
-  <div><label for="vq">Search for a video by title</label><input id="vq" name="q" type="search" value="{{ video_q }}"></div>
+  <div><label for="from_class">Class</label>
+    <select id="from_class" name="from_class"><option value="">Choose a class</option>
+      {% for c in other_classes %}<option value="{{ c.id }}" {% if from_class and from_class.id == c.id %}selected{% endif %}>{{ c.title }}</option>{% endfor %}
+    </select></div>
+  <button class="btn" type="submit">Show its videos</button>
+</form>
+{% if from_class %}
+<p class="muted">The copy is a new video for this class, with the same title and link. Changing one never changes the other.</p>
+<table class="table"><tbody>
+  {% for v in from_videos %}
+    <tr><td>{{ loop.index }}</td><td>{{ v.title }}</td>
+      <td>{{ ui.post_button('/classes/' ~ item.id ~ '/videos/copy', 'Copy to this class', 'btn-primary', '', {'video_id': v.id, 'from_class': from_class.id}) }}</td></tr>
+  {% else %}<tr><td class="muted">{{ from_class.title }} has no videos.</td></tr>
+  {% endfor %}
+</tbody></table>
+{% endif %}
+{% endif %}
+{% endif %}
+
+{% if tab == 'audio' %}
+<h2>Practice audio</h2>
+<p class="muted">The music buyers practise to. They can listen as soon as they buy the class, and download the files
+  {{ audio_wait[0] }} day{{ 's' if audio_wait[0] != 1 }} after buying{% if not audio_wait[1] %} (the usual rule for {{ area.label if area else 'classes' }}){% endif %}.</p>
+{% if audio %}
+<table class="table">
+  <thead><tr><th>#</th><th>Audio</th><th>File</th><th>Status</th><th>Move</th><th></th></tr></thead>
+  <tbody>
+  {% for link, a, media in audio %}
+    <tr>
+      <td>{{ loop.index }}</td>
+      <td><a href="/media/{{ a.id }}">{{ a.title }}</a></td>
+      <td class="small">{% if media.external_ref %}<a href="{{ media.external_ref }}" target="_blank" rel="noopener">Open the link</a>{% elif media.storage_key %}{{ media.storage_key.split('/')[-1] }}{% else %}<span class="muted">No file yet</span>{% endif %}</td>
+      <td>{{ ui.item_badge(a) }}</td>
+      <td class="nowrap">{% if 'programme.update' in perms %}
+        {% if not loop.first %}{{ ui.post_button('/classes/' ~ item.id ~ '/audio/' ~ a.id ~ '/move', '↑', 'btn', '', {'direction': 'up'}) }}{% endif %}
+        {% if not loop.last %}{{ ui.post_button('/classes/' ~ item.id ~ '/audio/' ~ a.id ~ '/move', '↓', 'btn', '', {'direction': 'down'}) }}{% endif %}{% endif %}</td>
+      <td>{% if 'programme.update' in perms %}{{ ui.post_button('/classes/' ~ item.id ~ '/audio/' ~ a.id ~ '/remove', 'Remove from class', 'btn-danger', 'Remove this audio from the class? The file stays in the library.') }}{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+{{ ui.empty('This class has no practice audio yet. Add it below.') }}
+{% endif %}
+
+{% if 'programme.update' in perms %}
+<h2>When buyers can download</h2>
+<form method="post" action="/classes/{{ item.id }}/audio/rule" class="card stack">
+  {{ ui.csrf_input() }}
+  <label for="audio-days">Days after buying before the download opens</label>
+  <input id="audio-days" name="days" inputmode="numeric" maxlength="4" value="{{ collection.audio_download_after_days if collection.audio_download_after_days is not none else '' }}"
+         placeholder="{{ audio_wait[0] if not audio_wait[1] else '' }}">
+  <p class="hint">Leave it empty to follow the usual rule{% if area %} for {{ area.label }} ({{ area.audio_download_after_days }} days, set in Settings &gt; Lists &gt; Class sections){% endif %}.</p>
+  <div class="actions"><button class="btn" type="submit">Save</button></div>
+</form>
+
+<h2>Add audio</h2>
+<form method="get" action="/classes/{{ item.id }}" class="filters">
+  <input type="hidden" name="tab" value="audio">
+  <div><label for="aq">Search for an audio file by title</label><input id="aq" name="q" type="search" value="{{ audio_q }}"></div>
   <button class="btn" type="submit">Search</button>
 </form>
-{% if addable %}
+{% if addable_audio %}
 <table class="table"><tbody>
-  {% for v in addable %}
-    <tr><td>{{ v.title }}</td>
-      <td>{{ ui.post_button('/classes/' ~ item.id ~ '/videos/add', 'Add to this class', 'btn-primary', '', {'video_id': v.id}) }}</td></tr>
+  {% for a in addable_audio %}
+    <tr><td>{{ a.title }}</td>
+      <td>{{ ui.post_button('/classes/' ~ item.id ~ '/audio/add', 'Add to this class', 'btn-primary', '', {'audio_id': a.id}) }}</td></tr>
   {% endfor %}
 </tbody></table>
 {% else %}
-<p class="muted">No videos match. Try another search, or <a href="/media/new">add a video to the library</a>.</p>
+<p class="muted">No audio matches. Try another search, or <a href="/media/new">add an audio file to the library</a>.</p>
+{% endif %}
 {% endif %}
 {% endif %}
 
@@ -193,10 +250,17 @@
 </section>
 
 <aside class="class-side">
+  {{ ui.publish_card('/items/' ~ item.id ~ '/publish', request.url.path ~ ('?' ~ request.url.query if request.url.query else ''), publishing, publish_blockers, videos_not_live, 'this class', india_now) }}
+  <div class="card">
+    <h2>Latest</h2>
+    {% if in_latest %}<p>In the Latest list, number {{ in_latest[0] }}.{% if in_latest[1].show_until %} Until {{ in_latest[1].show_until|when }}.{% endif %}</p>
+      <p><a href="/latest">Open the Latest list</a></p>
+      {% if 'programme.publish' in perms %}{{ ui.post_button('/latest/' ~ item.id ~ '/remove', 'Take out of Latest', 'btn', '', {'back': '/classes/' ~ item.id}) }}{% endif %}
+    {% else %}<p class="muted">Not in the Latest list on the website.</p>
+      {% if 'programme.publish' in perms %}{{ ui.post_button('/latest/add', 'Add to Latest', 'btn', '', {'item_id': item.id, 'back': '/classes/' ~ item.id}) }}{% endif %}
+    {% endif %}
+  </div>
   {{ ui.checklist(checks, 'Before this class can go live') }}
-  {% if item.status != 'published' %}
-  <p class="muted">Change "Is it live on the site?" on the Details tab, then save. Going live is blocked until the required checks are complete.</p>
-  {% endif %}
 </aside>
 </div>
 {% endblock %}

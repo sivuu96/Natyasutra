@@ -19,7 +19,7 @@
   <tbody>{% for item, product in paged.rows %}
     <tr><td><a href="/products/{{ item.id }}"><strong>{{ item.title }}</strong></a></td><td>{{ product.sku }}</td>
       <td>{{ summaries.get(item.id) }}</td><td>{{ (product.weight_g ~ ' g') if product.weight_g else '—' }}</td>
-      <td>{{ ui.status_badge(item.status) }}</td></tr>
+      <td>{{ ui.item_badge(item) }}</td></tr>
   {% endfor %}</tbody>
 </table>
 {{ ui.pager(paged) }}

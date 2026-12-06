@@ -16,9 +16,9 @@ def editor(db, refs):
     return make_account(db, "anitha@invis.in", "admin")
 
 
-def test_a_latest_update_needs_no_source(db, editor, refs):
-    item = svc.create_article(db, editor, BASE)
-    assert item.kind == "article" and item.status == "published"
+def test_a_latest_update_needs_no_source_and_saving_never_publishes(db, editor, refs):
+    item = svc.create_article(db, editor, BASE)  # BASE still says published: it is ignored
+    assert item.kind == "article" and item.status == "draft"
     assert db.get(Article, item.id).source_name is None
 
 

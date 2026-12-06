@@ -16,11 +16,11 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import auth, content, fmt, perms
+from app import auth, content, fmt, perms, publishing
 from app import classes as classes_svc
 from app.db import get_db
 from app.forms import as_text
-from app.items import text_from_html as items_text_from_html
+from app.items import HEADING_LEVELS, section_text, text_from_html as items_text_from_html
 from app.models import Account, AdminAction
 from app.security import csrf_matches, new_csrf_token
 
@@ -40,6 +40,8 @@ def _static_url(name: str) -> str:
 templates.env.globals["admin_css"] = _static_url("admin.css")
 templates.env.globals["admin_js"] = _static_url("admin.js")
 templates.env.globals.update(
+    pub_state=lambda item: publishing.state(item.status, item.published_from, item.published_to),
+    PUBLISH_LABELS=publishing.STATE_LABELS,
     status_label=content.label_for_status,
     kind_label=content.label_for_kind,
     STATUS_LABELS=content.STATUS_LABELS,
@@ -51,8 +53,10 @@ templates.env.globals.update(
     WHEN_LABELS=classes_svc.WHEN_LABELS,
     as_text=as_text,
     text_from_html=items_text_from_html,
+    section_text=section_text,
+    HEADING_LEVELS=HEADING_LEVELS,
     TAB_LABELS={
-        "details": "Details", "videos": "Videos", "members": "Contents", "pricing": "Pricing", "images": "Images",
+        "details": "Details", "videos": "Videos", "audio": "Audio", "members": "Contents", "pricing": "Pricing", "images": "Images",
         "people": "People", "categories": "Categories", "more": "More", "sales": "Sales", "reviews": "Reviews",
         "history": "History", "profile": "Profile", "biography": "Biography and links", "forms": "Dance forms",
         "work": "Credited on", "bank": "Bank", "login": "Site login", "orders": "Orders", "access": "Access",

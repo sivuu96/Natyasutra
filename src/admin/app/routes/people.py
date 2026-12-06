@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
-from app import items
+from app import items, publishing
 from app import people as svc
 from app.content import ValidationError
 from app.db import get_db
@@ -67,6 +67,7 @@ def person_detail(request: Request, person_id: int, tab: str = "profile",
         tab = "profile"
     detail = svc.contributor_detail(db, person)
     return page(request, "person_detail.html", me=me, tab=tab, tabs=PERSON_TABS, base=f"/people/{person.id}",
+                publishing=publishing.of_person(person), india_now=publishing.india_now(),
                 fields=svc.contributor_fields(), values=values_from(person, svc.contributor_fields()),
                 profile_fields=svc.profile_fields(), profile_values=values_from(detail["profile"], svc.profile_fields()),
                 dance_forms=items.categories(db, "dance"), SOCIAL_TYPES=svc.SOCIAL_TYPES,
@@ -76,6 +77,18 @@ def person_detail(request: Request, person_id: int, tab: str = "profile",
 def _person_action(request, db, person_id, tab, fn, ok, permission_ok=True):
     person = _person(db, person_id)
     return run(request, db, f"/people/{person_id}?tab={tab}", lambda: fn(person), ok)
+
+
+@router.post("/people/{person_id}/publish")
+def person_publish(request: Request, person_id: int, form: FormData = Depends(posted),
+                   me: Account = Depends(require("contributor.update")), db: Session = Depends(get_db)):
+    """Their page on the site: publish now, schedule, or unpublish. Separate from Active, which
+    says whether they can be credited."""
+    person = db.get(Contributor, person_id)
+    if person is None:
+        raise not_found("person")
+    return run(request, db, f"/people/{person_id}", lambda: publishing.publish_person(db, person, form),
+               lambda message: message)
 
 
 @router.post("/people/{person_id}/profile")

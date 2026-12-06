@@ -4,7 +4,7 @@
 {% block content %}
 <h1>Catalogue health</h1>
 <p class="lead">What is live, what is not ready, and what needs fixing.</p>
-<table class="table"><thead><tr><th>Kind</th><th>Not ready</th><th>Waiting for review</th><th>Live</th><th>Removed</th><th>All</th></tr></thead><tbody>
+<table class="table"><thead><tr><th>Kind</th><th>Not live</th><th>Waiting for review</th><th>Live</th><th>Removed</th><th>All</th></tr></thead><tbody>
   {% for kind, row in kinds|dictsort %}<tr><td>{{ label(COLLECTION_KINDS, kind) if kind in COLLECTION_KINDS else kind_label(kind) }}</td>
     <td>{{ row.draft }}</td><td>{{ row.review }}</td><td>{{ row.published }}</td><td>{{ row.archived }}</td><td>{{ row.total }}</td></tr>{% endfor %}
 </tbody></table>

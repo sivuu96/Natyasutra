@@ -69,6 +69,52 @@
 
 {% macro status_badge(status) -%}<span class="badge badge-{{ status }}">{{ status_label(status) }}</span>{%- endmacro %}
 
+{# Live, Scheduled, Not live, Finished showing or Removed: what the site shows now. #}
+{% macro item_badge(item) -%}{% set s = pub_state(item) %}<span class="badge badge-{{ s }}"{% if s == 'scheduled' %} title="Goes live {{ item.published_from|when }} (India time)"{% endif %}>{{ PUBLISH_LABELS[s] }}</span>{%- endmacro %}
+
+{# The Publish card: the only way anything goes live. Needs publish_context() from the route.
+   action: where to post. back: the page to come back to. #}
+{% macro publish_card(action, back, pub, blockers=[], videos_not_live=[], noun='it', india_now=none, perm='programme.publish', with_until=true) -%}
+<div class="card stack publish-card" id="publish">
+  <h2>On the site</h2>
+  <p class="publish-state"><span class="badge badge-{{ pub.state }}">{{ pub.label }}</span>
+    {% if pub.state == 'live' %}Live since {{ pub.since|when if pub.since else 'a date not known' }}.
+    {% elif pub.state == 'scheduled' %}Goes live on {{ pub.since|when }}, India time.
+    {% elif pub.state == 'ended' %}Was shown until {{ pub.until|when }}.
+    {% elif pub.state == 'archived' %}Removed from the site.
+    {% else %}Not on the site. Saving never publishes {{ noun }}.{% endif %}
+    {% if pub.until and pub.state in ('live', 'scheduled') %}Comes off the site on {{ pub.until|when }}.{% endif %}</p>
+  {% if perm in perms %}
+    {% if pub.state != 'live' %}
+    {% if blockers %}<p class="notice notice-error" role="alert">It can't go live yet. Still missing: {{ blockers|map('lower')|join(', ') }}.</p>{% endif %}
+    <form method="post" action="{{ action }}" class="stack">
+      {{ csrf_input() }}<input type="hidden" name="back" value="{{ back }}">
+      <fieldset class="radio-group">
+        <legend>When should it go live?</legend>
+        <label><input type="radio" name="action" value="now" {% if pub.state != 'scheduled' %}checked{% endif %}> Now</label>
+        <label><input type="radio" name="action" value="schedule" {% if pub.state == 'scheduled' %}checked{% endif %}> At a date and time</label>
+      </fieldset>
+      <label for="pub-when">Date and time (India time)</label>
+      <input id="pub-when" name="when" type="datetime-local" value="{{ pub.since|iso if pub.state == 'scheduled' else '' }}"{% if india_now %} min="{{ india_now|iso }}"{% endif %}>
+      {% if with_until %}<label for="pub-until">Take it off the site on (optional)</label>
+      <input id="pub-until" name="until" type="datetime-local" value="{{ pub.until|iso if pub.until else '' }}">{% endif %}
+      {% if videos_not_live %}<label class="check"><input type="checkbox" name="with_videos" value="1" checked>
+        Also publish its {{ videos_not_live|length }} video{{ 's' if videos_not_live|length != 1 }} that {{ 'are' if videos_not_live|length != 1 else 'is' }} not live</label>{% endif %}
+      <div class="actions"><button class="btn-primary" type="submit">{{ 'Change the time' if pub.state == 'scheduled' else 'Publish' }}</button></div>
+    </form>
+    {% endif %}
+    {% if pub.is_on %}
+    <form method="post" action="{{ action }}" class="inline" onsubmit="return confirm({{ ('Take ' ~ noun ~ ' off the site? It becomes Not live, and can be published again.')|tojson|forceescape }});">
+      {{ csrf_input() }}<input type="hidden" name="back" value="{{ back }}"><input type="hidden" name="action" value="unpublish">
+      <button class="btn-danger" type="submit">{{ 'Cancel the schedule' if pub.state == 'scheduled' else 'Unpublish' }}</button>
+    </form>
+    {% endif %}
+  {% else %}
+  <p class="muted">Only a catalogue manager can publish or unpublish.</p>
+  {% endif %}
+</div>
+{%- endmacro %}
+
 {% macro post_button(action, text, cls='btn', confirm='', hidden={}) -%}
 <form method="post" action="{{ action }}" class="inline" {% if confirm %}onsubmit="return confirm({{ confirm|tojson|forceescape }});"{% endif %}>
   {{ csrf_input() }}

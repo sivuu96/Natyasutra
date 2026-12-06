@@ -80,6 +80,7 @@ ROLE_MEDIA_TYPES = {"audio": "audio", "video": "video", "trailer": "video"}
 HEAD_STAGES = {"off_the_top": "Taken off the top", "share": "A share of what is left",
                "from_share": "Taken from a share (for example TDS)"}
 COLLECTION_KINDS = {"programme": "Class", "album": "Music album", "playlist": "Customer playlist",
+                    "video_playlist": "Free video playlist",
                     "gallery": "Gallery", "collection": "Collection", "project": "Project",
                     "category": "Dance form page"}
 

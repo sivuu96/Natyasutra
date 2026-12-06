@@ -120,12 +120,25 @@ def money_input(value: str | None, label: str, required: bool) -> Decimal | None
     return amount.quantize(Decimal("0.01"))
 
 
+def free_not_allowed(db: Session, item: Item) -> None:
+    """A class is never free, in any section. Its lessons are on Vimeo and paid; its only free part is
+    its trailers on YouTube. Free videos go on YouTube, in a free video playlist. Workshops and webinars
+    can be free."""
+    from app.models import Collection
+    collection = db.get(Collection, item.id)
+    if collection is None or collection.kind != "programme" or collection.format != "class":
+        return
+    raise ValidationError("A class can't be free. Its free part is its YouTube trailers; "
+                          "free videos go in a free video playlist.")
+
+
 def set_price(db: Session, item: Item, actor: Account, form: dict[str, str]) -> None:
     access = require_choice(form.get("access"), ACCESS_LABELS, "how customers pay")
     now = datetime.utcnow()
     before_text = price_summary(db, item.id)
 
     if access == "free":
+        free_not_allowed(db, item)
         fresh_inr, fresh_usd = Decimal("0"), None
         validity_value, validity_unit = None, None
     else:

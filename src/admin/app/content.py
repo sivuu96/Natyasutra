@@ -12,9 +12,9 @@ from sqlalchemy.orm import Session
 from app.models import Account, ContentChange, Item
 
 STATUS_LABELS = {
-    "draft": "Not ready",
+    "draft": "Not live",
     "review": "Being checked",
-    "published": "Live on the site",
+    "published": "Live or scheduled",
     "archived": "Removed",
 }
 KIND_LABELS = {

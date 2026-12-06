@@ -4,7 +4,8 @@
 {% block content %}
 <p><a href="/people">&larr; Gurus and artists</a></p>
 <h1>{{ person.display_name }}</h1>
-<p class="lead">{{ label(CONTRIBUTOR_TYPES, person.contributor_type) }} · {{ 'Active' if person.status == 'active' else 'Inactive' }}{% if forms %} · {{ forms|map(attribute=1)|map(attribute='label')|join(', ') }}{% endif %}</p>
+<p class="lead">{{ label(CONTRIBUTOR_TYPES, person.contributor_type) }} · {{ 'Active' if person.status == 'active' else 'Inactive' }} · Page: <span class="badge badge-{{ publishing.state }}">{{ publishing.label }}</span>{% if forms %} · {{ forms|map(attribute=1)|map(attribute='label')|join(', ') }}{% endif %}</p>
+{% if tab == 'profile' %}<div class="class-layout"><section class="class-main">{% endif %}
 {% set shown = tabs|reject('equalto', 'bank')|list if not ('payout.view' in perms or 'bank_details.update' in perms) else tabs %}
 {{ ui.tabs(base, shown, tab, {'work': credited|length, 'bank': banks|length}) }}
 {% set editable = 'contributor.update' in perms %}
@@ -19,6 +20,10 @@
   <div class="two-up">{{ ui.fields(profile_fields[4:], profile_values) }}</div>
   {% if editable %}<div class="actions"><button class="btn-primary" type="submit">Save</button></div>{% endif %}
 </form>
+<p class="muted">Active means they can be credited on classes and albums. Whether their page is on the site is set on the right.</p>
+</section>
+<aside class="class-side">{{ ui.publish_card('/people/' ~ person.id ~ '/publish', '/people/' ~ person.id, publishing, [], [], 'their page', india_now, 'contributor.update', false) }}</aside>
+</div>
 {% endif %}
 
 {% if tab == 'biography' %}
@@ -77,7 +82,7 @@
 {% if tab == 'work' %}
 <h2>Credited on</h2>
 {% if credited %}<table class="table"><thead><tr><th>Title</th><th>Kind</th><th>Status</th></tr></thead><tbody>
-  {% for it, role_id in credited %}<tr><td><a href="{{ credited_urls[it.id] }}">{{ it.title }}</a></td><td>{{ kind_label(it.kind) }}{% if roles.get(role_id) %} · {{ roles[role_id] }}{% endif %}</td><td>{{ ui.status_badge(it.status) }}</td></tr>{% endfor %}
+  {% for it, role_id in credited %}<tr><td><a href="{{ credited_urls[it.id] }}">{{ it.title }}</a></td><td>{{ kind_label(it.kind) }}{% if roles.get(role_id) %} · {{ roles[role_id] }}{% endif %}</td><td>{{ ui.item_badge(it) }}</td></tr>{% endfor %}
 </tbody></table>{% else %}<p class="muted">Not credited on anything yet. Add credits from a class, album or gallery's People tab.</p>{% endif %}
 {% if 'payout.view' in perms %}<p><a class="btn" href="/revenue?person={{ person.id }}">See their earnings</a> <a class="btn" href="/payouts?person={{ person.id }}&status=">See their payouts</a></p>{% endif %}
 {% endif %}

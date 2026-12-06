@@ -101,7 +101,6 @@ def _validate(form: dict[str, str], db: Session) -> dict:
     title = require_text(form.get("title"), "Title", 255)
     short = require_text(form.get("short_description"), "Short summary", 500, required=False)
     body = require_text(form.get("body"), "Article text", 20000, required=False)
-    status = require_choice(form.get("status"), STATUS_LABELS, "a status")
     visibility = require_choice(form.get("visibility"), VISIBILITY_LABELS, "who can see it")
     kind = require_choice(form.get("article_type"), ARTICLE_TYPES, "a type of article")
     source_name = require_text(form.get("source_name"), "Source name", 160, required=False)
@@ -111,7 +110,7 @@ def _validate(form: dict[str, str], db: Session) -> dict:
     related = (form.get("related_class_id") or "").strip()
     related_id = int(related) if related.isdigit() else None
     return {
-        "title": title, "short_description": short or None, "body": body, "status": status,
+        "title": title, "short_description": short or None, "body": body,
         "visibility": visibility, "article_type": kind, "source_name": source_name or None,
         "source_url": source_url, "published_on": _parse_date(form.get("published_on")),
         "related_item_id": related_id,
@@ -125,7 +124,7 @@ def create_article(db: Session, actor: Account, form: dict[str, str]) -> Item:
     while db.execute(select(Item.id).where(Item.kind == "article", Item.slug == slug)).first():
         slug, n = f"{slug_base}-{n}", n + 1
     item = Item(kind="article", slug=slug, title=data["title"], short_description=data["short_description"],
-                status=data["status"], visibility=data["visibility"], created_by=actor.id, updated_by=actor.id)
+                status="draft", visibility=data["visibility"], created_by=actor.id, updated_by=actor.id)
     db.add(item)
     db.flush()
     db.add(Article(item_id=item.id, article_type_id=_type_id(db, data["article_type"]),
@@ -145,14 +144,13 @@ def update_article(db: Session, item: Item, article: Article, actor: Account, fo
     data = _validate(form, db)
     code_now = db.execute(select(DimArticleType.code).where(DimArticleType.id == article.article_type_id)).scalar()
     before = {
-        "title": item.title, "short_description": item.short_description or "", "status": item.status,
+        "title": item.title, "short_description": item.short_description or "",
         "visibility": item.visibility, "article_type": code_now, "source_name": article.source_name or "",
         "source_url": article.source_url or "", "published_on": article.published_on,
         "related_item_id": article.related_item_id, "body": _body_text(db, item.id),
     }
     item.title = data["title"]
     item.short_description = data["short_description"]
-    item.status = data["status"]
     item.visibility = data["visibility"]
     article.article_type_id = _type_id(db, data["article_type"])
     article.source_name = data["source_name"]
@@ -173,7 +171,7 @@ def update_article(db: Session, item: Item, article: Article, actor: Account, fo
         db.delete(section)
 
     after = {
-        "title": data["title"], "short_description": data["short_description"] or "", "status": data["status"],
+        "title": data["title"], "short_description": data["short_description"] or "",
         "visibility": data["visibility"], "article_type": data["article_type"],
         "source_name": data["source_name"] or "", "source_url": data["source_url"] or "",
         "published_on": data["published_on"], "related_item_id": data["related_item_id"],

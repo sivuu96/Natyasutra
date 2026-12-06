@@ -117,7 +117,7 @@ def migrate_accounts(legacy: Connection, target: Connection, rep: Report) -> int
 # Staff who sign in to the admin by emailed PIN, added in addition to the legacy admin.
 # Sign-in is by PIN, so no password is set.
 SEED_ADMINS = {
-    "sudheesh@invis.in": "superadmin",
+    "sudheesh@invis.in": "admin",
     "anitha@invis.in": "superadmin",
     "saju@invis.in": "admin",
 }

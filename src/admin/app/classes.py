@@ -2,18 +2,20 @@
 
 Business rules enforced here:
 - A class can only go live if it has a teacher, at least one live video, and a price.
-  The other checks (description, free preview, trailer, dollar price, cover image) are
-  recommended, not required.
-- One video can be the trailer of at most one class (cnt_collection.trailer_item_id is unique).
-- A trailer must be a video that belongs to the class.
+  The other checks (description, trailer, dollar price, cover image) are recommended, not required.
+- A class is never free (app/pricing.py). Paid is a property of the class, not of its videos: its
+  lessons are on Vimeo and only buyers watch them. Its only free part is its trailers: the class's
+  YouTube videos, as many as it needs. So a video in a class is a trailer exactly when it is on
+  YouTube; cnt_membership.is_preview is kept in step with that (sync_trailers), for the site.
 - Prices need the price.update permission (app/perms.py). Prices themselves are in app/pricing.py.
 - Every change is written to the history, with who made it and what it was before.
 
-Sections: every class sits in one section (dim_class_area): Dance classes, Music classes, Culture
-classes, and any a superadmin adds in Settings > Lists. A section says which categories its classes
+Sections: every class sits in one section (dim_class_area): Dance classes, Music classes, Culture,
+and any a superadmin adds in Settings > Lists. A section says which categories its classes
 use, so a dance class picks a dance form and a music class a music style. A class is also a class, a
 workshop or a webinar. Workshops and webinars are listed together in Workshops, with how people
-attend: online, in person or hybrid. Free classes are the ones whose price is free.
+attend: online, in person or hybrid. Workshops and webinars can be free; classes never are. Free
+videos are free video playlists (app/items.py). Going live is the Publish card (app/publishing.py).
 """
 
 from __future__ import annotations
@@ -29,6 +31,7 @@ from sqlalchemy.orm import Session
 
 from app.content import STATUS_LABELS, VISIBILITY_LABELS, ValidationError, log_change, require_choice, require_text
 from app import pricing
+from app.items import sections as items_sections
 from app.fmt import inr
 from app.models import (
     Account, Collection, Contributor, ContentSection, DimCategory, DimClassArea, DimLevel, DimRole,
@@ -138,12 +141,11 @@ class Facts:
     teacher_id: int | None = None
     videos: int = 0
     live_videos: int = 0
-    previews: int = 0
+    trailers: int = 0
     has_price: bool = False
     has_usd: bool = False
     price: str = "No price yet"
     has_description: bool = False
-    has_trailer: bool = False
     has_cover: bool = False
 
 
@@ -158,14 +160,15 @@ def class_facts(db: Session, ids: list[int]) -> dict[int, Facts]:
             .join(DimRole, DimRole.id == ItemContributor.role_id)
             .where(ItemContributor.item_id.in_(ids), DimRole.code == "primary")):
         facts[item_id].teacher, facts[item_id].teacher_id = name, cid
-    for cid, total, live, previews in db.execute(
+    for cid, total, live, trailers in db.execute(
             select(Membership.collection_item_id, func.count(),
                    func.sum(case((Item.status == "published", 1), else_=0)),
-                   func.sum(case((Membership.is_preview.is_(True), 1), else_=0)))
+                   func.sum(case((Media.source == "youtube", 1), else_=0)))
             .join(Item, Item.id == Membership.item_id)
+            .join(Media, Media.item_id == Item.id)
             .where(Membership.collection_item_id.in_(ids), Item.kind == "media", Item.deleted_at.is_(None))
             .group_by(Membership.collection_item_id)):
-        facts[cid].videos, facts[cid].live_videos, facts[cid].previews = total, int(live or 0), int(previews or 0)
+        facts[cid].videos, facts[cid].live_videos, facts[cid].trailers = total, int(live or 0), int(trailers or 0)
     prices: dict[int, list[Price]] = {}
     for price in db.execute(select(Price).where(Price.item_id.in_(ids), Price.is_active.is_(True))
                             .order_by(Price.price_kind, Price.id)).scalars():
@@ -185,11 +188,8 @@ def class_facts(db: Session, ids: list[int]) -> dict[int, Facts]:
         facts[item_id].has_description = bool((short or "").strip())
     for (item_id,) in db.execute(
             select(ContentSection.item_id).join(DimSectionType, DimSectionType.id == ContentSection.section_type_id)
-            .where(ContentSection.item_id.in_(ids), DimSectionType.code == "description")):
+            .where(ContentSection.item_id.in_(ids), DimSectionType.code.in_(("description", "extra")))):
         facts[item_id].has_description = True
-    for item_id, trailer in db.execute(select(Collection.item_id, Collection.trailer_item_id)
-                                       .where(Collection.item_id.in_(ids))):
-        facts[item_id].has_trailer = trailer is not None
     for (item_id,) in db.execute(select(ItemMedia.item_id).where(ItemMedia.item_id.in_(ids),
                                                                  ItemMedia.role == "cover")):
         facts[item_id].has_cover = True
@@ -212,10 +212,8 @@ def checks_from(f: Facts, collection: Collection | None = None) -> list[Check]:
               "Set the price on the Pricing tab."),
         Check("Has a description", f.has_description, False,
               "Write a short description, so visitors know what the class is about."),
-        Check("Has a free preview lesson", f.previews > 0, False,
-              "Mark one or more videos as a free preview on the Videos tab."),
-        Check("Has a trailer", f.has_trailer, False,
-              "Choose the trailer on the Videos tab."),
+        Check("Has a YouTube trailer", f.trailers > 0, False,
+              "Add the class's trailer, a YouTube video, on the Videos tab. A class can have several."),
         Check("Has a dollar price", f.has_usd, False,
               "Without a dollar price, customers abroad can't buy this class. Add it on the Pricing tab."),
         Check("Has a cover image", f.has_cover, False,
@@ -376,12 +374,14 @@ def class_detail(db: Session, item_id: int) -> dict:
     memberships = {m.item_id: m for m in db.execute(
         select(Membership).where(Membership.collection_item_id == item_id)).scalars()}
     videos = []
+    sources = dict(db.execute(select(Media.item_id, Media.source).join(
+        Membership, Membership.item_id == Media.item_id).where(Membership.collection_item_id == item_id)).all())
     for video in live_videos(db, item_id):
         membership = memberships[video.id]
         videos.append({
             "item": video,
-            "is_preview": bool(membership.is_preview),
-            "is_trailer": collection.trailer_item_id == video.id,
+            "is_trailer": bool(membership.is_preview),
+            "source": sources.get(video.id),
             "order": membership.display_order,
         })
     return {
@@ -392,7 +392,9 @@ def class_detail(db: Session, item_id: int) -> dict:
         "category": _primary_category(db, item_id),
         "level": db.get(DimLevel, collection.level_id) if collection.level_id else None,
         "description": _description_text(db, item_id),
+        "sections": items_sections(db, item_id),
         "videos": videos,
+        "audio": class_audio(db, item_id),
         "prices": active_prices(db, item_id),
         "price_summary": price_summary(db, item_id),
         "options": class_options(db, collection.area_id),
@@ -425,7 +427,7 @@ def create_class(db: Session, actor: Account, title: str, area_id: int | None = 
     if area_id is not None and db.get(DimClassArea, area_id) is None:
         raise ValidationError("Please choose a section from the list.")
     item = Item(kind="collection", slug=_unique_slug(db, title), title=title, status="draft",
-                visibility="hidden", created_by=actor.id, updated_by=actor.id)
+                visibility="public", created_by=actor.id, updated_by=actor.id)
     db.add(item)
     db.flush()
     db.add(Collection(item_id=item.id, kind="programme", area_id=area_id, format=format))
@@ -471,7 +473,6 @@ def update_details(db: Session, item: Item, actor: Account, form: dict[str, str]
     title = require_text(form.get("title"), "Class title", 255)
     short = require_text(form.get("short_description"), "Short description", 500, required=False)
     description = require_text(form.get("description"), "Description", 5000, required=False)
-    status = require_choice(form.get("status"), STATUS_LABELS, "a status")
     visibility = require_choice(form.get("visibility"), VISIBILITY_LABELS, "who can see it")
     level_id = _optional_int(form.get("level_id"), "level")
     teacher_id = _optional_int(form.get("teacher_id"), "teacher")
@@ -494,7 +495,6 @@ def update_details(db: Session, item: Item, actor: Account, form: dict[str, str]
     before = {
         "title": item.title,
         "short_description": item.short_description or "",
-        "status": item.status,
         "visibility": item.visibility,
         "level": collection.level_id,
         "section": collection.area_id,
@@ -515,18 +515,9 @@ def update_details(db: Session, item: Item, actor: Account, form: dict[str, str]
     _set_description(db, item.id, description)
     db.flush()
 
-    if status == "published":
-        missing = missing_for_publish(checklist(db, item.id))
-        if missing:
-            db.rollback()
-            raise ValidationError(
-                "This class can't go live yet. Still missing: " + ", ".join(m.lower() for m in missing) + ".")
-    item.status = status
-
     after = {
         "title": title,
         "short_description": short,
-        "status": status,
         "visibility": visibility,
         "level": level_id,
         "section": area_id,
@@ -554,14 +545,68 @@ def _optional_int(value: str | None, label: str) -> int | None:
 
 # ---------- videos ----------
 
-def addable_videos(db: Session, item_id: int, q: str = "", limit: int = 100) -> list[Item]:
-    member_ids = select(Membership.item_id).where(Membership.collection_item_id == item_id)
-    stmt = (select(Item).join(Media, Media.item_id == Item.id)
-            .where(Media.media_type == "video", Item.kind == "media", Item.deleted_at.is_(None),
-                   Item.id.not_in(member_ids)))
-    if q.strip():
-        stmt = stmt.where(Item.title.like(f"%{q.strip()}%"))
-    return list(db.execute(stmt.order_by(Item.title).limit(limit)).scalars())
+def _video_status(db: Session, class_item: Item) -> tuple[str, datetime | None]:
+    """A new video follows its class: live with it when the class is live, otherwise Not live until
+    the class is published (its Publish card publishes its videos)."""
+    from app.publishing import india_now
+    return ("published", india_now()) if class_item.status == "published" else ("draft", None)
+
+
+def new_video(db: Session, class_item: Item, actor: Account, title: str | None, url: str | None) -> Item:
+    """A new video made for this class: a Vimeo link is a paid lesson, a YouTube link a free trailer.
+    Each class has its own videos."""
+    from app.catalogue import VIMEO, YOUTUBE
+    from app.items import create_item
+    url = (url or "").strip()
+    source = "vimeo" if VIMEO.match(url) else "youtube" if YOUTUBE.match(url) else None
+    if source is None:
+        raise ValidationError("Give a Vimeo link for a lesson (https://vimeo.com/...) or a YouTube link for a "
+                              "trailer (https://www.youtube.com/...).")
+    status, since = _video_status(db, class_item)
+    video = create_item(db, actor, "media", title or "", status=status)
+    video.published_from = since
+    db.add(Media(item_id=video.id, media_type="video", source=source, external_ref=url[:500]))
+    db.flush()
+    log_change(db, video, actor, {"title": (None, video.title), "link": (None, url)}, action="create")
+    add_video(db, class_item, video.id, actor)
+    return video
+
+
+def other_classes(db: Session, class_id: int) -> list[Item]:
+    """Classes, workshops and webinars with videos, to copy a video from."""
+    with_videos = select(Membership.collection_item_id).join(Media, Media.item_id == Membership.item_id).where(
+        Media.media_type == "video")
+    return list(db.execute(
+        select(Item).join(Collection, Collection.item_id == Item.id)
+        .where(Collection.kind == "programme", Item.deleted_at.is_(None), Item.id != class_id,
+               Item.id.in_(with_videos))
+        .order_by(Item.title)).scalars())
+
+
+def copy_video(db: Session, class_item: Item, actor: Account, video_id: int) -> Item:
+    """Copy a video from another class: a new video for this class with the same title and link, so
+    editing one never changes the other."""
+    from app.items import create_item
+    original, media = db.get(Item, video_id), db.get(Media, video_id)
+    in_a_class = db.execute(select(Membership.collection_item_id).join(
+        Collection, Collection.item_id == Membership.collection_item_id)
+        .where(Membership.item_id == video_id, Collection.kind == "programme")).first()
+    if original is None or media is None or media.media_type != "video" or original.deleted_at is not None \
+            or in_a_class is None:
+        raise ValidationError("Please choose a video from the other class's list.")
+    if in_a_class[0] == class_item.id:
+        raise ValidationError("That video is already in this class.")
+    status, since = _video_status(db, class_item)
+    video = create_item(db, actor, "media", original.title, status=status)
+    video.published_from = since
+    video.short_description = original.short_description
+    db.add(Media(item_id=video.id, **{c: getattr(media, c) for c in (
+        "media_type", "source", "external_ref", "storage_key", "mime_type", "width", "height", "duration_s",
+        "alt_text", "track_type_id")}))
+    db.flush()
+    log_change(db, video, actor, {"copied from": (None, f"video {original.id}")}, action="create")
+    add_video(db, class_item, video.id, actor)
+    return video
 
 
 def _video_in_class(db: Session, class_id: int, video_id: int) -> Membership:
@@ -580,7 +625,7 @@ def add_video(db: Session, class_item: Item, video_id: int, actor: Account) -> N
         raise ValidationError("That video is already in this class.")
     next_order = db.execute(select(func.coalesce(func.max(Membership.display_order), 0))
                             .where(Membership.collection_item_id == class_item.id)).scalar_one() + 1
-    db.add(Membership(collection_item_id=class_item.id, item_id=video_id, is_preview=False,
+    db.add(Membership(collection_item_id=class_item.id, item_id=video_id, is_preview=is_trailer(media),
                       display_order=next_order))
     db.flush()
     log_change(db, class_item, actor, {"videos": (None, video.title)})
@@ -613,44 +658,24 @@ def move_video(db: Session, class_item: Item, video_id: int, direction: str, act
     db.commit()
 
 
-def toggle_preview(db: Session, class_item: Item, video_id: int, actor: Account) -> None:
-    membership = _video_in_class(db, class_item.id, video_id)
-    membership.is_preview = not membership.is_preview
-    video = db.get(Item, video_id)
-    log_change(db, class_item, actor, {"free preview": (None, "on" if membership.is_preview else "off"),
-                                       "video": (None, video.title)})
-    db.commit()
+def is_trailer(media: Media) -> bool:
+    """In a class, a YouTube video is a trailer (free, for anyone); every other video is a paid lesson."""
+    return media.source == "youtube"
 
 
-def set_trailer(db: Session, class_item: Item, video_id: int | None, actor: Account) -> None:
-    collection = _collection(db, class_item.id)
-    if video_id is None:
-        before = collection.trailer_item_id
-        collection.trailer_item_id = None
-        log_change(db, class_item, actor, {"trailer": (before, None)})
-        db.commit()
+def sync_trailers(db: Session, video_id: int) -> None:
+    """Keep the trailer mark on every class this video is in in step with where the video is."""
+    media = db.get(Media, video_id)
+    if media is None:
         return
-    _video_in_class(db, class_item.id, video_id)
-    other = db.execute(select(Collection.item_id).where(
-        Collection.trailer_item_id == video_id, Collection.item_id != class_item.id)).scalar()
-    if other is not None:
-        other_title = db.get(Item, other).title
-        raise ValidationError(
-            f"This video is already the trailer for “{other_title}”. "
-            "Remove it as that class's trailer first, or choose another video.")
-    before = collection.trailer_item_id
-    collection.trailer_item_id = video_id
-    video = db.get(Item, video_id)
-    log_change(db, class_item, actor, {"trailer": (before, video.title)})
-    db.commit()
+    for membership in db.execute(select(Membership).join(Collection, Collection.item_id == Membership.collection_item_id)
+                                 .where(Membership.item_id == video_id, Collection.kind == "programme")).scalars():
+        membership.is_preview = is_trailer(media)
 
 
 def remove_video(db: Session, class_item: Item, video_id: int, actor: Account) -> None:
     membership = _video_in_class(db, class_item.id, video_id)
     video = db.get(Item, video_id)
-    collection = _collection(db, class_item.id)
-    if collection.trailer_item_id == video_id:
-        collection.trailer_item_id = None
     db.delete(membership)
     db.flush()
     _renumber(db, class_item.id)
@@ -673,3 +698,93 @@ def rename_video(db: Session, class_item: Item, video_id: int, title: str, actor
 
 def set_price(db: Session, class_item: Item, actor: Account, form: dict[str, str]) -> None:
     pricing.set_price(db, class_item, actor, form)
+
+
+# ---------- practice audio ----------
+# A class's practice audio: media rows (type audio) linked to the class with role 'audio', in order.
+# Buyers can listen at once; they can download only from N days after buying. N is the section's
+# default (Settings > Lists > Class sections, 14 days) unless the class has its own.
+
+def class_audio(db: Session, item_id: int) -> list[tuple[ItemMedia, Item, Media]]:
+    return [tuple(r) for r in db.execute(
+        select(ItemMedia, Item, Media).join(Item, Item.id == ItemMedia.media_id)
+        .join(Media, Media.item_id == ItemMedia.media_id)
+        .where(ItemMedia.item_id == item_id, ItemMedia.role == "audio", Item.deleted_at.is_(None))
+        .order_by(ItemMedia.display_order, ItemMedia.media_id)).all()]
+
+
+def audio_wait_days(db: Session, collection: Collection) -> tuple[int, bool]:
+    """(days, is_the_class_own_rule). Without a section, the usual 14 days."""
+    if collection.audio_download_after_days is not None:
+        return collection.audio_download_after_days, True
+    area = db.get(DimClassArea, collection.area_id) if collection.area_id else None
+    return (area.audio_download_after_days if area else 14), False
+
+
+def addable_audio(db: Session, item_id: int, q: str = "", limit: int = 50) -> list[Item]:
+    linked = select(ItemMedia.media_id).where(ItemMedia.item_id == item_id, ItemMedia.role == "audio")
+    stmt = (select(Item).join(Media, Media.item_id == Item.id)
+            .where(Media.media_type == "audio", Item.deleted_at.is_(None), Item.id.not_in(linked)))
+    if q.strip():
+        stmt = stmt.where(Item.title.like(f"%{q.strip()}%"))
+    return list(db.execute(stmt.order_by(Item.title).limit(limit)).scalars())
+
+
+def add_audio(db: Session, class_item: Item, audio_id: int, actor: Account) -> None:
+    audio, media = db.get(Item, audio_id), db.get(Media, audio_id)
+    if audio is None or media is None or media.media_type != "audio" or audio.deleted_at is not None:
+        raise ValidationError("Please choose an audio file from the list.")
+    if db.get(ItemMedia, (class_item.id, audio_id, "audio")) is not None:
+        raise ValidationError("That audio is already in this class.")
+    order = db.execute(select(func.coalesce(func.max(ItemMedia.display_order), 0)).where(
+        ItemMedia.item_id == class_item.id, ItemMedia.role == "audio")).scalar_one() + 1
+    db.add(ItemMedia(item_id=class_item.id, media_id=audio_id, role="audio", display_order=order))
+    db.flush()
+    log_change(db, class_item, actor, {"audio": (None, audio.title)})
+    db.commit()
+
+
+def _audio_links(db: Session, class_id: int) -> list[ItemMedia]:
+    links = list(db.execute(select(ItemMedia).where(ItemMedia.item_id == class_id, ItemMedia.role == "audio")
+                            .order_by(ItemMedia.display_order, ItemMedia.media_id)).scalars())
+    for position, link in enumerate(links, start=1):
+        link.display_order = position
+    return links
+
+
+def remove_audio(db: Session, class_item: Item, audio_id: int, actor: Account) -> None:
+    link = db.get(ItemMedia, (class_item.id, audio_id, "audio"))
+    if link is None:
+        raise ValidationError("That audio is not in this class.")
+    db.delete(link)
+    db.flush()
+    _audio_links(db, class_item.id)
+    log_change(db, class_item, actor, {"audio": (db.get(Item, audio_id).title, None)})
+    db.commit()
+
+
+def move_audio(db: Session, class_item: Item, audio_id: int, direction: str, actor: Account) -> None:
+    if direction not in ("up", "down"):
+        raise ValidationError("Unknown move.")
+    links = _audio_links(db, class_item.id)
+    index = next((i for i, link in enumerate(links) if link.media_id == audio_id), None)
+    if index is None:
+        raise ValidationError("That audio is not in this class.")
+    target = index - 1 if direction == "up" else index + 1
+    if 0 <= target < len(links):
+        links[index].display_order, links[target].display_order = links[target].display_order, links[index].display_order
+        log_change(db, class_item, actor, {"audio order": (None, direction)})
+    db.commit()
+
+
+def set_audio_wait(db: Session, class_item: Item, actor: Account, value: str | None) -> None:
+    """The class's own wait before buyers can download its audio. Empty: the section's default."""
+    collection = _collection(db, class_item.id)
+    raw = (value or "").strip()
+    if raw and (not raw.isdigit() or int(raw) > 3650):
+        raise ValidationError("Please give the number of days as a whole number, such as 14, or leave it empty.")
+    days = int(raw) if raw else None
+    if collection.audio_download_after_days != days:
+        log_change(db, class_item, actor, {"audio download after days": (collection.audio_download_after_days, days)})
+        collection.audio_download_after_days = days
+    db.commit()

@@ -11,14 +11,14 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import articles as articles_svc
-from app import catalogue, community, content, items, pricing
+from app import catalogue, community, content, items, latest, pricing, publishing
 from app import classes as classes_svc
 from app.content import STATUS_LABELS, ValidationError
 from app.db import get_db
 from app.forms import Field, parse, values_from
 from app.models import Account, Collection, DimArticleType, Item, Order, OrderItem, RatingReview
 from app.web import (
-    FormData, can, flash, int_or_none, not_found, page, paginate, posted, redirect, require, run,
+    FormData, flash, int_or_none, not_found, page, paginate, posted, redirect, require, run,
 )
 
 router = APIRouter()
@@ -71,15 +71,95 @@ def _back(db: Session, item: Item, tab: str) -> str:
     return f"{items.item_url(db, item)}?tab={tab}"
 
 
-def _check_publish(request: Request, item: Item, form) -> None:
-    if form.get("status") == "published" and item.status != "published" and not can(request, PUBLISH):
-        raise ValidationError("You don't have permission to make things live. Ask a catalogue manager.")
+def publish_blockers(db: Session, item: Item) -> list[str]:
+    """What must be done before this item can go live. Empty means it can."""
+    if item.kind == "product":
+        product = items.product_of(db, item.id)
+        return [c.label for c in catalogue.product_checks(db, item, product) if c.blocking and not c.ok] if product else []
+    if item.kind != "collection":
+        return []
+    kind = items.collection_kind(db, item.id)
+    if kind == "programme":
+        return classes_svc.missing_for_publish(classes_svc.checklist(db, item.id))
+    if kind == "video_playlist":
+        return [] if any(m.status == "published" for _, m, _ in items.members(db, item.id)) else ["a live video"]
+    ctype = items.COLLECTION_TYPES.get(kind)
+    missing = []
+    if ctype and ctype.priced and not pricing.has_price(db, item.id):
+        missing.append("a price")
+    if ctype and ctype.priced and not items.members(db, item.id):
+        missing.append("tracks")
+    return missing
+
+
+def videos_not_live(db: Session, item: Item) -> list[Item]:
+    """A class's, playlist's or album's videos that are not live yet: the Publish card offers to publish
+    them too."""
+    kind = items.collection_kind(db, item.id) if item.kind == "collection" else None
+    if kind == "album":
+        return [video for _, video, _ in items.album_videos(db, item.id) if video.status in ("draft", "review")]
+    if kind not in ("programme", "video_playlist"):
+        return []
+    return [m for _, m, media in items.members(db, item.id)
+            if m.status in ("draft", "review") and media is not None and media.media_type == "video"]
+
+
+def publish_context(db: Session, item: Item) -> dict:
+    """What the Publish card needs."""
+    return {"publishing": publishing.of_item(item), "publish_blockers": publish_blockers(db, item),
+            "videos_not_live": videos_not_live(db, item), "india_now": publishing.india_now()}
+
+
+@router.post("/items/{item_id}/publish")
+def item_publish(request: Request, item_id: int, form: FormData = Depends(posted),
+                 me: Account = Depends(require(PUBLISH)), db: Session = Depends(get_db)):
+    """The Publish card, for every catalogue item: publish now, schedule, or unpublish."""
+    item = _item_or_404(db, item_id)
+    also = videos_not_live(db, item) if form.get("with_videos") == "1" else []
+    back = form.get("back") or items.item_url(db, item)
+    if not back.startswith("/"):
+        back = items.item_url(db, item)
+    return run(request, db, back, lambda: publishing.publish_item(
+        db, item, me, form, missing=lambda: publish_blockers(db, item), also=also), lambda message: message)
 
 
 @router.get("/items/{item_id}")
 def item_open(item_id: int, me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
     """Any item by its number: goes to its own page."""
     return redirect(items.item_url(db, _item_or_404(db, item_id)))
+
+
+@router.post("/items/{item_id}/sections/add")
+def section_add(request: Request, item_id: int, form: FormData = Depends(posted), me: Account = Depends(require(EDIT)),
+                db: Session = Depends(get_db)):
+    item = _item_or_404(db, item_id)
+    return run(request, db, _back(db, item, "details") + "#sections", lambda: items.save_section(
+        db, item, me, None, form.get("title"), form.get("text"), form.get("level")), "Section added.")
+
+
+@router.post("/items/{item_id}/sections/{section_id}")
+def section_save(request: Request, item_id: int, section_id: int, form: FormData = Depends(posted),
+                 me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
+    item = _item_or_404(db, item_id)
+    return run(request, db, _back(db, item, "details") + f"#section-{section_id}", lambda: items.save_section(
+        db, item, me, section_id, form.get("title"), form.get("text"), form.get("level")),
+        lambda changed: "Section saved." if changed else "Nothing has changed.")
+
+
+@router.post("/items/{item_id}/sections/{section_id}/move")
+def section_move(request: Request, item_id: int, section_id: int, form: FormData = Depends(posted),
+                 me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
+    item = _item_or_404(db, item_id)
+    return run(request, db, _back(db, item, "details") + "#sections", lambda: items.move_section(
+        db, item, me, section_id, form.get("direction") or ""))
+
+
+@router.post("/items/{item_id}/sections/{section_id}/remove")
+def section_remove(request: Request, item_id: int, section_id: int, form: FormData = Depends(posted),
+                   me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
+    item = _item_or_404(db, item_id)
+    return run(request, db, _back(db, item, "details") + "#sections", lambda: items.remove_section(
+        db, item, me, section_id), "Section removed.")
 
 
 @router.post("/items/{item_id}/images/add")
@@ -201,7 +281,7 @@ def item_archive(request: Request, item_id: int, form: FormData = Depends(posted
 
 # ---------- classes ----------
 
-CLASS_TABS = ("details", "videos", "pricing", "images", "people", "categories", "more", "sales", "reviews", "history")
+CLASS_TABS = ("details", "videos", "audio", "pricing", "images", "people", "categories", "more", "sales", "reviews", "history")
 
 
 @router.get("/content")
@@ -293,17 +373,61 @@ def workshops_list(request: Request, q: str = "", status: str = "", attention: s
                        section=section, mode=mode, when=when, type=type, p=p)
 
 
+@router.get("/latest", response_class=HTMLResponse)
+def latest_list(request: Request, q: str = "", me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+    rows = latest.entries(db)
+    can_edit = PUBLISH in getattr(request.state, "perms", set())
+    return page(request, "latest.html", me=me, rows=rows, on_site=sum(1 for e in rows if e.on_site), q=q,
+                can_edit=can_edit, addable=latest.addable(db, q) if can_edit and q.strip() else [])
+
+
+def _latest_back(form) -> str:
+    back = form.get("back") or ""
+    return back if back.startswith("/classes/") else "/latest"
+
+
+@router.post("/latest/add")
+def latest_add(request: Request, form: FormData = Depends(posted), me: Account = Depends(require(PUBLISH)),
+               db: Session = Depends(get_db)):
+    return run(request, db, _latest_back(form), lambda: latest.add(db, me, int_or_none(form.get("item_id")) or 0),
+               "Added at the top of Latest.")
+
+
+@router.post("/latest/{item_id}/remove")
+def latest_remove(request: Request, item_id: int, form: FormData = Depends(posted),
+                  me: Account = Depends(require(PUBLISH)), db: Session = Depends(get_db)):
+    return run(request, db, _latest_back(form), lambda: latest.remove(db, me, item_id), "Taken out of Latest.")
+
+
+@router.post("/latest/{item_id}/move")
+def latest_move(request: Request, item_id: int, form: FormData = Depends(posted),
+                me: Account = Depends(require(PUBLISH)), db: Session = Depends(get_db)):
+    return run(request, db, "/latest", lambda: latest.move(db, me, item_id, form.get("direction") or ""))
+
+
+@router.post("/latest/{item_id}/until")
+def latest_until(request: Request, item_id: int, form: FormData = Depends(posted),
+                 me: Account = Depends(require(PUBLISH)), db: Session = Depends(get_db)):
+    return run(request, db, "/latest", lambda: latest.set_until(db, me, item_id, form.get("until")),
+               "Show-until date saved.")
+
+
 @router.get("/free", response_class=HTMLResponse)
-def free_list(request: Request, tab: str = "", me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
-    """A tab per class section that is in use, and one for music albums, which are not classes."""
+def free_list(request: Request, tab: str = "", playlist: str = "", q: str = "",
+              me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+    """Free videos (YouTube), by section, and free music albums. No dance class is free: a section's
+    tab lists its free videos and playlists, and any free workshop or (where allowed) free class."""
     sections = classes_svc.areas(db)
     if tab == "albums" or not sections:
         albums = items.free_albums(db)
-        return page(request, "free.html", me=me, sections=sections, tab=None, rows=[], albums=albums,
+        return page(request, "free.html", me=me, sections=sections, tab=None, albums=albums,
                     album_urls=items.item_urls(db, albums))
     current = next((a for a in sections if a.code == tab), sections[0])
-    rows = classes_svc.list_classes(db, area_id=current.id, free_only=True)
-    return page(request, "free.html", me=me, sections=sections, tab=current, rows=rows, albums=[], album_urls={})
+    playlists = items.free_playlists(db, current.id)
+    videos = items.free_videos(db, current.id, int_or_none(playlist), q)
+    others = classes_svc.list_classes(db, area_id=current.id, free_only=True)
+    return page(request, "free.html", me=me, sections=sections, tab=current, playlists=playlists, videos=videos,
+                playlist=playlist, q=q, others=others, albums=[], album_urls={})
 
 
 @router.get("/classes/new", response_class=HTMLResponse)
@@ -325,12 +449,12 @@ def class_new(request: Request, form: FormData = Depends(posted), me: Account = 
         db.rollback()
         flash(request, str(exc), "error")
         return redirect("/classes/new")
-    flash(request, "Created as Not ready. Add its details and videos next.")
+    flash(request, "Created as Not live. Add its details and videos, then publish it.")
     return redirect(f"/classes/{item.id}?tab=details")
 
 
 @router.get("/classes/{item_id}", response_class=HTMLResponse)
-def class_detail(request: Request, item_id: int, tab: str = "details", q: str = "",
+def class_detail(request: Request, item_id: int, tab: str = "details", q: str = "", from_class: str = "",
                  me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
     try:
         detail = classes_svc.class_detail(db, item_id)
@@ -339,19 +463,24 @@ def class_detail(request: Request, item_id: int, tab: str = "details", q: str = 
     tab = tab if tab in CLASS_TABS else "details"
     extra = tab_context(db, detail["item"], tab, q)
     if tab == "videos":
-        extra["addable"] = classes_svc.addable_videos(db, item_id, q)
-        extra["video_q"] = q
+        source = int_or_none(from_class)
+        extra["other_classes"] = classes_svc.other_classes(db, item_id)
+        extra["from_class"] = next((c for c in extra["other_classes"] if c.id == source), None)
+        extra["from_videos"] = classes_svc.live_videos(db, source) if extra["from_class"] else []
     if tab == "history":
         extra["history"] = content.recent_changes(db, limit=60, item_id=item_id)
     if tab == "details":
         extra["delete_blockers"] = items.delete_blockers(db, item_id)
+    if tab == "audio":
+        extra.update(addable_audio=classes_svc.addable_audio(db, item_id, q), audio_q=q,
+                     audio_wait=classes_svc.audio_wait_days(db, detail["collection"]))
     coll, area = detail["collection"], detail["area"]
     nav_here = ("/workshops" if coll.format in classes_svc.EVENT_FORMATS
                 else f"/classes/section/{area.code}" if area else "/classes")
     return page(request, "class_detail.html", me=me, tab=tab, tabs=CLASS_TABS, base=f"/classes/{item_id}",
-                nav_here=nav_here,
+                nav_here=nav_here, in_latest=latest.entry(db, item_id),
                 schedule_fields=SCHEDULE_FIELDS, schedule_values=values_from(detail["collection"], SCHEDULE_FIELDS),
-                **{**detail, **extra})
+                **{**detail, **publish_context(db, detail["item"]), **extra})
 
 
 def _class_action(request: Request, db: Session, item_id: int, tab: str, fn, ok: str | None = None):
@@ -366,7 +495,6 @@ def _class_action(request: Request, db: Session, item_id: int, tab: str, fn, ok:
 def class_save_details(request: Request, item_id: int, form: FormData = Depends(posted),
                        me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
     def save(item):
-        _check_publish(request, item, form)
         classes_svc.update_details(db, item, me, form)
     return _class_action(request, db, item_id, "details", save, "Saved.")
 
@@ -376,7 +504,7 @@ def class_remove(request: Request, item_id: int, form: FormData = Depends(posted
                  me: Account = Depends(require(PUBLISH)), db: Session = Depends(get_db)):
     return _class_action(request, db, item_id, "details", lambda item: items.archive(db, item, me),
                          "Removed from the site. It is kept, with its history, and can be brought back "
-                         "by changing \"Is it live on the site?\".")
+                         "by publishing it again.")
 
 
 @router.post("/classes/{item_id}/delete")
@@ -397,15 +525,53 @@ def class_delete(request: Request, item_id: int, form: FormData = Depends(posted
     return redirect("/classes")
 
 
-@router.post("/classes/{item_id}/videos/add")
-def class_add_video(request: Request, item_id: int, form: FormData = Depends(posted),
+@router.post("/classes/{item_id}/audio/add")
+def class_add_audio(request: Request, item_id: int, form: FormData = Depends(posted),
                     me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
-    video_id = form.get("video_id") or ""
-    if not video_id.isdigit():
-        flash(request, "Please choose a video from the list.", "error")
-        return redirect(f"/classes/{item_id}?tab=videos")
-    return _class_action(request, db, item_id, "videos",
-                         lambda item: classes_svc.add_video(db, item, int(video_id), me), "Video added.")
+    audio_id = int_or_none(form.get("audio_id"))
+    return _class_action(request, db, item_id, "audio",
+                         lambda item: classes_svc.add_audio(db, item, audio_id or 0, me), "Audio added.")
+
+
+@router.post("/classes/{item_id}/audio/{audio_id}/move")
+def class_move_audio(request: Request, item_id: int, audio_id: int, form: FormData = Depends(posted),
+                     me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
+    return _class_action(request, db, item_id, "audio",
+                         lambda item: classes_svc.move_audio(db, item, audio_id, form.get("direction") or "", me))
+
+
+@router.post("/classes/{item_id}/audio/{audio_id}/remove")
+def class_remove_audio(request: Request, item_id: int, audio_id: int, form: FormData = Depends(posted),
+                       me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
+    return _class_action(request, db, item_id, "audio", lambda item: classes_svc.remove_audio(db, item, audio_id, me),
+                         "Audio removed from the class. The file is kept in the library.")
+
+
+@router.post("/classes/{item_id}/audio/rule")
+def class_audio_rule(request: Request, item_id: int, form: FormData = Depends(posted),
+                     me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
+    return _class_action(request, db, item_id, "audio",
+                         lambda item: classes_svc.set_audio_wait(db, item, me, form.get("days")), "Saved.")
+
+
+@router.post("/classes/{item_id}/videos/new")
+def class_new_video(request: Request, item_id: int, form: FormData = Depends(posted),
+                    me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
+    return _class_action(request, db, item_id, "videos", lambda item: classes_svc.new_video(
+        db, item, me, form.get("title"), form.get("url")), "Video added at the end of the class.")
+
+
+@router.post("/classes/{item_id}/videos/copy")
+def class_copy_video(request: Request, item_id: int, form: FormData = Depends(posted),
+                     me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
+    source = int_or_none(form.get("from_class"))
+    try:
+        item = classes_svc.get_class(db, item_id)
+    except LookupError:
+        raise not_found("class")
+    return run(request, db, f"/classes/{item_id}?tab=videos" + (f"&from_class={source}" if source else ""),
+               lambda: classes_svc.copy_video(db, item, me, int_or_none(form.get("video_id")) or 0),
+               "Copied. The copy is this class's own video, at the end of the class.")
 
 
 @router.post("/classes/{item_id}/videos/{video_id}/move")
@@ -413,13 +579,6 @@ def class_move_video(request: Request, item_id: int, video_id: int, form: FormDa
                      me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
     return _class_action(request, db, item_id, "videos",
                          lambda item: classes_svc.move_video(db, item, video_id, form.get("direction") or "", me))
-
-
-@router.post("/classes/{item_id}/videos/{video_id}/preview")
-def class_toggle_preview(request: Request, item_id: int, video_id: int, form: FormData = Depends(posted),
-                         me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
-    return _class_action(request, db, item_id, "videos",
-                         lambda item: classes_svc.toggle_preview(db, item, video_id, me))
 
 
 @router.post("/classes/{item_id}/videos/{video_id}/remove")
@@ -435,14 +594,6 @@ def class_rename_video(request: Request, item_id: int, video_id: int, form: Form
     return _class_action(request, db, item_id, "videos",
                          lambda item: classes_svc.rename_video(db, item, video_id, form.get("title") or "", me),
                          "Video title saved.")
-
-
-@router.post("/classes/{item_id}/trailer")
-def class_set_trailer(request: Request, item_id: int, form: FormData = Depends(posted),
-                      me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
-    target = int(form["video_id"]) if (form.get("video_id") or "").isdigit() else None
-    return _class_action(request, db, item_id, "videos", lambda item: classes_svc.set_trailer(db, item, target, me),
-                         "Trailer saved." if target else "Trailer removed.")
 
 
 @router.post("/classes/{item_id}/pricing")
@@ -515,7 +666,7 @@ def _create(request, db, me, kind, form):
         db.rollback()
         flash(request, str(exc), "error")
         return redirect(f"{ctype.path}/new?kind={kind}")
-    flash(request, f"The {ctype.label.lower()} has been created as Not ready.")
+    flash(request, f"The {ctype.label.lower()} has been created as Not live. Publish it when it is ready.")
     return redirect(f"{ctype.path}/{item.id}")
 
 
@@ -556,6 +707,40 @@ def collection_new(request: Request, form: FormData = Depends(posted), me: Accou
     return _create(request, db, me, kind, form)
 
 
+@router.get("/playlists", response_class=HTMLResponse)
+def playlists_list(request: Request, q: str = "", status: str = "", p: str = "1",
+                   me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+    return _collection_list(request, db, me, ("video_playlist",), "Free video playlists", "/playlists", q, status,
+                            "video_playlist", p)
+
+
+@router.get("/playlists/new", response_class=HTMLResponse)
+def playlist_new_form(request: Request, area: str = "", me: Account = Depends(require(EDIT)),
+                      db: Session = Depends(get_db)):
+    return page(request, "collection_new.html", me=me, ctype=_ctype("video_playlist"), free_forms=[],
+                sections=classes_svc.areas(db), area=area)
+
+
+@router.post("/playlists/new")
+def playlist_new(request: Request, form: FormData = Depends(posted), me: Account = Depends(require(EDIT)),
+                 db: Session = Depends(get_db)):
+    try:
+        item = items.create_collection(db, me, "video_playlist", form.get("title") or "",
+                                       area_id=int_or_none(form.get("area_id")))
+    except ValidationError as exc:
+        db.rollback()
+        flash(request, str(exc), "error")
+        return redirect("/playlists/new")
+    flash(request, "The playlist has been created as Not live. Add its YouTube videos, then publish it.")
+    return redirect(f"/playlists/{item.id}?tab=members")
+
+
+@router.get("/playlists/{item_id}", response_class=HTMLResponse)
+def playlist_detail(request: Request, item_id: int, tab: str = "details", q: str = "",
+                    me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+    return _collection_detail(request, db, me, item_id, ("video_playlist",), tab, q)
+
+
 def _collection_detail(request, db, me, item_id, kinds, tab, q):
     try:
         item = items.get_item(db, item_id, "collection")
@@ -572,21 +757,81 @@ def _collection_detail(request, db, me, item_id, kinds, tab, q):
                    member_q=q)
     if tab == "details":
         ctx["description"] = items.description_text(db, item.id)
+        if collection.kind == "album":
+            ctx["delete_blockers"] = items.delete_blockers(db, item.id)
+    if tab == "videos":
+        ctx["album_videos"] = items.album_videos(db, item.id)
     checks = []
     if ctype.priced:
         checks = [classes_svc.Check("Has a price", pricing.has_price(db, item.id), True, "Set it on the Pricing tab."),
                   classes_svc.Check("Has tracks", bool(items.members(db, item.id)), True, "Add them on the Tracks tab.")]
     owner = db.get(Account, item.created_by) if collection.kind == "playlist" and item.created_by else None
+    if collection.kind == "video_playlist":
+        ctx["sections"] = classes_svc.areas(db, active_only=False)
+        ctx["area"] = db.get(classes_svc.DimClassArea, collection.area_id) if collection.area_id else None
     return page(request, "collection_detail.html", me=me, item=item, collection=collection, ctype=ctype, tab=tab,
                 base=f"{ctype.path}/{item.id}", schedule_fields=SCHEDULE_FIELDS,
                 schedule_values=values_from(collection, SCHEDULE_FIELDS), checks=checks, owner=owner,
-                read_only=collection.kind == "playlist", **ctx)
+                read_only=collection.kind == "playlist", **publish_context(db, item), **ctx)
 
 
 @router.get("/music/{item_id}", response_class=HTMLResponse)
 def music_detail(request: Request, item_id: int, tab: str = "details", q: str = "",
                  me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
     return _collection_detail(request, db, me, item_id, ("album",), tab, q)
+
+
+def _album_action(request: Request, db: Session, item_id: int, tab: str, fn, ok=None):
+    item = _item_or_404(db, item_id)
+    if items.collection_kind(db, item.id) != "album":
+        raise not_found("album")
+    return run(request, db, f"/music/{item_id}?tab={tab}", lambda: fn(item), ok)
+
+
+@router.post("/music/{item_id}/videos/add")
+def album_video_add(request: Request, item_id: int, form: FormData = Depends(posted),
+                    me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
+    return _album_action(request, db, item_id, "videos", lambda item: items.add_album_video(
+        db, item, me, form.get("title"), form.get("url")), "Video added.")
+
+
+@router.post("/music/{item_id}/videos/{video_id}/move")
+def album_video_move(request: Request, item_id: int, video_id: int, form: FormData = Depends(posted),
+                     me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
+    return _album_action(request, db, item_id, "videos", lambda item: items.move_album_video(
+        db, item, me, video_id, form.get("direction") or ""))
+
+
+@router.post("/music/{item_id}/videos/{video_id}/remove")
+def album_video_remove(request: Request, item_id: int, video_id: int, form: FormData = Depends(posted),
+                       me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
+    return _album_action(request, db, item_id, "videos", lambda item: items.remove_album_video(
+        db, item, me, video_id), "Video removed from this album. The video itself is kept in the library.")
+
+
+@router.post("/music/{item_id}/remove")
+def album_remove(request: Request, item_id: int, form: FormData = Depends(posted),
+                 me: Account = Depends(require(PUBLISH)), db: Session = Depends(get_db)):
+    return _album_action(request, db, item_id, "details", lambda item: items.archive(db, item, me),
+                         "Removed from the site. It is kept, with its history, and can be brought back by "
+                         "publishing it again.")
+
+
+@router.post("/music/{item_id}/delete")
+def album_delete(request: Request, item_id: int, form: FormData = Depends(posted),
+                 me: Account = Depends(require(PUBLISH)), db: Session = Depends(get_db)):
+    item = _item_or_404(db, item_id)
+    if items.collection_kind(db, item.id) != "album":
+        raise not_found("album")
+    title = item.title
+    try:
+        items.delete_item(db, item, me)
+    except ValidationError as exc:
+        db.rollback()
+        flash(request, str(exc), "error")
+        return redirect(f"/music/{item_id}?tab=details")
+    flash(request, f"“{title}” has been deleted. Its tracks stay in the media library.")
+    return redirect("/music")
 
 
 @router.get("/galleries/{item_id}", response_class=HTMLResponse)
@@ -609,19 +854,18 @@ def item_details_save(request: Request, item_id: int, form: FormData = Depends(p
     ckind = items.collection_kind(db, item.id)
     if ckind not in items.COLLECTION_TYPES or ckind == "playlist":
         raise HTTPException(status_code=400, detail="This can't be changed here.")
-    ctype = _ctype(ckind)
-
-    def check():
-        missing = []
-        if ctype.priced and not pricing.has_price(db, item.id):
-            missing.append("a price")
-        if ctype.priced and not items.members(db, item.id):
-            missing.append("tracks")
-        return missing
 
     def save():
-        _check_publish(request, item, form)
-        return items.update_basics(db, item, me, form, publish_check=check)
+        extra = {}
+        if ckind == "video_playlist":
+            collection = db.get(Collection, item.id)
+            area_id = int_or_none(form.get("area_id"))
+            if area_id is None or db.get(classes_svc.DimClassArea, area_id) is None:
+                raise ValidationError("Please choose the section the playlist is in, such as Dance.")
+            if collection.area_id != area_id:
+                extra["section"] = (collection.area_id, area_id)
+                collection.area_id = area_id
+        return items.update_basics(db, item, me, form, extra=extra)
     return run(request, db, _back(db, item, "details"), save, lambda c: "Saved." if c else "Nothing has changed.")
 
 
@@ -652,7 +896,7 @@ def product_new(request: Request, form: FormData = Depends(posted), me: Account 
         db.rollback()
         flash(request, str(exc), "error")
         return redirect("/products/new")
-    flash(request, "The product has been created as Not ready.")
+    flash(request, "The product has been created as Not live. Publish it when it is ready.")
     return redirect(f"/products/{item.id}")
 
 
@@ -668,7 +912,7 @@ def product_detail(request: Request, item_id: int, tab: str = "details", q: str 
     return page(request, "product_detail.html", me=me, item=item, product=product, tab=tab, tabs=PRODUCT_TABS,
                 base=f"/products/{item.id}", fields=fields, values=values_from(product, fields),
                 description=items.description_text(db, item.id), checks=catalogue.product_checks(db, item, product),
-                **tab_context(db, item, tab, q))
+                **publish_context(db, item), **tab_context(db, item, tab, q))
 
 
 @router.post("/products/{item_id}/details")
@@ -680,10 +924,8 @@ def product_save(request: Request, item_id: int, form: FormData = Depends(posted
         raise not_found("product")
 
     def save():
-        _check_publish(request, item, form)
         facts = catalogue.update_product_facts(db, me, item, product, parse(catalogue.product_fields(), form))
-        missing = lambda: [c.label for c in catalogue.product_checks(db, item, product) if c.blocking and not c.ok]  # noqa: E731
-        return items.update_basics(db, item, me, form, publish_check=missing, extra=facts)
+        return items.update_basics(db, item, me, form, extra=facts)
     return run(request, db, f"/products/{item_id}?tab=details", save, lambda c: "Saved." if c else "Nothing has changed.")
 
 
@@ -721,8 +963,6 @@ def article_new_form(request: Request, me: Account = Depends(require(EDIT)), db:
 def article_new(request: Request, form: FormData = Depends(posted), me: Account = Depends(require(EDIT)),
                 db: Session = Depends(get_db)):
     try:
-        if form.get("status") == "published" and not can(request, PUBLISH):
-            raise ValidationError("You don't have permission to make things live. Ask a catalogue manager.")
         item = articles_svc.create_article(db, me, form)
     except ValidationError as exc:
         db.rollback()
@@ -743,7 +983,8 @@ def article_edit_form(request: Request, item_id: int, tab: str = "details", q: s
     type_code = db.execute(select(DimArticleType.code).where(DimArticleType.id == article.article_type_id)).scalar()
     return page(request, "article_edit.html", me=me, item=item, article=article, article_type_code=type_code,
                 body=articles_svc._body_text(db, item.id), options=articles_svc.article_options(db), tab=tab,
-                tabs=ARTICLE_TABS, base=f"/articles/{item.id}",
+                sections=items.sections(db, item.id),
+                tabs=ARTICLE_TABS, base=f"/articles/{item.id}", **publish_context(db, item),
                 **{"history": content.recent_changes(db, limit=60, item_id=item.id), **tab_context(db, item, tab, q)})
 
 
@@ -756,7 +997,6 @@ def article_save(request: Request, item_id: int, form: FormData = Depends(posted
         raise not_found("article")
 
     def save():
-        _check_publish(request, item, form)
         return articles_svc.update_article(db, item, article, me, form)
     return run(request, db, f"/articles/{item_id}", save, lambda c: "Saved." if c else "Nothing has changed.")
 
@@ -786,7 +1026,7 @@ def media_new(request: Request, form: FormData = Depends(posted), me: Account = 
         db.rollback()
         flash(request, str(exc), "error")
         return redirect("/media/new")
-    flash(request, "Added to the library. It is live: add it to a class, album or gallery to show it.")
+    flash(request, "Added to the library as Not live. Publish it when it is ready.")
     return redirect(f"/media/{item.id}")
 
 
@@ -800,7 +1040,7 @@ def media_detail(request: Request, item_id: int, me: Account = Depends(require(V
     if media.source == "upload":
         fields = [f for f in fields if f.name not in ("source", "external_ref")]
     return page(request, "media_detail.html", me=me, item=item, media=media, fields=fields,
-                values=values_from(media, fields), used=items.used_in(db, item.id),
+                values=values_from(media, fields), used=items.used_in(db, item.id), **publish_context(db, item),
                 history=content.recent_changes(db, limit=30, item_id=item.id))
 
 
@@ -816,8 +1056,7 @@ def media_save(request: Request, item_id: int, form: FormData = Depends(posted),
         fields = catalogue.media_fields(db)
         if media.source == "upload":
             fields = [f for f in fields if f.name not in ("source", "external_ref")]
-        _check_publish(request, item, form)
-        return catalogue.update_media(db, me, item, media, form.get("title"), form.get("status"), parse(fields, form))
+        return catalogue.update_media(db, me, item, media, form.get("title"), parse(fields, form))
     return run(request, db, f"/media/{item_id}", save, lambda c: "Saved." if c else "Nothing has changed.")
 
 

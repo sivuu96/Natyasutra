@@ -15,7 +15,7 @@ from datetime import datetime
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from app.content import STATUS_LABELS, VISIBILITY_LABELS, ValidationError, log_change, require_choice, require_text
+from app.content import VISIBILITY_LABELS, ValidationError, log_change, require_choice, require_text
 from app.models import (
     Account, Article, Collection, ContentSection, Contributor, CouponItem, DimCategory, DimLanguage,
     DimRole, DimSectionType, Entitlement, Item, ItemCategory, ItemContributor, ItemMedia, ItemTag, Media,
@@ -41,7 +41,7 @@ class CollectionType:
 
 
 COLLECTION_TYPES: dict[str, CollectionType] = {
-    "album": CollectionType("album", "Music album", "Music albums", "/music", ("track", "audio"), "track",
+    "album": CollectionType("album", "Music album", "Music", "/music", ("track", "audio"), "track",
                             priced=True, dates_label="Release window", category_domain="music",
                             default_role="artist", intro="Albums with their tracks, artists and prices."),
     "gallery": CollectionType("gallery", "Gallery", "Galleries", "/galleries", ("photo", "video"),
@@ -53,13 +53,17 @@ COLLECTION_TYPES: dict[str, CollectionType] = {
                                  intro="Hand-picked groups of classes or other content."),
     "category": CollectionType("category", "Dance form page", "Dance form pages", "/collections", None, "item",
                                category_domain="dance", intro="The page for a dance form, with its images and text."),
+    "video_playlist": CollectionType("video_playlist", "Free video playlist", "Free video playlists", "/playlists",
+                                     ("video",), "video",
+                                     intro="Free videos on YouTube, in a section such as Dance. No dance class is free: "
+                                           "free dance content is these videos."),
     "playlist": CollectionType("playlist", "Customer playlist", "Customer playlists", "/collections",
                                ("track", "audio"), "track", can_create=False,
                                intro="Playlists customers made for themselves. Shown here to look at only."),
 }
 for _t in COLLECTION_TYPES.values():
-    _t.tabs = ["details", "members", "images", "people", "categories"] + (["pricing", "sales"] if _t.priced else []) \
-        + ["more", "history"]
+    _t.tabs = ["details", "members"] + (["videos"] if _t.kind == "album" else []) \
+        + ["images", "people", "categories"] + (["pricing", "sales"] if _t.priced else []) + ["more", "history"]
 
 KIND_PATHS = {"article": "/articles", "media": "/media", "product": "/products"}
 
@@ -127,7 +131,7 @@ def unique_slug(db: Session, kind: str, title: str, exclude_id: int | None = Non
 
 
 def create_item(db: Session, actor: Account, kind: str, title: str, status: str = "draft",
-                visibility: str = "hidden") -> Item:
+                visibility: str = "public") -> Item:
     title = require_text(title, "Title", 255)
     item = Item(kind=kind, slug=unique_slug(db, kind, title), title=title, status=status, visibility=visibility,
                 created_by=actor.id, updated_by=actor.id)
@@ -136,15 +140,21 @@ def create_item(db: Session, actor: Account, kind: str, title: str, status: str 
     return item
 
 
-def create_collection(db: Session, actor: Account, ckind: str, title: str, category_id: int | None = None) -> Item:
+def create_collection(db: Session, actor: Account, ckind: str, title: str, category_id: int | None = None,
+                      area_id: int | None = None) -> Item:
     if ckind == "category":
         if not category_id:
             raise ValidationError("Please choose the dance form this page is for.")
         taken = db.execute(select(Collection.item_id).where(Collection.category_id == category_id)).scalar()
         if taken:
             raise ValidationError("That dance form already has a page.")
+    if ckind == "video_playlist":
+        from app.models import DimClassArea
+        if area_id is None or db.get(DimClassArea, area_id) is None:
+            raise ValidationError("Please choose the section the playlist is in, such as Dance.")
     item = create_item(db, actor, "collection", title)
-    db.add(Collection(item_id=item.id, kind=ckind, category_id=category_id if ckind == "category" else None))
+    db.add(Collection(item_id=item.id, kind=ckind, category_id=category_id if ckind == "category" else None,
+                      area_id=area_id if ckind == "video_playlist" else None))
     log_change(db, item, actor, {"title": (None, item.title)}, action="create")
     db.commit()
     return item
@@ -190,15 +200,132 @@ def set_description(db: Session, item_id: int, text_value: str) -> None:
         db.delete(section)
 
 
+# ---------- titled sections: the long description ----------
+# The old site kept a class's long description as titled sections (INTRODUCTION, ABOUT THE
+# COMPOSITION, Credits ...), loaded as section type 'extra'. They are edited as plain text: a blank
+# line starts a paragraph, a line starting with "- " is a bullet. A section is rewritten only when
+# its text is changed, so the old formatting stays on the ones nobody edits. A section is a heading
+# (heading_level 1) or a smaller heading under the heading before it (2), as an article's sub-pages
+# were on the old site.
+
+SECTION_TYPE = "extra"
+
+
+def section_text(value: str | None) -> str:
+    """The editable text of a section's HTML. Bullets become "- " lines, links "text (address)"."""
+    text_value = value or ""
+    text_value = re.sub(r'<a\s[^>]*href="([^"]+)"[^>]*>(.*?)</a>',
+                        lambda m: m.group(2) if m.group(1) in m.group(2) else f"{m.group(2)} ({m.group(1)})",
+                        text_value, flags=re.I | re.S)
+    text_value = re.sub(r"<li[^>]*>", "\n- ", text_value, flags=re.I)
+    text_value = re.sub(r"<(ul|ol)[^>]*>", "\n\n", text_value, flags=re.I)
+    text_value = re.sub(r"</(ul|ol|p)>", "\n\n", text_value, flags=re.I)
+    text_value = re.sub(r"<br\s*/?>", "\n", text_value, flags=re.I)
+    text_value = html.unescape(re.sub(r"<[^>]+>", "", text_value)).replace("\xa0", " ")
+    lines = [line.rstrip() for line in text_value.splitlines()]
+    text_value = "\n".join(line for line in lines if line.strip() not in ("-", "•"))
+    return re.sub(r"\n{3,}", "\n\n", text_value).strip()
+
+
+def section_html(text_value: str) -> str:
+    blocks = []
+    for block in re.split(r"\n\s*\n", (text_value or "").strip()):
+        lines = [line.rstrip() for line in block.splitlines() if line.strip()]
+        if not lines:
+            continue
+        if all(line.lstrip().startswith(("- ", "• ")) for line in lines):
+            blocks.append("<ul>" + "".join(f"<li>{html.escape(line.lstrip()[2:].strip())}</li>" for line in lines)
+                          + "</ul>")
+        else:
+            blocks.append("<p>" + "<br>".join(html.escape(line) for line in lines) + "</p>")
+    return "".join(blocks)
+
+
+def sections(db: Session, item_id: int) -> list[ContentSection]:
+    type_id = _section_type_id(db, SECTION_TYPE)
+    return list(db.execute(select(ContentSection).where(
+        ContentSection.item_id == item_id, ContentSection.section_type_id == type_id)
+        .order_by(ContentSection.display_order, ContentSection.id)).scalars())
+
+
+def _section(db: Session, item: Item, section_id: int) -> ContentSection:
+    section = db.get(ContentSection, section_id)
+    if section is None or section.item_id != item.id or section.section_type_id != _section_type_id(db, SECTION_TYPE):
+        raise ValidationError("That section is not on this item.")
+    return section
+
+
+HEADING_LEVELS = {1: "Heading", 2: "Sub-heading"}
+
+
+def save_section(db: Session, item: Item, actor: Account, section_id: int | None, title: str | None,
+                 text_value: str | None, level=None) -> bool:
+    """Add a section (section_id None) or change one. Returns whether anything changed."""
+    heading = require_text(title, "Heading", 255)
+    body = require_text(text_value, "Section text", 20000)
+    level = 2 if str(level or "").strip() == "2" else 1
+    if section_id is None:
+        type_id = _section_type_id(db, SECTION_TYPE)
+        if type_id is None:
+            raise ValidationError("The 'extra' section type is missing from Settings > Lists > Text section types.")
+        order = len(sections(db, item.id))
+        db.add(ContentSection(item_id=item.id, section_type_id=type_id, title=heading, heading_level=level,
+                              html_text=section_html(body), display_order=order))
+        db.flush()
+        log_change(db, item, actor, {"section": (None, heading)})
+        db.commit()
+        return True
+    section = _section(db, item, section_id)
+    changed = {}
+    if (section.title or "") != heading:
+        changed["section heading"] = (section.title, heading)
+        section.title = heading
+    if (section.heading_level or 1) != level:
+        changed["heading size"] = (HEADING_LEVELS[section.heading_level or 1], HEADING_LEVELS[level])
+        section.heading_level = level
+    if section_text(section.html_text) != body.replace("\r\n", "\n").strip():
+        changed["section text"] = (section_text(section.html_text), body)
+        section.html_text = section_html(body)
+    if changed:
+        log_change(db, item, actor, changed)
+    db.commit()
+    return bool(changed)
+
+
+def remove_section(db: Session, item: Item, actor: Account, section_id: int) -> None:
+    section = _section(db, item, section_id)
+    heading = section.title
+    db.delete(section)
+    db.flush()
+    for position, other in enumerate(sections(db, item.id)):
+        other.display_order = position
+    log_change(db, item, actor, {"section": (heading, None)})
+    db.commit()
+
+
+def move_section(db: Session, item: Item, actor: Account, section_id: int, direction: str) -> None:
+    if direction not in ("up", "down"):
+        raise ValidationError("Unknown move.")
+    rows = sections(db, item.id)
+    for position, other in enumerate(rows):
+        other.display_order = position
+    index = next((i for i, other in enumerate(rows) if other.id == section_id), None)
+    if index is None:
+        raise ValidationError("That section is not on this item.")
+    target = index - 1 if direction == "up" else index + 1
+    if 0 <= target < len(rows):
+        rows[index].display_order, rows[target].display_order = rows[target].display_order, rows[index].display_order
+        log_change(db, item, actor, {"section order": (None, direction)})
+    db.commit()
+
+
 # ---------- the basic details every item has ----------
 
-def update_basics(db: Session, item: Item, actor: Account, form, publish_check=None,
-                  extra: dict | None = None) -> dict:
-    """Title, short description, description, status and visibility, plus `extra` changes already
-    applied by the caller ({name: (before, after)}). publish_check returns a list of what is missing."""
+def update_basics(db: Session, item: Item, actor: Account, form, extra: dict | None = None) -> dict:
+    """Title, short description, description and visibility, plus `extra` changes already applied by
+    the caller ({name: (before, after)}). Saving never publishes: that is the Publish card."""
     title = require_text(form.get("title"), "Title", 255)
     short = require_text(form.get("short_description"), "Short description", 500, required=False)
-    status = require_choice(form.get("status"), STATUS_LABELS, "a status")
     visibility = require_choice(form.get("visibility"), VISIBILITY_LABELS, "who can see it")
     has_description = "description" in form
     description = require_text(form.get("description"), "Description", 20000, required=False) if has_description else None
@@ -214,15 +341,6 @@ def update_basics(db: Session, item: Item, actor: Account, form, publish_check=N
             set_description(db, item.id, description)
             changed["description"] = (before, description)
     db.flush()
-    if status == "published" and item.status != "published" and publish_check is not None:
-        missing = publish_check()
-        if missing:
-            db.rollback()
-            raise ValidationError("This can't go live yet. Still missing: "
-                                  + ", ".join(m.lower() for m in missing) + ".")
-    if item.status != status:
-        changed["status"] = (item.status, status)
-        item.status = status
     log_change(db, item, actor, changed)
     db.commit()
     return changed
@@ -239,16 +357,12 @@ def update_more(db: Session, item: Item, actor: Account, form) -> dict:
     from app.forms import Field, parse
     fields = [
         Field("language_id", "Language", "choice", choices={l.id: l.label for l in languages(db)}),
-        Field("published_from", "Show from", "datetime"),
-        Field("published_to", "Show until", "datetime"),
         Field("meta_title", "Title for search engines", max=255),
         Field("meta_description", "Description for search engines", "textarea", max=500),
         Field("slug", "Web address", required=True, max=190),
         Field("tags", "Tags", max=1000),
     ]
     data = parse(fields, form)
-    if data["published_from"] and data["published_to"] and data["published_to"] <= data["published_from"]:
-        raise ValidationError("'Show until' must be after 'Show from'.")
     slug = _slug_re.sub("-", data["slug"].lower()).strip("-")
     if not slug:
         raise ValidationError("The web address needs at least one letter or number.")
@@ -256,7 +370,7 @@ def update_more(db: Session, item: Item, actor: Account, form) -> dict:
         raise ValidationError("Another item already uses that web address. Choose a different one.")
     data["slug"] = slug
     changed = {}
-    for name in ("language_id", "published_from", "published_to", "meta_title", "meta_description", "slug"):
+    for name in ("language_id", "meta_title", "meta_description", "slug"):
         if getattr(item, name) != data[name]:
             changed[name] = (getattr(item, name), data[name])
             setattr(item, name, data[name])
@@ -459,6 +573,8 @@ def addable(db: Session, collection_id: int, media_types: tuple[str, ...] | None
     stmt = select(Item).where(Item.deleted_at.is_(None), Item.id != collection_id, Item.id.not_in(in_it))
     if media_types:
         stmt = stmt.join(Media, Media.item_id == Item.id).where(Media.media_type.in_(media_types))
+        if collection_kind(db, collection_id) == "video_playlist":
+            stmt = stmt.where(Media.source == "youtube")
     if q.strip():
         stmt = stmt.where(Item.title.like(f"%{q.strip()}%"))
     return list(db.execute(stmt.order_by(Item.title).limit(limit)).scalars())
@@ -473,6 +589,9 @@ def add_member(db: Session, collection: Item, actor: Account, item_id: int,
         media = db.get(Media, item_id)
         if media is None or media.media_type not in media_types:
             raise ValidationError("That kind of item can't be added here.")
+        if collection_kind(db, collection.id) == "video_playlist" and media.source != "youtube":
+            raise ValidationError("Only YouTube videos can go in a free video playlist. Vimeo videos are paid: "
+                                  "they go in a class.")
     if db.get(Membership, (collection.id, item_id)) is not None:
         raise ValidationError("That is already in here.")
     order = db.execute(select(func.coalesce(func.max(Membership.display_order), 0))
@@ -492,9 +611,6 @@ def _membership(db: Session, collection_id: int, item_id: int) -> Membership:
 
 def remove_member(db: Session, collection: Item, actor: Account, item_id: int) -> None:
     link = _membership(db, collection.id, item_id)
-    record = db.get(Collection, collection.id)
-    if record is not None and record.trailer_item_id == item_id:
-        record.trailer_item_id = None
     db.delete(link)
     db.flush()
     renumber(db, collection.id)
@@ -525,6 +641,11 @@ def move_member(db: Session, collection: Item, actor: Account, item_id: int, dir
 
 
 def toggle_preview(db: Session, collection: Item, actor: Account, item_id: int) -> None:
+    """A free sample in something sold, such as a track of an album. A class's free part is its
+    YouTube trailers (app/classes.py), and in a free playlist everything is free."""
+    ctype = COLLECTION_TYPES.get(collection_kind(db, collection.id))
+    if ctype is None or not ctype.priced:
+        raise ValidationError("Only something that is sold, such as an album, has free previews.")
     link = _membership(db, collection.id, item_id)
     link.is_preview = not link.is_preview
     log_change(db, collection, actor, {"free preview": (None, "on" if link.is_preview else "off"),
@@ -536,18 +657,16 @@ def toggle_preview(db: Session, collection: Item, actor: Account, item_id: int) 
 
 def used_in(db: Session, item_id: int) -> dict:
     groups = [tuple(r) for r in db.execute(
-        select(Item, Collection.kind).join(Membership, Membership.collection_item_id == Item.id)
+        select(Item, Collection.kind, Membership.is_preview).join(Membership, Membership.collection_item_id == Item.id)
         .join(Collection, Collection.item_id == Item.id)
         .where(Membership.item_id == item_id, Item.deleted_at.is_(None))).all()]
     as_image = [tuple(r) for r in db.execute(
         select(Item, ItemMedia.role).join(ItemMedia, ItemMedia.item_id == Item.id)
         .where(ItemMedia.media_id == item_id)).all()]
-    trailer_of = list(db.execute(select(Item).join(Collection, Collection.item_id == Item.id)
-                                 .where(Collection.trailer_item_id == item_id)).scalars())
     sold = db.execute(select(func.count()).select_from(OrderItem).where(OrderItem.item_id == item_id)).scalar_one()
     coupons = db.execute(select(func.count()).select_from(CouponItem).where(CouponItem.item_id == item_id)).scalar_one()
-    urls = item_urls(db, [g[0] for g in groups] + [a[0] for a in as_image] + trailer_of)
-    return {"groups": groups, "as_image": as_image, "trailer_of": trailer_of, "sold": sold,
+    urls = item_urls(db, [g[0] for g in groups] + [a[0] for a in as_image])
+    return {"groups": groups, "as_image": as_image, "sold": sold,
             "coupons": coupons, "urls": urls}
 
 
@@ -626,3 +745,115 @@ def article_of(db: Session, item_id: int) -> Article | None:
 
 def now() -> datetime:
     return datetime.utcnow()
+
+
+# ---------- free videos ----------
+
+def free_playlists(db: Session, area_id: int) -> list[tuple[Item, int]]:
+    """A section's free video playlists, with how many videos each has. Live ones first."""
+    counts = (select(Membership.collection_item_id.label("cid"), func.count().label("n"))
+              .join(Item, Item.id == Membership.item_id).where(Item.deleted_at.is_(None))
+              .group_by(Membership.collection_item_id).subquery())
+    return [tuple(r) for r in db.execute(
+        select(Item, func.coalesce(counts.c.n, 0)).join(Collection, Collection.item_id == Item.id)
+        .outerjoin(counts, counts.c.cid == Item.id)
+        .where(Collection.kind == "video_playlist", Collection.area_id == area_id, Item.deleted_at.is_(None),
+               Item.status != "archived")
+        .order_by(Item.status != "published", Item.title)).all()]
+
+
+def free_videos(db: Session, area_id: int, playlist_id: int | None = None, q: str = "") -> list[dict]:
+    """A section's free videos: the YouTube videos in its free video playlists, in playlist order.
+    Each row has the video, its media, its playlist, the playlist's main guru and main category."""
+    playlists = {p.id: p for p, _ in free_playlists(db, area_id)}
+    if playlist_id:
+        playlists = {k: v for k, v in playlists.items() if k == playlist_id}
+    if not playlists:
+        return []
+    stmt = (select(Item, Media, Membership.collection_item_id).join(Media, Media.item_id == Item.id)
+            .join(Membership, Membership.item_id == Item.id)
+            .where(Membership.collection_item_id.in_(list(playlists)), Item.deleted_at.is_(None),
+                   Media.media_type == "video"))
+    if q.strip():
+        stmt = stmt.where(Item.title.like(f"%{q.strip()}%"))
+    rows = db.execute(stmt.order_by(Membership.collection_item_id, Membership.display_order, Item.id)).all()
+    teachers = dict(db.execute(
+        select(ItemContributor.item_id, Contributor.display_name)
+        .join(Contributor, Contributor.id == ItemContributor.contributor_id)
+        .join(DimRole, DimRole.id == ItemContributor.role_id)
+        .where(ItemContributor.item_id.in_(list(playlists)), DimRole.code == "primary")).all())
+    forms = dict(db.execute(
+        select(ItemCategory.item_id, DimCategory.label).join(DimCategory, DimCategory.id == ItemCategory.category_id)
+        .where(ItemCategory.item_id.in_(list(playlists)), ItemCategory.is_primary.is_(True))).all())
+    ordered = sorted(rows, key=lambda r: (playlists[r[2]].title.lower(), r[2]))
+    return [{"video": video, "media": media, "playlist": playlists[pid], "teacher": teachers.get(pid),
+             "category": forms.get(pid)} for video, media, pid in ordered]
+
+
+# ---------- an album's videos ----------
+# A music album can have videos (cnt_item_media role 'video'), in order. They are YouTube links and
+# free to watch; buying an album buys its tracks.
+
+def album_videos(db: Session, album_id: int) -> list[tuple[ItemMedia, Item, Media]]:
+    return [tuple(r) for r in db.execute(
+        select(ItemMedia, Item, Media).join(Item, Item.id == ItemMedia.media_id)
+        .join(Media, Media.item_id == ItemMedia.media_id)
+        .where(ItemMedia.item_id == album_id, ItemMedia.role == "video", Item.deleted_at.is_(None))
+        .order_by(ItemMedia.display_order, ItemMedia.media_id)).all()]
+
+
+def _album_video_links(db: Session, album_id: int) -> list[ItemMedia]:
+    links = list(db.execute(select(ItemMedia).where(ItemMedia.item_id == album_id, ItemMedia.role == "video")
+                            .order_by(ItemMedia.display_order, ItemMedia.media_id)).scalars())
+    for position, link in enumerate(links, start=1):
+        link.display_order = position
+    return links
+
+
+def add_album_video(db: Session, album: Item, actor: Account, title: str | None, url: str | None) -> Item:
+    """A new YouTube video on the album. It is live with the album when the album is live."""
+    from app.catalogue import YOUTUBE
+    from app.publishing import india_now
+    if collection_kind(db, album.id) != "album":
+        raise ValidationError("Videos are added to a music album here.")
+    url = (url or "").strip()
+    if not YOUTUBE.match(url):
+        raise ValidationError("Give a YouTube link (https://www.youtube.com/...). An album's videos are free, "
+                              "so they are on YouTube.")
+    live = album.status == "published"
+    video = create_item(db, actor, "media", title or "", status="published" if live else "draft")
+    video.published_from = india_now() if live else None
+    db.add(Media(item_id=video.id, media_type="video", source="youtube", external_ref=url[:500]))
+    db.flush()
+    order = len(_album_video_links(db, album.id)) + 1
+    db.add(ItemMedia(item_id=album.id, media_id=video.id, role="video", display_order=order))
+    db.flush()
+    log_change(db, video, actor, {"title": (None, video.title), "link": (None, url)}, action="create")
+    log_change(db, album, actor, {"videos": (None, video.title)})
+    db.commit()
+    return video
+
+
+def remove_album_video(db: Session, album: Item, actor: Account, video_id: int) -> None:
+    link = db.get(ItemMedia, (album.id, video_id, "video"))
+    if link is None:
+        raise ValidationError("That video is not on this album.")
+    db.delete(link)
+    db.flush()
+    _album_video_links(db, album.id)
+    log_change(db, album, actor, {"videos": (db.get(Item, video_id).title, None)})
+    db.commit()
+
+
+def move_album_video(db: Session, album: Item, actor: Account, video_id: int, direction: str) -> None:
+    if direction not in ("up", "down"):
+        raise ValidationError("Unknown move.")
+    links = _album_video_links(db, album.id)
+    index = next((i for i, link in enumerate(links) if link.media_id == video_id), None)
+    if index is None:
+        raise ValidationError("That video is not on this album.")
+    target = index - 1 if direction == "up" else index + 1
+    if 0 <= target < len(links):
+        links[index].display_order, links[target].display_order = links[target].display_order, links[index].display_order
+        log_change(db, album, actor, {"video order": (None, direction)})
+    db.commit()

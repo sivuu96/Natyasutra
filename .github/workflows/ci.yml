@@ -114,7 +114,9 @@ jobs:
           for key in ("album", "track", "split_rule", "coupon", "photo_gallery", "product", "contributor_profile",
                       "country", "dance_form_page", "item_image", "video_trailer", "cms_archive_menu",
                       "class_teacher_from_links", "class_dance_class", "class_dance_workshop",
-                      "class_culture_class", "album_made_free"):
+                      "class_culture_class", "album_made_free", "class_audio", "free_class_to_playlist",
+                      "live_date_set", "person_page_published", "trailer_link_moved",
+                      "page_made_a_section", "latest_from_old_site"):
               assert counts.get(key), f"the second load loaded no {key}"
           PY
           # It must refuse to run twice.
@@ -126,6 +128,8 @@ jobs:
           # The load already put classes into sections, so the repair finds nothing left to do.
           LEGACY_DATABASE_URL="$LEGACY_URL" DATABASE_URL="$MIGRATE_URL" python db/repair_class_sections.py | tee sections.txt
           grep -q "Nothing to change." sections.txt
+          LEGACY_DATABASE_URL="$LEGACY_URL" DATABASE_URL="$MIGRATE_URL" python db/repair_catalogue_review.py | tee review.txt
+          grep -q "Done. Nothing to change." review.txt
 
       - name: Add a CI superadmin
         run: |

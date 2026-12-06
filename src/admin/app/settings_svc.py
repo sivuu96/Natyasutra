@@ -73,6 +73,9 @@ def ref_lists(db: Session | None = None) -> dict[str, RefList]:
                   help="Lower case. dance, music and culture exist already. A new word starts a new kind: add "
                        "its categories under Categories and dance forms, choosing it as 'Used for'."),
             Field("category_label", "What a category is called", required=True, max=40, placeholder="Yoga style"),
+            Field("audio_download_after_days", "Days after buying before practice audio can be downloaded", "int",
+                  required=True, placeholder="14",
+                  help="The usual rule for this section's classes. A class can have its own on its Audio tab."),
             order, active],
             help="The sections of classes in the sidebar: Dance classes, Music classes and so on. A new one "
                  "appears in the sidebar, in Free and in the class form at once. Workshops are a separate list.",

@@ -116,10 +116,20 @@ button:focus-visible, a:focus-visible, .btn:focus-visible { outline: 3px solid #
 .badge-draft { background: #fff7e6; color: #7a4d00; border-color: #f0d9a8; }
 .badge-review { background: #eef4ff; color: #1d3f8a; border-color: #c6d6f5; }
 .badge-archived { background: #f1f1f1; color: #555; }
+.badge-live { background: var(--ok-bg); color: var(--ok); border-color: #b7dfc4; }
+.badge-scheduled { background: #eef4ff; color: #1d3f8a; border-color: #c6d6f5; }
+.badge-ended { background: #f1f1f1; color: #555; }
+.publish-card h2 { margin-top: 0; }
+form.card[id^="section-"] { margin-bottom: 1rem; }
+form.card.section-sub { margin-left: 2rem; border-left: 4px solid #e6d8c6; }
+.publish-card .publish-state { margin: 0; }
+.class-side .publish-card { margin-bottom: 1rem; }
 
 /* Class page: main column with the work, side column with the checklist */
 .class-layout { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: 1.5rem; align-items: start; }
 .class-side { position: sticky; top: 1rem; }
+.class-main { min-width: 0; overflow-x: auto; }
+.class-main select { max-width: 100%; }
 @media (max-width: 900px) { .class-layout { grid-template-columns: 1fr; } .class-side { position: static; } }
 
 .checklist { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 1.2rem; }
@@ -144,7 +154,7 @@ legend { font-weight: 700; margin-bottom: 0.4rem; }
 .inline-row { display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center; }
 .inline-row select { width: auto; min-width: 16rem; }
 .inline-rename { display: flex; gap: 0.4rem; align-items: center; }
-.inline-rename input { padding: 0.35rem 0.5rem; font-size: 1rem; min-width: 14rem; }
+.inline-rename input { padding: 0.35rem 0.5rem; font-size: 1rem; min-width: 7rem; flex: 1; }
 .nowrap { white-space: nowrap; }
 .btn-on { background: var(--ok-bg); color: var(--ok); border-color: var(--ok); }
 button[disabled] { opacity: 0.45; cursor: not-allowed; }

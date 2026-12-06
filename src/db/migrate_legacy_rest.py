@@ -50,6 +50,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Connection
 
 sys.path.insert(0, str(Path(__file__).parent))
+import catalogue_review  # noqa: E402
 import class_sections  # noqa: E402
 import legacy_rules as r  # noqa: E402
 from migrate_legacy import Report, add_section, insert, new_item, rows  # noqa: E402
@@ -106,6 +107,9 @@ def _text(value, limit: int | None = None) -> str | None:
     if value in ("", "NULL", "''"):
         return None
     return value[:limit] if limit else value
+
+
+AUDIO_OWNER = {"1": "tb_programme", "2": "tb_video"}  # tb_music.item_type
 
 
 def _file_key(area: str, filename) -> str | None:
@@ -536,13 +540,16 @@ def migrate_music(legacy: Connection, target: Connection, ctx: Context, rep: Rep
                   renew_before=_int(p["renew_before"]))
         rep.counts["album_price"] += 1
 
-    # The audio attached to videos (decision 1, option A): its own media row, linked to the video.
+    # The practice audio of a class: its own media row, linked to the class (role 'audio').
+    # tb_music.item_type says what item_id points at: 1 a programme (every row in the data), 2 a video.
+    # (The first loads read 1 as a video; catalogue_review.py moves audio loaded that way.)
     order: dict[int, int] = defaultdict(int)
     audio_files: set[str] = set()
     for m in rows(legacy, "SELECT * FROM tb_music ORDER BY item_id, id"):
-        video = ctx.item("tb_video", m["item_id"]) if str(m["item_type"]) == "1" else None
+        owner_table = AUDIO_OWNER.get(str(m["item_type"]))
+        video = ctx.item(owner_table, m["item_id"]) if owner_table else None
         if video is None:
-            rep.exclude("tb_music", m["id"], f"video {m['item_id']} not loaded (test video)")
+            rep.exclude("tb_music", m["id"], f"{owner_table or 'item'} {m['item_id']} not loaded (test or missing)")
             continue
         source, ref = r.url_source(m["url"])
         key = None
@@ -551,12 +558,14 @@ def migrate_music(legacy: Connection, target: Connection, ctx: Context, rep: Rep
             audio_files.add(key)
         audio = new_media(target, ctx, "audio", source, _text(m["title"], 255) or f"Audio {m['id']}", m["status"],
                           "tb_music", m["id"], external_ref=ref, storage_key=key)
+        if str(m["status"]) == "2":
+            continue  # deleted on the old site: kept as a deleted row, attached to nothing
         target.execute(text(
             "INSERT INTO cnt_item_media (item_id, media_id, role, display_order) VALUES (:i, :m, 'audio', :o)"),
             {"i": video, "m": audio, "o": order[video]})
         order[video] += 1
-        rep.counts["video_audio"] += 1
-    rep.flag("tb_music", None, f"{len(audio_files)} audio files on videos are still on the old server (storage keys "
+        rep.counts["class_audio"] += 1
+    rep.flag("tb_music", None, f"{len(audio_files)} class audio files are still on the old server (storage keys "
                                "legacy/audio/...). Copy them to the new file store; confirm their folder there")
 
     # Listening history. Rows with a user would be playlists, but those users are not in the dump.
@@ -1219,6 +1228,7 @@ def run(legacy_url: str, target_url: str) -> Report:
         migrate_engagement(legacy, target, ctx, rep)
         migrate_archive(legacy, target, rep)
         rep.counts.update(class_sections.apply(legacy, target))  # sections, workshops, free albums
+        rep.counts.update(catalogue_review.apply(legacy, target))  # audio, free playlists, live dates
         note_what_the_dump_lacks(legacy, rep)
     return rep
 

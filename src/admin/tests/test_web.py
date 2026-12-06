@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from app import mailer
 from app.main import app
-from app.models import Collection, Item
+from app.models import Collection, Item, Media
 from tests.conftest import make_account, make_class, make_video
 
 
@@ -90,10 +90,8 @@ def test_blocked_publish_shows_the_missing_items(db, refs):
     cls = make_class(db, admin)
     sign_in("anitha@invis.in")
     token = token_for(f"/classes/{cls.id}")
-    response = client.post(f"/classes/{cls.id}/details", data={
-        "csrf_token": token, "title": cls.title, "short_description": "", "description": "",
-        "status": "published", "visibility": "public", "level_id": "", "category_id": "", "teacher_id": ""},
-        follow_redirects=True)
+    response = client.post(f"/items/{cls.id}/publish", data={"csrf_token": token, "action": "now",
+                                                             "back": f"/classes/{cls.id}"}, follow_redirects=True)
     assert "go live yet" in response.text
     assert "a teacher" in response.text and "live video" in response.text and "price" in response.text
     db.expire_all()
@@ -108,23 +106,23 @@ def test_articles_list_and_form_render(db, refs):
     assert client.get("/articles/new").status_code == 200
 
 
-def test_videos_tab_shows_order_preview_trailer_and_price(db, refs):
+def test_videos_tab_shows_order_lessons_trailers_and_price(db, refs):
     from app import classes as svc
     admin = make_account(db, "anitha@invis.in", "admin")
     superadmin = make_account(db, "sudheesh@invis.in", "superadmin")
     cls = make_class(db, admin)
     first, second = make_video(db, "Lesson one"), make_video(db, "Lesson two")
     svc.add_video(db, cls, first.id, admin)
+    db.get(Media, second.id).source = "youtube"
+    db.commit()
     svc.add_video(db, cls, second.id, admin)
-    svc.toggle_preview(db, cls, first.id, admin)
-    svc.set_trailer(db, cls, second.id, admin)
     svc.set_price(db, cls, superadmin, {"access": "subscription", "price": "500",
                                         "period_value": "1", "period_unit": "years"})
     sign_in("anitha@invis.in")
     page = client.get(f"/classes/{cls.id}?tab=videos").text
     assert "Lesson one" in page and "Lesson two" in page
-    assert "Free preview: on" in page
-    assert "Trailer" in page
+    assert "Vimeo, paid" in page and "YouTube, free" in page
+    assert "Free preview" not in page
     assert page.index("Lesson one") < page.index("Lesson two")
     pricing = client.get(f"/classes/{cls.id}?tab=pricing").text
     assert "₹500 for 1 year" in pricing
@@ -192,7 +190,7 @@ def test_sections_workshops_and_free_each_list_their_own(db, refs):
 
     nav = client.get("/").text
     assert 'href="/classes/section/dance"' in nav and 'href="/classes/section/music"' in nav
-    assert 'href="/workshops"' in nav and 'href="/free"' in nav and ">Music albums<" in nav
+    assert 'href="/workshops"' in nav and 'href="/free"' in nav and ">Music<" in nav and ">Latest<" in nav
 
     dance_page = client.get("/classes/section/dance").text
     assert "Kathak Basics" in dance_page and "Carnatic Vocal" not in dance_page and "Navarasa" not in dance_page
@@ -317,3 +315,27 @@ def test_a_section_switched_off_leaves_the_sidebar_but_its_classes_keep_it(db, r
         "category_id": "", "area_id": str(refs["music"]), "format": "class", "delivery_mode": "", "venue": ""})
     db.expire_all()
     assert db.get(Collection, cls.id).area_id == refs["music"]
+
+
+def test_saving_never_publishes_and_the_publish_card_does(db, refs):
+    from app import classes as svc
+    admin = make_account(db, "anitha@invis.in", "admin")
+    make_account(db, "sudheesh@invis.in", "superadmin")
+    cls = make_class(db, admin)
+    video = make_video(db, "Lesson 1")
+    svc.add_video(db, cls, video.id, admin)
+    svc.set_price(db, cls, admin, {"access": "pay_once", "price": "900"})
+    sign_in("sudheesh@invis.in")
+    token = token_for(f"/classes/{cls.id}")
+    client.post(f"/classes/{cls.id}/details", data={
+        "csrf_token": token, "title": cls.title, "short_description": "", "description": "", "status": "published",
+        "visibility": "public", "level_id": "", "category_id": "", "teacher_id": str(refs["guru"])})
+    db.expire_all()
+    assert db.get(Item, cls.id).status == "draft"
+    page_html = client.get(f"/classes/{cls.id}").text
+    assert "On the site" in page_html and "Saving never publishes" in page_html
+    response = client.post(f"/items/{cls.id}/publish", data={"csrf_token": token, "action": "now",
+                                                             "back": f"/classes/{cls.id}"}, follow_redirects=True)
+    assert "Published" in response.text
+    db.expire_all()
+    assert db.get(Item, cls.id).status == "published" and db.get(Item, cls.id).published_from is not None

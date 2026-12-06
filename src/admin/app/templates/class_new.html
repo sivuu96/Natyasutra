@@ -4,7 +4,7 @@
 {% block content %}
 <p><a href="{{ '/workshops' if format != 'class' else ('/classes/section/' ~ area if area else '/classes') }}">&larr; Back</a></p>
 <h1>{{ 'Add a workshop or webinar' if format != 'class' else 'Add a class' }}</h1>
-<p class="lead">It starts as <strong>Not ready</strong>, so only admins can see it. You will add its teacher, videos and price next.</p>
+<p class="lead">It starts as <strong>Not live</strong>, so only admins can see it. Add its teacher, videos and price, then publish it.</p>
 <form method="post" action="/classes/new" class="stack card narrow-form">
   {{ ui.csrf_input() }}
   <label for="title">Title</label>

@@ -4,16 +4,14 @@
 {% block content %}
 <p><a href="/media">&larr; Media library</a></p>
 <h1>{{ item.title }}</h1>
-<p class="lead">{{ label(MEDIA_TYPES, media.media_type) }} · {{ label(MEDIA_SOURCES, media.source) }} · {{ ui.status_badge(item.status) }}
+<p class="lead">{{ label(MEDIA_TYPES, media.media_type) }} · {{ label(MEDIA_SOURCES, media.source) }} · {{ ui.item_badge(item) }}
   {% if media.external_ref %} · <a href="{{ media.external_ref }}" target="_blank" rel="noopener">Open the link</a>{% endif %}</p>
 <div class="class-layout">
 <section class="class-main">
 <form method="post" action="/media/{{ item.id }}" class="stack card">
   {{ ui.csrf_input() }}
   <label for="title">Title</label><input id="title" name="title" value="{{ item.title }}" maxlength="255" required>
-  <label for="status">Status</label>
-  <select id="status" name="status">{% for k, v in STATUS_LABELS.items() %}<option value="{{ k }}" {% if item.status == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
-  <p class="hint">A video that is Not ready can't be watched, even in a class that is live.</p>
+  <p class="hint">A video that is Not live can't be watched, even in a class that is live. Publish it with the card on the right.</p>
   <div class="two-up">{{ ui.fields(fields, values) }}</div>
   {% if media.source == 'upload' %}<p class="muted">Uploaded file: {{ media.storage_key or '—' }} {{ media.mime_type or '' }}{% if media.width %} · {{ media.width }}×{{ media.height }}{% endif %}</p>{% endif %}
   {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save</button></div>{% endif %}
@@ -23,15 +21,17 @@
   <li><span class="muted">{{ change.created_at|when }}</span> · {{ actor.email }} {{ 'added it' if change.action == 'create' else 'changed ' ~ (change.changed_fields or {}).get('fields', [])|join(', ') }}</li>
 {% endfor %}</ul>{% else %}<p class="muted">No changes recorded.</p>{% endif %}
 </section>
-<aside class="class-side card">
+<aside class="class-side">
+  {{ ui.publish_card('/items/' ~ item.id ~ '/publish', request.url.path ~ ('?' ~ request.url.query if request.url.query else ''), publishing, publish_blockers, videos_not_live, 'this ' ~ label(MEDIA_TYPES, media.media_type)|lower, india_now) }}
+  <div class="card">
   <h2>Where it is used</h2>
-  {% if used.groups or used.as_image or used.trailer_of %}
+  {% if used.groups or used.as_image %}
   <ul class="plain-list">
-    {% for g, kind in used.groups %}<li><a href="{{ used.urls[g.id] }}">{{ g.title }}</a> <span class="muted">({{ label(COLLECTION_KINDS, kind) }})</span></li>{% endfor %}
+    {% for g, kind, preview in used.groups %}<li><a href="{{ used.urls[g.id] }}">{{ g.title }}</a> <span class="muted">({{ 'class trailer' if kind == 'programme' and preview else label(COLLECTION_KINDS, kind) }})</span></li>{% endfor %}
     {% for g, role in used.as_image %}<li><a href="{{ used.urls[g.id] }}">{{ g.title }}</a> <span class="muted">({{ label(IMAGE_ROLES, role)|lower }} image)</span></li>{% endfor %}
-    {% for g in used.trailer_of %}<li><a href="{{ used.urls[g.id] }}">{{ g.title }}</a> <span class="muted">(trailer)</span></li>{% endfor %}
   </ul>
   {% else %}<p class="muted">Not used anywhere yet.</p>{% endif %}
+  </div>
 </aside>
 </div>
 {% endblock %}

@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}Latest{% endblock %}
+{% block content %}
+<h1>Latest</h1>
+<p class="lead">The classes, workshops and webinars the website shows as Latest, in this order. The site shows an entry
+  only while the class is live, and until its show-until date if it has one.</p>
+<p class="muted">{{ on_site }} of {{ rows|length }} shown on the site now.</p>
+
+{% if rows %}
+<table class="table">
+  <thead><tr><th>#</th><th>Title</th><th>Type</th><th>On the site</th><th>Show until (India time)</th>{% if can_edit %}<th>Move</th><th></th>{% endif %}</tr></thead>
+  <tbody>{% for e in rows %}
+    <tr>
+      <td>{{ loop.index }}</td>
+      <td><a href="/classes/{{ e.item.id }}"><strong>{{ e.item.title }}</strong></a></td>
+      <td>{{ FORMAT_LABELS.get(e.collection.format, e.collection.format) }}</td>
+      <td>{% if e.on_site %}<span class="badge badge-live">Shown</span>{% else %}<span class="badge badge-draft">Not shown</span> <span class="muted small">{{ e.why_not }}</span>{% endif %}</td>
+      <td>{% if can_edit %}
+        <form method="post" action="/latest/{{ e.item.id }}/until" class="inline-rename">
+          {{ ui.csrf_input() }}
+          <input name="until" type="datetime-local" value="{{ e.latest.show_until|iso if e.latest.show_until else '' }}" aria-label="Show until">
+          <button class="btn" type="submit">Save</button>
+        </form>
+        {% else %}{{ e.latest.show_until|when if e.latest.show_until else '—' }}{% endif %}</td>
+      {% if can_edit %}
+      <td class="nowrap">
+        {% if not loop.first %}{{ ui.post_button('/latest/' ~ e.item.id ~ '/move', '↑', 'btn', '', {'direction': 'up'}) }}{% endif %}
+        {% if not loop.last %}{{ ui.post_button('/latest/' ~ e.item.id ~ '/move', '↓', 'btn', '', {'direction': 'down'}) }}{% endif %}</td>
+      <td>{{ ui.post_button('/latest/' ~ e.item.id ~ '/remove', 'Take out', 'btn-danger', 'Take it out of Latest? The class itself is not changed.') }}</td>
+      {% endif %}
+    </tr>
+  {% endfor %}</tbody>
+</table>
+{% else %}{{ ui.empty('Nothing is in Latest yet. Add a class below.') }}{% endif %}
+
+{% if can_edit %}
+<h2>Add to Latest</h2>
+<form method="get" action="/latest" class="filters">
+  <div><label for="lq">Search classes, workshops and webinars by title</label><input id="lq" name="q" type="search" value="{{ q }}"></div>
+  <button class="btn" type="submit">Search</button>
+</form>
+{% if addable %}
+<table class="table"><tbody>{% for it in addable %}
+  <tr><td><a href="/classes/{{ it.id }}">{{ it.title }}</a></td><td>{{ ui.item_badge(it) }}</td>
+    <td>{{ ui.post_button('/latest/add', 'Add at the top', 'btn-primary', '', {'item_id': it.id}) }}</td></tr>
+{% endfor %}</tbody></table>
+{% elif q %}<p class="muted">Nothing matches. Try another search.</p>{% endif %}
+{% endif %}
+{% endblock %}

@@ -24,7 +24,7 @@
     <tr><td><a href="/media/{{ item.id }}"><strong>{{ item.title }}</strong></a></td>
       <td>{{ label(MEDIA_TYPES, media.media_type) }}</td><td>{{ label(MEDIA_SOURCES, media.source) }}</td>
       <td>{% if media.duration_s %}{{ (media.duration_s // 60) }}:{{ '%02d'|format(media.duration_s % 60) }}{% else %}—{% endif %}</td>
-      <td>{{ uses.get(item.id, 0) or 'Nowhere' }}</td><td>{{ ui.status_badge(item.status) }}</td></tr>
+      <td>{{ uses.get(item.id, 0) or 'Nowhere' }}</td><td>{{ ui.item_badge(item) }}</td></tr>
   {% endfor %}</tbody>
 </table>
 {{ ui.pager(paged) }}

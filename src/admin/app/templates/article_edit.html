@@ -5,7 +5,9 @@
 {% block content %}
 <p><a href="/articles">&larr; All articles and pages</a></p>
 <h1>{{ item.title if item else 'Add an article' }}</h1>
-{% if item %}<p class="lead">{{ ui.status_badge(item.status) }}</p>{{ ui.tabs(base, tabs, tab) }}{% endif %}
+{% if item %}<p class="lead">{{ ui.item_badge(item) }}</p>{{ ui.tabs(base, tabs, tab) }}{% endif %}
+<div class="{{ 'class-layout' if item else '' }}">
+<section class="class-main">
 
 {% if tab == 'details' %}
 <form method="post" action="{{ '/articles/' ~ item.id if item else '/articles/new' }}" class="stack card">
@@ -33,13 +35,12 @@
       </select></div>
   </div>
   <div class="two-up">
-    <div class="field"><label for="status">Is it live on the site?</label>
-      <select id="status" name="status">{% for code, text in STATUS_LABELS.items() %}<option value="{{ code }}" {% if item and item.status == code %}selected{% endif %}>{{ text }}</option>{% endfor %}</select></div>
     <div class="field"><label for="visibility">Who can see it?</label>
       <select id="visibility" name="visibility">{% for code, text in VISIBILITY_LABELS.items() %}<option value="{{ code }}" {% if item and item.visibility == code %}selected{% endif %}>{{ text }}</option>{% endfor %}</select></div>
   </div>
   {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save article</button></div>{% endif %}
 </form>
+{% if item %}{{ t.sections_block(item, sections, 'this article', 'The rest of the article') }}{% endif %}
 {% endif %}
 {% if item %}
 {% if tab == 'images' %}{{ t.images_tab(item) }}{% endif %}
@@ -48,4 +49,7 @@
 {% if tab == 'more' %}{{ t.more_tab(item) }}{% endif %}
 {% if tab == 'history' %}{{ t.history_tab(item) }}{% endif %}
 {% endif %}
+</section>
+{% if item %}<aside class="class-side">{{ ui.publish_card('/items/' ~ item.id ~ '/publish', request.url.path ~ ('?' ~ request.url.query if request.url.query else ''), publishing, publish_blockers, videos_not_live, 'this article', india_now) }}</aside>{% endif %}
+</div>
 {% endblock %}
