@@ -2,7 +2,7 @@
 {% import "_ui.html" as ui with context %}
 {% block title %}Paid orders to send{% endblock %}
 {% block content %}
-<p><a href="/shipments">&larr; Shipments</a></p>
+{% call ui.back() %}<p><a href="/shipments">&larr; Shipments</a></p>{% endcall %}
 <h1>Paid orders with products and no parcel</h1>
 {% if rows %}
 <table class="table"><thead><tr><th>Date</th><th>Order</th><th>Customer</th><th></th></tr></thead><tbody>

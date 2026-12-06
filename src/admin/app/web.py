@@ -16,7 +16,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import auth, content, fmt, perms, publishing
+from app import auth, content, fmt, perms, publishing, trail
 from app import classes as classes_svc
 from app.db import get_db
 from app.forms import as_text
@@ -97,6 +97,7 @@ async def posted(request: Request) -> FormData:
     form = await request.form()
     if not csrf_matches(request.session.get("csrf"), form.get("csrf_token")):
         raise HTTPException(status_code=400, detail="This form has expired. Please reload the page and try again.")
+    request.state.then_back = form.get("then") == "back"  # "Save and go back" (run)
     return FormData(form)
 
 
@@ -169,15 +170,23 @@ def safe_next(url: str | None, default: str = "/") -> str:
 def page(request: Request, name: str, status_code: int = 200, **context):
     messages = request.session.pop("flash", [])
     user_perms = getattr(request.state, "perms", set())
-    return templates.TemplateResponse(request, name, {
+    nav = perms.visible_nav(user_perms, getattr(request.state, "class_areas", [])) if user_perms else []
+    steps, back_to = None, None
+    if nav and request.method == "GET" and status_code == 200:
+        steps, back_to = trail.step(request, {path for _, entries in nav for _, path in entries})
+    response = templates.TemplateResponse(request, name, {
         "messages": messages,
         "csrf": csrf_token(request),
         "me_is_superadmin": getattr(request.state, "is_superadmin", False),
         "perms": user_perms,
-        "nav": perms.visible_nav(user_perms, getattr(request.state, "class_areas", [])) if user_perms else [],
+        "nav": nav,
         "current_path": request.url.path,
+        "back_to": back_to,
         **context,
     }, status_code=status_code)
+    if steps is not None:
+        trail.remember(request, steps, response.body.decode("utf-8", "replace"))
+    return response
 
 
 @dataclass
@@ -242,7 +251,14 @@ def run(request: Request, db: Session, back: str, action, ok: str | None = None)
         ok = ok(result)
     if ok:
         flash(request, ok)
+    if getattr(request.state, "then_back", False):
+        return redirect(trail.origin(request, back))
     return redirect(back)
+
+
+def go_back(request: Request, default: str) -> str:
+    """Where to go after something is deleted: the page it was opened from, or default."""
+    return trail.origin(request, default)
 
 
 def int_or_none(value) -> int | None:

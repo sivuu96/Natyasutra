@@ -2,7 +2,7 @@
 {% import "_ui.html" as ui with context %}
 {% block title %}Payout to {{ person.display_name }}{% endblock %}
 {% block content %}
-<p><a href="/payouts">&larr; Payouts</a></p>
+{% call ui.back() %}<p><a href="/payouts">&larr; Payouts</a></p>{% endcall %}
 <h1>Payout to {{ person.display_name }}: {{ cur(payout.amount, payout.currency, 2) }}</h1>
 <p class="lead">{{ label(PAYOUT_STATUS, payout.status) }} · {{ 'Project fee' ~ (' for ' ~ project.title if project else '') if payout.kind == 'project_fee' else 'Share of sales' }}</p>
 <div class="class-layout">

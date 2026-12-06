@@ -2,12 +2,12 @@
 {% import "_ui.html" as ui with context %}
 {% block title %}Add to the media library{% endblock %}
 {% block content %}
-<p><a href="/media">&larr; Media library</a></p>
+{% call ui.back() %}<p><a href="/media">&larr; Media library</a></p>{% endcall %}
 <h1>Add to the media library</h1>
 <p class="lead">Add a video, track, photo or document by its link. Uploading files is not available yet: put the file on Vimeo, YouTube or the file store, then paste its link here.</p>
 <form method="post" action="/media/new" class="stack card">
   {{ ui.csrf_input() }}
-  <label for="title">Title</label><input id="title" name="title" maxlength="255" required autofocus>
+  <label for="title">Title</label><input id="title" name="title" maxlength="255" required autofocus value="{{ values.get('title', '') }}">
   <div class="two-up">{{ ui.fields(fields, values) }}</div>
   <div class="actions"><button class="btn-primary" type="submit">Add</button></div>
 </form>

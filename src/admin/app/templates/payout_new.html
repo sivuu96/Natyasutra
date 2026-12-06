@@ -2,7 +2,7 @@
 {% import "_ui.html" as ui with context %}
 {% block title %}Request a payout{% endblock %}
 {% block content %}
-<p><a href="/payouts">&larr; Payouts</a></p>
+{% call ui.back() %}<p><a href="/payouts">&larr; Payouts</a></p>{% endcall %}
 <h1>Request a payout to {{ person.display_name }}</h1>
 <p class="lead">In {{ 'dollars' if currency == 'USD' else 'rupees' }}. Tick the sales to pay. Amounts are their share after TDS.</p>
 {% if bank %}<p>Will be paid to {{ bank.holder_name }}, •••• {{ bank.account_last4 }}{% if bank.ifsc %} ({{ bank.ifsc }}){% endif %}{% if not bank.is_verified %} {{ ui.badge('Not checked yet', 'draft') }}{% endif %}.</p>

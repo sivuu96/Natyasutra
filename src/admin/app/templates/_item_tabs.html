@@ -136,7 +136,7 @@
   <textarea id="m-md" name="meta_description" rows="2" maxlength="500">{{ item.meta_description or '' }}</textarea>
   <label for="m-tags">Tags (separate with commas)</label>
   <input id="m-tags" name="tags" value="{{ tags }}" maxlength="1000">
-  {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save</button></div>{% endif %}
+  {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save</button> {{ ui.save_back() }}</div>{% endif %}
 </form>
 {% if 'programme.publish' in perms and item.status != 'archived' %}
 <h2>Remove from the site</h2>
@@ -199,7 +199,7 @@
   <label for="renew_before">Remind customers this many days before access ends (optional)</label>
   <input id="renew_before" name="renew_before" inputmode="numeric" placeholder="for example 7" value="{{ current.renew_before_days if current and current.renew_before_days else '' }}">
   <p class="muted">Saving keeps the old price in the history, so nothing is lost. You may be asked to confirm it's you.</p>
-  <div class="actions"><button class="btn-primary" type="submit">Save prices</button></div>
+  <div class="actions"><button class="btn-primary" type="submit">Save prices</button> {{ ui.save_back() }}</div>
 </form>
 {% else %}
 <p class="muted">Only a superadmin can change prices, or an admin given the price permission. Ask one if a price needs to change.</p>

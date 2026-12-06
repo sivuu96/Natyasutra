@@ -2,7 +2,7 @@
 {% import "_ui.html" as ui with context %}
 {% block title %}{{ spec.title }}{% endblock %}
 {% block content %}
-<p><a href="/settings/lists">&larr; Lists</a></p>
+{% call ui.back() %}<p><a href="/settings/lists">&larr; Lists</a></p>{% endcall %}
 <h1>{{ spec.title }}</h1>
 {% if spec.help %}<p class="lead">{{ spec.help }}</p>{% endif %}
 <div class="class-layout">

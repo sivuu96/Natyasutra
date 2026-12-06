@@ -258,7 +258,8 @@ def coupon_new(request: Request, form: FormData = Depends(posted), me: Account =
     except ValidationError as exc:
         db.rollback()
         flash(request, str(exc), "error")
-        return redirect("/coupons/new")
+        return page(request, "coupon_edit.html", me=me, coupon=None, fields=coupon_fields(),
+                    values={key: form.get(key) for key in form.keys() if key != "csrf_token"})
     flash(request, "Coupon saved.")
     return redirect(f"/coupons/{coupon.id}")
 

@@ -3,9 +3,9 @@
 {% import "_item_tabs.html" as t with context %}
 {% block title %}{{ item.title }}{% endblock %}
 {% block content %}
-{% if collection.kind == 'video_playlist' %}<p><a href="/free{{ '?tab=' ~ area.code if area else '' }}">&larr; Free</a></p>
+{% call ui.back() %}{% if collection.kind == 'video_playlist' %}<p><a href="/free{{ '?tab=' ~ area.code if area else '' }}">&larr; Free</a></p>
 {% elif free_album %}<p><a href="/free?tab=albums">&larr; Free music albums</a></p>
-{% else %}<p><a href="{{ ctype.path }}">&larr; All {{ ctype.plural|lower }}</a></p>{% endif %}
+{% else %}<p><a href="{{ ctype.path }}">&larr; All {{ ctype.plural|lower }}</a></p>{% endif %}{% endcall %}
 <div class="heading-row">
   <div>
     <h1>{{ item.title }}</h1>
@@ -33,7 +33,7 @@
   </select>
   <p class="hint">Listed under Free &gt; {{ area.short_label if area else 'its section' }}. The teacher and dance form are on the People and Categories tabs.</p>
   {% endif %}
-  {% if 'programme.update' in perms and not read_only %}<div class="actions"><button class="btn-primary" type="submit">Save details</button></div>{% endif %}
+  {% if 'programme.update' in perms and not read_only %}<div class="actions"><button class="btn-primary" type="submit">Save details</button> {{ ui.save_back() }}</div>{% endif %}
 </form>
 {% if ctype.dates_label %}
 <h2>{{ ctype.dates_label }}</h2>
@@ -43,24 +43,26 @@
   {% if 'programme.update' in perms and not read_only %}<div class="actions"><button class="btn" type="submit">Save dates</button></div>{% endif %}
 </form>
 {% endif %}
-{% if collection.kind == 'album' and 'programme.publish' in perms %}
-<h2>Remove or delete this album</h2>
+{% if collection.kind in ('album', 'video_playlist') and 'programme.publish' in perms %}
+{% set noun = 'album' if collection.kind == 'album' else 'playlist' %}
+{% set where = 'Free' if collection.kind == 'video_playlist' or free_album else 'Music' %}
+<h2>Remove or delete this {{ noun }}</h2>
 <div class="card stack">
   {% if item.status != 'archived' %}
-  <p><strong>Remove from the site</strong> hides the album from visitors and from the Music list (it moves to Removed).
-    It is kept, with its history and sales, and can be brought back by publishing it again.</p>
-  <div>{{ ui.post_button('/music/' ~ item.id ~ '/remove', 'Remove from the site', 'btn-danger',
-         'Remove this album from the site? It is kept and can be brought back.') }}</div>
+  <p><strong>Remove from the site</strong> hides the {{ noun }} from visitors and moves it to {{ where }} &gt; Removed.
+    It is kept, with its history{{ ' and sales' if noun == 'album' }}, and can be brought back by publishing it again.</p>
+  <div>{{ ui.post_button(ctype.path ~ '/' ~ item.id ~ '/remove', 'Remove from the site', 'btn-danger',
+         'Remove this ' ~ noun ~ ' from the site? It is kept and can be brought back.') }}</div>
   {% else %}
-  <p>This album is removed from the site. To bring it back, publish it again.</p>
+  <p>This {{ noun }} is removed from the site. It is listed under {{ where }} &gt; Removed. To bring it back, publish it again.</p>
   {% endif %}
   {% if delete_blockers %}
   <p class="muted">It can't be deleted because it has {{ delete_blockers|join(', ') }}. Removing it keeps those
     records correct.</p>
   {% else %}
-  <p><strong>Delete</strong> is for an album that should not exist. It has never been sold, so nothing depends on it.
-    It disappears from the admin and the site. Its tracks and videos stay in the media library.</p>
-  <div>{{ ui.post_button('/music/' ~ item.id ~ '/delete', 'Delete this album', 'btn-danger',
+  <p><strong>Delete</strong> is for a {{ noun }} that should not exist. Nothing depends on it.
+    It disappears from the admin and the site. Its {{ 'tracks and videos' if noun == 'album' else 'videos' }} stay in the media library.</p>
+  <div>{{ ui.post_button(ctype.path ~ '/' ~ item.id ~ '/delete', 'Delete this ' ~ noun, 'btn-danger',
          'Delete "' ~ item.title ~ '"? It will disappear from the admin and the site.') }}</div>
   {% endif %}
 </div>

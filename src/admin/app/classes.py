@@ -422,17 +422,26 @@ def _unique_slug(db: Session, title: str) -> str:
 
 
 def create_class(db: Session, actor: Account, title: str, area_id: int | None = None,
-                 format: str = "class") -> Item:
+                 format: str = "class", category_id: int | None = None) -> Item:
+    """category_id: its art form (or style or topic), when it is started from one."""
     title = require_text(title, "Class title", 255)
     format = require_choice(format or "class", FORMAT_LABELS, "class, workshop or webinar")
-    if area_id is not None and db.get(DimClassArea, area_id) is None:
+    area = db.get(DimClassArea, area_id) if area_id is not None else None
+    if area_id is not None and area is None:
         raise ValidationError("Please choose a section from the list.")
+    category = db.get(DimCategory, category_id) if category_id else None
+    if category_id and (category is None or (area and category.domain != area.category_domain)):
+        raise ValidationError("That art form is not in this section. Choose the section again, or add the "
+                              "art form later on the class's Details tab.")
     item = Item(kind="collection", slug=_unique_slug(db, title), title=title, status="draft",
                 visibility="public", created_by=actor.id, updated_by=actor.id)
     db.add(item)
     db.flush()
     db.add(Collection(item_id=item.id, kind="programme", area_id=area_id, format=format))
-    log_change(db, item, actor, {"title": (None, title)}, action="create")
+    if category is not None:
+        _set_primary_category(db, item.id, category.id)
+    log_change(db, item, actor, {"title": (None, title)} | ({"category": (None, category.id)} if category else {}),
+               action="create")
     db.commit()
     return item
 

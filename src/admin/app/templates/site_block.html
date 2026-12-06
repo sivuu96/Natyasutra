@@ -2,14 +2,14 @@
 {% import "_ui.html" as ui with context %}
 {% block title %}{{ block.name }}{% endblock %}
 {% block content %}
-<p><a href="/site">&larr; Page blocks</a></p>
+{% call ui.back() %}<p><a href="/site">&larr; Page blocks</a></p>{% endcall %}
 <h1>{{ block.name }}</h1>
 <p class="lead">{{ block.slug }} · {{ 'In use' if block.is_active else 'Not in use' }}</p>
 {% set editable = 'composer.manage' in perms %}
 <form method="post" action="/site/blocks/{{ block.id }}" class="stack card">
   {{ ui.csrf_input() }}
   {{ ui.fields(fields, values) }}
-  {% if editable %}<div class="actions"><button class="btn-primary" type="submit">Save block</button></div>{% endif %}
+  {% if editable %}<div class="actions"><button class="btn-primary" type="submit">Save block</button> {{ ui.save_back() }}</div>{% endif %}
 </form>
 <h2>Slots (the pieces of content inside the block)</h2>
 <table class="table"><thead><tr><th>Slot</th><th>Kind</th><th>Content</th><th>Settings</th></tr></thead><tbody>

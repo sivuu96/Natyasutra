@@ -2,7 +2,7 @@
 {% import "_ui.html" as ui with context %}
 {% block title %}{{ level.label }}{% endblock %}
 {% block content %}
-<p><a href="/programmes{{ '?hidden=1' if not level.is_active }}">&larr; All programmes</a></p>
+{% call ui.back() %}<p><a href="/programmes{{ '?hidden=1' if not level.is_active }}">&larr; All programmes</a></p>{% endcall %}
 <h1>{{ level.label }}</h1>
 <p class="lead">Programme{% if not level.is_active %} · <span class="badge badge-draft">Hidden</span>{% endif %}</p>
 
@@ -22,7 +22,7 @@
     <div class="field"><label class="check"><input type="checkbox" name="is_active" value="1" {% if level.is_active %}checked{% endif %}> Can be chosen</label>
       <p class="hint">Untick to hide it: it can no longer be chosen for a class. Classes that have it keep it.</p></div>
   </div>
-  {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save</button></div>{% endif %}
+  {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save</button> {{ ui.save_back() }}</div>{% endif %}
 </form>
 
 <h2>Classes</h2>

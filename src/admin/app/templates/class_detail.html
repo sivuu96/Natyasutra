@@ -3,9 +3,9 @@
 {% import "_item_tabs.html" as t with context %}
 {% block title %}{{ item.title }}{% endblock %}
 {% block content %}
-{% if collection.format in ('workshop', 'webinar') %}<p><a href="/workshops">&larr; Workshops</a></p>
+{% call ui.back() %}{% if collection.format in ('workshop', 'webinar') %}<p><a href="/workshops">&larr; Workshops</a></p>
 {% elif area %}<p><a href="/classes/section/{{ area.code }}">&larr; {{ area.label }}</a></p>
-{% else %}<p><a href="/classes">&larr; All classes</a></p>{% endif %}
+{% else %}<p><a href="/classes">&larr; All classes</a></p>{% endif %}{% endcall %}
 <div class="heading-row">
   <div>
     <h1>{{ item.title }}</h1>
@@ -68,7 +68,7 @@
     <div class="field"><label for="visibility">Who can see it?</label>
       <select id="visibility" name="visibility">{% for code, text in visibility_labels.items() %}<option value="{{ code }}" {% if item.visibility == code %}selected{% endif %}>{{ text }}</option>{% endfor %}</select></div>
   </div>
-  {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save details</button></div>{% endif %}
+  {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save details</button> {{ ui.save_back() }}</div>{% endif %}
 </form>
 {% if 'programme.update' in perms %}
 <details class="card">
@@ -239,7 +239,7 @@
   <input id="audio-days" name="days" inputmode="numeric" maxlength="4" value="{{ collection.audio_download_after_days if collection.audio_download_after_days is not none else '' }}"
          placeholder="{{ audio_wait[0] if not audio_wait[1] else '' }}">
   <p class="hint">Leave it empty to follow the usual rule{% if area %} for {{ area.label }} ({{ area.audio_download_after_days }} days, set in Settings &gt; Lists &gt; Class sections){% endif %}.</p>
-  <div class="actions"><button class="btn" type="submit">Save</button></div>
+  <div class="actions"><button class="btn" type="submit">Save</button> {{ ui.save_back() }}</div>
 </form>
 
 <h2>Add audio</h2>

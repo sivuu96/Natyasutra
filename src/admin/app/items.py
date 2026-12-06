@@ -719,15 +719,17 @@ def delete_item(db: Session, item: Item, actor: Account) -> None:
     db.commit()
 
 
-def free_albums(db: Session) -> list[Item]:
-    """Music albums whose current price is free, live ones first."""
+def free_albums(db: Session, removed: bool | None = False) -> list[Item]:
+    """Music albums whose current price is free, live ones first. removed: True for the removed ones
+    only, None for all."""
     from app.models import Price
     free = select(Price.item_id).where(Price.is_active.is_(True), Price.price_kind == "fresh",
                                        Price.access_model == "free")
-    return list(db.execute(
-        select(Item).join(Collection, Collection.item_id == Item.id)
-        .where(Collection.kind == "album", Item.deleted_at.is_(None), Item.status != "archived", Item.id.in_(free))
-        .order_by(Item.status != "published", Item.title)).scalars())
+    stmt = (select(Item).join(Collection, Collection.item_id == Item.id)
+            .where(Collection.kind == "album", Item.deleted_at.is_(None), Item.id.in_(free)))
+    if removed is not None:
+        stmt = stmt.where((Item.status == "archived") if removed else (Item.status != "archived"))
+    return list(db.execute(stmt.order_by(Item.status != "published", Item.title)).scalars())
 
 
 def search_items(db: Session, q: str, kinds: tuple[str, ...] | None = None, limit: int = 30) -> list[Item]:
@@ -763,8 +765,9 @@ def now() -> datetime:
 
 # ---------- free videos ----------
 
-def free_playlists(db: Session, area_id: int) -> list[tuple[Item, int]]:
-    """A section's free video playlists, with how many videos each has. Live ones first."""
+def free_playlists(db: Session, area_id: int, removed: bool = False) -> list[tuple[Item, int]]:
+    """A section's free video playlists, with how many videos each has. Live ones first.
+    removed: the removed ones instead."""
     counts = (select(Membership.collection_item_id.label("cid"), func.count().label("n"))
               .join(Item, Item.id == Membership.item_id).where(Item.deleted_at.is_(None))
               .group_by(Membership.collection_item_id).subquery())
@@ -772,7 +775,7 @@ def free_playlists(db: Session, area_id: int) -> list[tuple[Item, int]]:
         select(Item, func.coalesce(counts.c.n, 0)).join(Collection, Collection.item_id == Item.id)
         .outerjoin(counts, counts.c.cid == Item.id)
         .where(Collection.kind == "video_playlist", Collection.area_id == area_id, Item.deleted_at.is_(None),
-               Item.status != "archived")
+               (Item.status == "archived") if removed else (Item.status != "archived"))
         .order_by(Item.status != "published", Item.title)).all()]
 
 

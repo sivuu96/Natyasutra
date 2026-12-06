@@ -2,7 +2,7 @@
 {% import "_ui.html" as ui with context %}
 {% block title %}Record a sale{% endblock %}
 {% block content %}
-<p><a href="/orders">&larr; Orders</a></p>
+{% call ui.back() %}<p><a href="/orders">&larr; Orders</a></p>{% endcall %}
 <h1>Record a sale</h1>
 <p class="lead">For a sale made outside the site: a bank transfer, cash at a workshop, or a free place. The customer gets access straight away, and the revenue split is worked out.</p>
 <form method="get" class="filters">

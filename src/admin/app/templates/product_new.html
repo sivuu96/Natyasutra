@@ -2,13 +2,13 @@
 {% import "_ui.html" as ui with context %}
 {% block title %}Add a product{% endblock %}
 {% block content %}
-<p><a href="/products">&larr; Back to products</a></p>
+{% call ui.back() %}<p><a href="/products">&larr; Back to products</a></p>{% endcall %}
 <h1>Add a product</h1>
 <p class="lead">It starts as <strong>Not live</strong>. Add its price, description and cover, then publish it.</p>
 <form method="post" action="/products/new" class="stack card narrow-form">
   {{ ui.csrf_input() }}
-  <label for="title">Name</label><input id="title" name="title" maxlength="255" required autofocus>
-  <label for="sku">Stock code (SKU)</label><input id="sku" name="sku" maxlength="40" required>
+  <label for="title">Name</label><input id="title" name="title" maxlength="255" required autofocus value="{{ values.get('title', '') }}">
+  <label for="sku">Stock code (SKU)</label><input id="sku" name="sku" maxlength="40" required value="{{ values.get('sku', '') }}">
   <p class="hint">For example NS01/2021. Must be unique.</p>
   <div class="actions"><button class="btn-primary" type="submit">Create</button></div>
 </form>

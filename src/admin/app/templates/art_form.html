@@ -3,7 +3,7 @@
 {% import "_item_tabs.html" as t with context %}
 {% block title %}{{ category.label }}{% endblock %}
 {% block content %}
-<p><a href="/art-forms{{ '?hidden=1' if not category.is_active }}">&larr; All art forms</a></p>
+{% call ui.back() %}<p><a href="/art-forms{{ '?hidden=1' if not category.is_active }}">&larr; All art forms</a></p>{% endcall %}
 <div class="heading-row">
   <div>
     <h1>{{ category.label }}</h1>
@@ -48,7 +48,7 @@
     <div class="field"><label class="check"><input type="checkbox" name="is_active" value="1" {% if category.is_active %}checked{% endif %}> Can be chosen</label>
       <p class="hint">Untick to hide it: it can no longer be chosen for a class. Classes that have it keep it.</p></div>
   </div>
-  {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save</button></div>{% endif %}
+  {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save</button> {{ ui.save_back() }}</div>{% endif %}
 </form>
 {% if item %}{{ t.sections_block(item, sections, 'this art form', 'More on the page') }}{% endif %}
 {% endif %}
@@ -58,7 +58,7 @@
 
 {% if tab == 'classes' %}
 <div class="heading-row"><h2>Classes, workshops and webinars</h2>
-  {% if 'programme.update' in perms %}<a class="btn" href="/classes/new">Add a class</a>{% endif %}</div>
+  {% if 'programme.update' in perms %}<a class="btn" href="/classes/new?area=dance&amp;category={{ category.id }}">Add a {{ category.label }} class</a>{% endif %}</div>
 <p class="muted">Every class, workshop and webinar with {{ category.label }} as its art form. Set it on the class's Details tab.</p>
 {% if classes %}
 <table class="table">

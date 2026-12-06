@@ -603,6 +603,17 @@ class is live, otherwise Not live until the class is published.
 `video`, in order), which are YouTube links and free to watch. An album that was never sold can be
 deleted; one that was sold can be removed from the site.
 
+**Getting back.** The back link at the top of a page goes to the page it was opened from, as it was
+left (its search, filters and tab), and the main Save buttons have a "Save and go back" partner that
+returns there (`app/trail.py`). The session keeps a short trail of pages, each placed after the page its
+link was clicked on (the browser's Referer, same site only; nginx sends `Referrer-Policy: same-origin`),
+so the browser's Back button and several browser tabs do not mix it up. A sidebar page starts a new
+trail. A page opened from a bookmark shows its usual back link. Deleting a class or an album returns to
+the list it was opened from. A mistake on a "new" form shows the form again with what was typed.
+Free has a Removed list per section (and for music albums), like the class lists: a free playlist or
+album removed from the site is kept there (a removed free album is never listed under Music), and can be
+published again or, if nothing depends on it, deleted.
+
 **Latest.** The website's Latest list is hand-picked (`cnt_latest`, `app/latest.py`): classes,
 workshops and webinars, in the order chosen, each with an optional show-until date (India time). A class
 goes to the top by itself the first time it is published (now or scheduled); one taken out by hand,

@@ -2,7 +2,7 @@
 {% import "_ui.html" as ui with context %}
 {% block title %}{{ account.email }}{% endblock %}
 {% block content %}
-<p><a href="/admins">&larr; Admins and policies</a></p>
+{% call ui.back() %}<p><a href="/admins">&larr; Admins and policies</a></p>{% endcall %}
 <h1>{{ account.email }}</h1>
 <p class="lead">{{ 'Superadmin' if is_super else 'Admin' }} · {{ label(ACCOUNT_STATUS, account.status) }}{% if account.last_login_at %} · last signed in {{ account.last_login_at|when }}{% endif %}</p>
 <div class="class-layout">

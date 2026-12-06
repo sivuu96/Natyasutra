@@ -2,7 +2,7 @@
 {% import "_ui.html" as ui with context %}
 {% block title %}Split rule: {{ item.title }}{% endblock %}
 {% block content %}
-<p><a href="/revenue/rules">&larr; Split rules</a></p>
+{% call ui.back() %}<p><a href="/revenue/rules">&larr; Split rules</a></p>{% endcall %}
 <h1>Split rule: {{ item.title }}</h1>
 <p class="lead">Sales from {{ rule.valid_from|day }} {{ 'to ' ~ rule.valid_to|day if rule.valid_to else 'with no end' }}{% if price %} · only at {{ price_text(price) }}{% endif %} · {{ 'In use' if rule.is_active else 'Not in use' }}</p>
 {% for p in problems %}<p class="notice notice-error">{{ p }}</p>{% endfor %}

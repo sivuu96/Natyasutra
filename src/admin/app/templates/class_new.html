@@ -2,13 +2,15 @@
 {% import "_ui.html" as ui with context %}
 {% block title %}Add a class or workshop{% endblock %}
 {% block content %}
-<p><a href="{{ '/workshops' if format != 'class' else ('/classes/section/' ~ area if area else '/classes') }}">&larr; Back</a></p>
+{% call ui.back() %}<p><a href="{{ '/workshops' if format != 'class' else ('/classes/section/' ~ area if area else '/classes') }}">&larr; Back</a></p>{% endcall %}
 <h1>{{ 'Add a workshop or webinar' if format != 'class' else 'Add a class' }}</h1>
 <p class="lead">It starts as <strong>Not live</strong>, so only admins can see it. Add its teacher, videos and price, then publish it.</p>
 <form method="post" action="/classes/new" class="stack card narrow-form">
   {{ ui.csrf_input() }}
   <label for="title">Title</label>
-  <input id="title" name="title" maxlength="255" required autofocus>
+  <input id="title" name="title" maxlength="255" required autofocus value="{{ title }}">
+  {% if category %}<input type="hidden" name="category_id" value="{{ category.id }}">
+  <p class="hint">Its art form will be <strong>{{ category.label }}</strong>.</p>{% endif %}
   <label for="area_id">Section</label>
   <select id="area_id" name="area_id" required><option value="">Choose a section</option>
     {% for a in sections %}<option value="{{ a.id }}" {% if area == a.code %}selected{% endif %}>{{ a.label }}</option>{% endfor %}

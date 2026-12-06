@@ -2,14 +2,14 @@
 {% import "_ui.html" as ui with context %}
 {% block title %}Add a {{ ctype.label|lower }}{% endblock %}
 {% block content %}
-<p><a href="{{ ctype.path }}">&larr; Back</a></p>
+{% call ui.back() %}<p><a href="{{ ctype.path }}">&larr; Back</a></p>{% endcall %}
 <h1>Add a {{ ctype.label|lower }}</h1>
 <p class="lead">{{ ctype.intro }} It starts as <strong>Not live</strong>, so only admins can see it. Publish it when it is ready.</p>
 <form method="post" action="{{ ctype.path }}/new" class="stack card narrow-form">
   {{ ui.csrf_input() }}
   <input type="hidden" name="kind" value="{{ ctype.kind }}">
   <label for="title">Name</label>
-  <input id="title" name="title" maxlength="255" required autofocus>
+  <input id="title" name="title" maxlength="255" required autofocus value="{{ values.get('title', '') }}">
   {% if ctype.kind == 'video_playlist' %}
   <label for="area_id">Section</label>
   <select id="area_id" name="area_id" required><option value="">Choose</option>
@@ -20,7 +20,7 @@
   {% if ctype.kind == 'category' %}
   <label for="category_id">Topic</label>
   <select id="category_id" name="category_id" required><option value="">Choose</option>
-    {% for c in free_forms %}<option value="{{ c.id }}">{{ c.label }}</option>{% endfor %}
+    {% for c in free_forms %}<option value="{{ c.id }}" {% if values.get('category_id') == c.id|string %}selected{% endif %}>{{ c.label }}</option>{% endfor %}
   </select>
   <p class="hint">Only topics without a page are listed. A dance form gets its page under <a href="/art-forms">Art forms</a>.</p>
   {% endif %}

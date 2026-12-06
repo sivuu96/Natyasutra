@@ -2,7 +2,7 @@
 {% import "_ui.html" as ui with context %}
 {% block title %}{{ item.title }}{% endblock %}
 {% block content %}
-<p><a href="/media">&larr; Media library</a></p>
+{% call ui.back() %}<p><a href="/media">&larr; Media library</a></p>{% endcall %}
 <h1>{{ item.title }}</h1>
 <p class="lead">{{ label(MEDIA_TYPES, media.media_type) }} · {{ label(MEDIA_SOURCES, media.source) }} · {{ ui.item_badge(item) }}
   {% if media.external_ref %} · <a href="{{ media.external_ref }}" target="_blank" rel="noopener">Open the link</a>{% endif %}</p>
@@ -14,7 +14,7 @@
   <p class="hint">A video that is Not live can't be watched, even in a class that is live. Publish it with the card on the right.</p>
   <div class="two-up">{{ ui.fields(fields, values) }}</div>
   {% if media.source == 'upload' %}<p class="muted">Uploaded file: {{ media.storage_key or '—' }} {{ media.mime_type or '' }}{% if media.width %} · {{ media.width }}×{{ media.height }}{% endif %}</p>{% endif %}
-  {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save</button></div>{% endif %}
+  {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save</button> {{ ui.save_back() }}</div>{% endif %}
 </form>
 <h2>History</h2>
 {% if history %}<ul class="plain-list history">{% for change, _, actor in history %}

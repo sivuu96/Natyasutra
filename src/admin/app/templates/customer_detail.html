@@ -2,7 +2,7 @@
 {% import "_ui.html" as ui with context %}
 {% block title %}{{ account.email }}{% endblock %}
 {% block content %}
-<p><a href="/customers">&larr; Customers</a></p>
+{% call ui.back() %}<p><a href="/customers">&larr; Customers</a></p>{% endcall %}
 <h1>{{ profile.full_name or account.email }}</h1>
 <p class="lead">{{ account.email }} · {{ label(ACCOUNT_STATUS, account.status) }}{% if account.email_verified_at %} · email checked{% endif %} · joined {{ account.created_at|day }}{% if account.last_login_at %} · last signed in {{ account.last_login_at|day }}{% endif %}</p>
 {% set shown = tabs|reject('equalto', 'signins')|list if 'audit.view' not in perms else tabs %}
@@ -14,7 +14,7 @@
 <form method="post" action="/customers/{{ account.id }}/profile" class="stack card">
   {{ ui.csrf_input() }}
   <div class="two-up">{{ ui.fields(fields, values) }}</div>
-  {% if 'customer.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save</button></div>{% endif %}
+  {% if 'customer.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save</button> {{ ui.save_back() }}</div>{% endif %}
 </form>
 {% if interests or learner %}
 <h2>What they are interested in</h2>

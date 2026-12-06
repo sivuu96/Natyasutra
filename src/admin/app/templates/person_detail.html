@@ -2,7 +2,7 @@
 {% import "_ui.html" as ui with context %}
 {% block title %}{{ person.display_name }}{% endblock %}
 {% block content %}
-<p><a href="/people">&larr; Gurus and artists</a></p>
+{% call ui.back() %}<p><a href="/people">&larr; Gurus and artists</a></p>{% endcall %}
 <h1>{{ person.display_name }}</h1>
 <p class="lead">{{ label(CONTRIBUTOR_TYPES, person.contributor_type) }} · {{ 'Active' if person.status == 'active' else 'Inactive' }} · Page: <span class="badge badge-{{ publishing.state }}">{{ publishing.label }}</span>{% if forms %} · {{ forms|map(attribute=1)|map(attribute='label')|join(', ') }}{% endif %}</p>
 {% if tab == 'profile' %}<div class="class-layout"><section class="class-main">{% endif %}
@@ -18,7 +18,7 @@
   {{ ui.fields(profile_fields[:4], profile_values) }}
   <h3>Contact details (private: never shown on the site)</h3>
   <div class="two-up">{{ ui.fields(profile_fields[4:], profile_values) }}</div>
-  {% if editable %}<div class="actions"><button class="btn-primary" type="submit">Save</button></div>{% endif %}
+  {% if editable %}<div class="actions"><button class="btn-primary" type="submit">Save</button> {{ ui.save_back() }}</div>{% endif %}
 </form>
 <p class="muted">Active means they can be credited on classes and albums. Whether their page is on the site is set on the right.</p>
 </section>

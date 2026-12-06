@@ -46,7 +46,8 @@ def person_new(request: Request, form: FormData = Depends(posted), me: Account =
     except ValidationError as exc:
         db.rollback()
         flash(request, str(exc), "error")
-        return redirect("/people/new")
+        return page(request, "person_new.html", me=me, fields=svc.contributor_fields(),
+                    values={key: form.get(key) for key in form.keys() if key != "csrf_token"})
     flash(request, "Added. Fill in their profile next.")
     return redirect(f"/people/{person.id}")
 

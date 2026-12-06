@@ -2,7 +2,7 @@
 {% import "_ui.html" as ui with context %}
 {% block title %}Feedback{% endblock %}
 {% block content %}
-<p><a href="/feedback">&larr; Feedback</a></p>
+{% call ui.back() %}<p><a href="/feedback">&larr; Feedback</a></p>{% endcall %}
 <h1>From {{ feedback.name or 'someone' }}</h1>
 <p class="lead">{{ feedback.created_at|when }} · {{ label(FEEDBACK_STATUS, feedback.status) }}{% if feedback.email %} · {{ feedback.email }}{% endif %}{% if feedback.phone %} · {{ feedback.phone_country_code or '' }} {{ feedback.phone }}{% endif %}
   {% if sender and 'customer.view' in perms %} · <a href="/customers/{{ sender.id }}">customer account</a>{% endif %}</p>

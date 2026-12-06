@@ -2,7 +2,7 @@
 {% import "_ui.html" as ui with context %}
 {% block title %}{{ coupon.code if coupon else 'Add a coupon' }}{% endblock %}
 {% block content %}
-<p><a href="/coupons">&larr; Coupons</a></p>
+{% call ui.back() %}<p><a href="/coupons">&larr; Coupons</a></p>{% endcall %}
 <h1>{{ 'Coupon ' ~ coupon.code if coupon else 'Add a coupon' }}</h1>
 {% if coupon %}<p class="lead">{{ label(COUPON_STATUS, coupon.status) }} · used {{ uses }} times{% if coupon.max_uses_total %} of {{ coupon.max_uses_total }}{% endif %}</p>{% endif %}
 <div class="class-layout">
@@ -11,7 +11,7 @@
   {{ ui.csrf_input() }}
   <div class="two-up">{{ ui.fields(fields, values) }}</div>
   <p class="hint">A percentage coupon uses the percentage and the "most it can take off". An amount coupon uses the amounts off. A coupon must be "Can be used" to work on the site.</p>
-  {% if 'coupon.manage' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save coupon</button></div>{% endif %}
+  {% if 'coupon.manage' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save coupon</button> {% if coupon %}{{ ui.save_back() }}{% endif %}</div>{% endif %}
 </form>
 {% if coupon and orders %}
 <h2>Orders that used it</h2>

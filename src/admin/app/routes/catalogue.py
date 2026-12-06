@@ -18,11 +18,16 @@ from app.db import get_db
 from app.forms import Field, parse, values_from
 from app.models import Account, Collection, DimArticleType, Item, Order, OrderItem, RatingReview
 from app.web import (
-    FormData, flash, int_or_none, not_found, page, paginate, posted, redirect, require, run,
+    FormData, flash, go_back, int_or_none, not_found, page, paginate, posted, redirect, require, run,
 )
 
 router = APIRouter()
 VIEW, EDIT, PUBLISH = "programme.view", "programme.update", "programme.publish"
+
+
+def typed(form) -> dict:
+    """What was typed into a form, to show it again after a mistake."""
+    return {key: form.get(key) for key in form.keys() if key != "csrf_token"}
 
 
 # ---------- shared tabs ----------
@@ -419,26 +424,32 @@ def latest_until(request: Request, item_id: int, form: FormData = Depends(posted
 
 
 @router.get("/free", response_class=HTMLResponse)
-def free_list(request: Request, tab: str = "", me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+def free_list(request: Request, tab: str = "", status: str = "", me: Account = Depends(require(VIEW)),
+              db: Session = Depends(get_db)):
     """Free content. A section's tab lists its free video playlists (each opens to its videos) and any
-    free workshop or webinar; the albums tab lists the free music albums, which are listed only here."""
+    free workshop or webinar; the albums tab lists the free music albums, which are listed only here.
+    status=archived lists the removed ones instead."""
+    removed = status == "archived"
     sections = classes_svc.areas(db)
     if tab == "albums" or not sections:
-        albums = items.free_albums(db)
-        return page(request, "free.html", me=me, sections=sections, tab=None, albums=albums,
-                    album_urls=items.item_urls(db, albums))
+        albums = items.free_albums(db, removed)
+        return page(request, "free.html", me=me, sections=sections, tab=None, albums=albums, removed=removed,
+                    album_urls=items.item_urls(db, albums), removed_count=len(items.free_albums(db, True)))
     current = next((a for a in sections if a.code == tab), sections[0])
-    playlists = items.free_playlists(db, current.id)
-    others = classes_svc.list_classes(db, area_id=current.id, free_only=True)
+    playlists = items.free_playlists(db, current.id, removed)
+    others = classes_svc.list_classes(db, "archived" if removed else "", area_id=current.id, free_only=True)
+    removed_count = (len(items.free_playlists(db, current.id, True))
+                     + len(classes_svc.list_classes(db, "archived", area_id=current.id, free_only=True)))
     return page(request, "free.html", me=me, sections=sections, tab=current, playlists=playlists,
-                others=others, albums=[], album_urls={})
+                others=others, albums=[], album_urls={}, removed=removed, removed_count=removed_count)
 
 
 @router.get("/classes/new", response_class=HTMLResponse)
-def class_new_form(request: Request, area: str = "", format: str = "class", me: Account = Depends(require(EDIT)),
-                   db: Session = Depends(get_db)):
+def class_new_form(request: Request, area: str = "", format: str = "class", category: str = "",
+                   me: Account = Depends(require(EDIT)), db: Session = Depends(get_db), title: str = ""):
     return page(request, "class_new.html", me=me, sections=classes_svc.areas(db), area=area,
-                format=format if format in classes_svc.FORMAT_LABELS else "class")
+                format=format if format in classes_svc.FORMAT_LABELS else "class", title=title,
+                category=db.get(classes_svc.DimCategory, int_or_none(category) or 0))
 
 
 @router.post("/classes/new")
@@ -448,11 +459,14 @@ def class_new(request: Request, form: FormData = Depends(posted), me: Account = 
         area_id = int_or_none(form.get("area_id"))
         if area_id is None and classes_svc.areas(db):
             raise ValidationError("Please choose a section: Dance classes, Music classes and so on.")
-        item = classes_svc.create_class(db, me, form.get("title") or "", area_id, form.get("format") or "class")
+        item = classes_svc.create_class(db, me, form.get("title") or "", area_id, form.get("format") or "class",
+                                        int_or_none(form.get("category_id")))
     except ValidationError as exc:
         db.rollback()
         flash(request, str(exc), "error")
-        return redirect("/classes/new")
+        chosen = db.get(classes_svc.DimClassArea, int_or_none(form.get("area_id")) or 0)
+        return class_new_form(request, chosen.code if chosen else "", form.get("format") or "class",
+                              form.get("category_id") or "", me, db, form.get("title") or "")
     flash(request, "Created as Not live. Add its details and videos, then publish it.")
     return redirect(f"/classes/{item.id}?tab=details")
 
@@ -519,6 +533,11 @@ def class_delete(request: Request, item_id: int, form: FormData = Depends(posted
     except LookupError:
         raise not_found("class")
     title = item.title
+    collection = db.get(Collection, item.id)
+    area = db.get(classes_svc.DimClassArea, collection.area_id) if collection.area_id else None
+    usual = ("/workshops" if collection.format in classes_svc.EVENT_FORMATS
+             else f"/classes/section/{area.code}" if area else "/classes")
+    back = go_back(request, usual)
     try:
         items.delete_item(db, item, me)
     except ValidationError as exc:
@@ -526,7 +545,7 @@ def class_delete(request: Request, item_id: int, form: FormData = Depends(posted
         flash(request, str(exc), "error")
         return redirect(f"/classes/{item_id}?tab=details")
     flash(request, f"“{title}” has been deleted.")
-    return redirect("/classes")
+    return redirect(back)
 
 
 @router.post("/classes/{item_id}/audio/add")
@@ -622,7 +641,7 @@ def _collection_list(request, db, me, kinds: tuple[str, ...], title: str, path: 
         from app.artforms import art_form_page_ids
         stmt = stmt.where(Item.id.not_in(art_form_page_ids(db) or [0]))
     if without_free:  # Music: free albums are listed only under Free
-        free_ids = [a.id for a in items.free_albums(db)]
+        free_ids = [a.id for a in items.free_albums(db, None)]
         free_count = len(free_ids)
         stmt = stmt.where(Item.id.not_in(free_ids or [0]))
     if q.strip():
@@ -659,7 +678,7 @@ def collections_list(request: Request, q: str = "", status: str = "", kind: str 
                             "Collections and projects", "/collections", q, status, kind, p)
 
 
-def _new_form(request, me, db, kind):
+def _new_form(request, me, db, kind, values=None):
     ctype = _ctype(kind)
     if not ctype.can_create:
         raise HTTPException(status_code=400, detail="These are made by customers, not in the admin.")
@@ -668,7 +687,7 @@ def _new_form(request, me, db, kind):
     free_forms = list(db.execute(select(DimCategory).where(DimCategory.domain != "dance",
                                                            DimCategory.id.not_in(taken))
                                  .order_by(DimCategory.domain, DimCategory.label)).scalars()) if kind == "category" else []
-    return page(request, "collection_new.html", me=me, ctype=ctype, free_forms=free_forms)
+    return page(request, "collection_new.html", me=me, ctype=ctype, free_forms=free_forms, values=values or {})
 
 
 def _create(request, db, me, kind, form):
@@ -678,7 +697,7 @@ def _create(request, db, me, kind, form):
     except ValidationError as exc:
         db.rollback()
         flash(request, str(exc), "error")
-        return redirect(f"{ctype.path}/new?kind={kind}")
+        return _new_form(request, me, db, kind, typed(form))
     flash(request, f"The {ctype.label.lower()} has been created as Not live. Publish it when it is ready.")
     return redirect(f"{ctype.path}/{item.id}")
 
@@ -731,7 +750,7 @@ def playlists_list(request: Request, q: str = "", status: str = "", p: str = "1"
 def playlist_new_form(request: Request, area: str = "", me: Account = Depends(require(EDIT)),
                       db: Session = Depends(get_db)):
     return page(request, "collection_new.html", me=me, ctype=_ctype("video_playlist"), free_forms=[],
-                sections=classes_svc.areas(db), area=area)
+                sections=classes_svc.areas(db), area=area, values={})
 
 
 @router.post("/playlists/new")
@@ -743,9 +762,47 @@ def playlist_new(request: Request, form: FormData = Depends(posted), me: Account
     except ValidationError as exc:
         db.rollback()
         flash(request, str(exc), "error")
-        return redirect("/playlists/new")
+        chosen = db.get(classes_svc.DimClassArea, int_or_none(form.get("area_id")) or 0)
+        return page(request, "collection_new.html", me=me, ctype=_ctype("video_playlist"), free_forms=[],
+                    sections=classes_svc.areas(db), area=chosen.code if chosen else "", values=typed(form))
     flash(request, "The playlist has been created as Not live. Add its YouTube videos, then publish it.")
     return redirect(f"/playlists/{item.id}?tab=members")
+
+
+def _playlist(db: Session, item_id: int) -> Item:
+    item = _item_or_404(db, item_id)
+    if items.collection_kind(db, item.id) != "video_playlist":
+        raise not_found("playlist")
+    return item
+
+
+def _free_back(db: Session, item: Item) -> str:
+    area = db.get(classes_svc.DimClassArea, db.get(Collection, item.id).area_id or 0)
+    return f"/free?tab={area.code}" if area else "/free"
+
+
+@router.post("/playlists/{item_id}/remove")
+def playlist_remove(request: Request, item_id: int, form: FormData = Depends(posted),
+                    me: Account = Depends(require(PUBLISH)), db: Session = Depends(get_db)):
+    item = _playlist(db, item_id)
+    return run(request, db, f"/playlists/{item_id}?tab=details", lambda: items.archive(db, item, me),
+               "Removed from the site. It is kept, with its videos, under Free > Removed, and can be brought "
+               "back by publishing it again.")
+
+
+@router.post("/playlists/{item_id}/delete")
+def playlist_delete(request: Request, item_id: int, form: FormData = Depends(posted),
+                    me: Account = Depends(require(PUBLISH)), db: Session = Depends(get_db)):
+    item = _playlist(db, item_id)
+    title, back = item.title, go_back(request, _free_back(db, item))
+    try:
+        items.delete_item(db, item, me)
+    except ValidationError as exc:
+        db.rollback()
+        flash(request, str(exc), "error")
+        return redirect(f"/playlists/{item_id}?tab=details")
+    flash(request, f"“{title}” has been deleted. Its videos stay in the media library.")
+    return redirect(back)
 
 
 @router.get("/playlists/{item_id}", response_class=HTMLResponse)
@@ -770,10 +827,10 @@ def _collection_detail(request, db, me, item_id, kinds, tab, q):
                    member_q=q)
     if tab == "details":
         ctx["description"] = items.description_text(db, item.id)
-        if collection.kind == "album":
+        if collection.kind in ("album", "video_playlist"):
             ctx["delete_blockers"] = items.delete_blockers(db, item.id)
     if collection.kind == "album":
-        ctx["free_album"] = any(a.id == item.id for a in items.free_albums(db))
+        ctx["free_album"] = any(a.id == item.id for a in items.free_albums(db, None))
     if tab == "videos":
         ctx["album_videos"] = items.album_videos(db, item.id)
     checks = []
@@ -839,6 +896,7 @@ def album_delete(request: Request, item_id: int, form: FormData = Depends(posted
     if items.collection_kind(db, item.id) != "album":
         raise not_found("album")
     title = item.title
+    back = go_back(request, "/free?tab=albums" if any(a.id == item.id for a in items.free_albums(db, None)) else "/music")
     try:
         items.delete_item(db, item, me)
     except ValidationError as exc:
@@ -846,7 +904,7 @@ def album_delete(request: Request, item_id: int, form: FormData = Depends(posted
         flash(request, str(exc), "error")
         return redirect(f"/music/{item_id}?tab=details")
     flash(request, f"“{title}” has been deleted. Its tracks stay in the media library.")
-    return redirect("/music")
+    return redirect(back)
 
 
 @router.get("/galleries/{item_id}", response_class=HTMLResponse)
@@ -903,7 +961,7 @@ def products_list(request: Request, q: str = "", status: str = "", p: str = "1",
 
 @router.get("/products/new", response_class=HTMLResponse)
 def product_new_form(request: Request, me: Account = Depends(require(EDIT))):
-    return page(request, "product_new.html", me=me)
+    return page(request, "product_new.html", me=me, values={})
 
 
 @router.post("/products/new")
@@ -914,7 +972,7 @@ def product_new(request: Request, form: FormData = Depends(posted), me: Account 
     except ValidationError as exc:
         db.rollback()
         flash(request, str(exc), "error")
-        return redirect("/products/new")
+        return page(request, "product_new.html", me=me, values=typed(form))
     flash(request, "The product has been created as Not live. Publish it when it is ready.")
     return redirect(f"/products/{item.id}")
 
@@ -986,7 +1044,9 @@ def article_new(request: Request, form: FormData = Depends(posted), me: Account 
     except ValidationError as exc:
         db.rollback()
         flash(request, str(exc), "error")
-        return redirect("/articles/new")
+        return page(request, "article_edit.html", me=me, item=None, article=None, body=form.get("body") or "",
+                    tab="details", tabs=ARTICLE_TABS, options=articles_svc.article_options(db), history=[],
+                    draft=typed(form))
     flash(request, "Article saved.")
     return redirect(f"/articles/{item.id}")
 
@@ -1044,7 +1104,7 @@ def media_new(request: Request, form: FormData = Depends(posted), me: Account = 
     except ValidationError as exc:
         db.rollback()
         flash(request, str(exc), "error")
-        return redirect("/media/new")
+        return page(request, "media_new.html", me=me, fields=catalogue.media_fields(db), values=typed(form))
     flash(request, "Added to the library as Not live. Publish it when it is ready.")
     return redirect(f"/media/{item.id}")
 

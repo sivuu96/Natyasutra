@@ -3,7 +3,7 @@
 {% import "_item_tabs.html" as t with context %}
 {% block title %}{{ item.title }}{% endblock %}
 {% block content %}
-<p><a href="/products">&larr; All products</a></p>
+{% call ui.back() %}<p><a href="/products">&larr; All products</a></p>{% endcall %}
 <div class="heading-row"><div>
   <h1>{{ item.title }}</h1>
   <p class="lead">Product · {{ product.sku }} · {{ ui.item_badge(item) }}</p>
@@ -16,7 +16,7 @@
   {{ t.basics_form(item, '', description) }}
   <h3>Product facts</h3>
   <div class="two-up">{{ ui.fields(fields, values) }}</div>
-  {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save details</button></div>{% endif %}
+  {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save details</button> {{ ui.save_back() }}</div>{% endif %}
 </form>
 {% endif %}
 {% if tab == 'pricing' %}{{ t.pricing_tab(item, '/items/' ~ item.id ~ '/pricing', 'this product') }}{% endif %}
