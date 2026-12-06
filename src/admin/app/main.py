@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
 from app import auth, content, items, reports
+from app import catalogue as catalogue_svc
 from app.config import get_settings
 from app.db import get_db
 from app.models import Account, AccountRole, Contributor, Order, Profile
@@ -70,11 +71,14 @@ def home(request: Request, me: Account = Depends(current_admin), db: Session = D
 @app.get("/search", response_class=HTMLResponse)
 def search(request: Request, q: str = "", me: Account = Depends(current_admin), db: Session = Depends(get_db)):
     q = q.strip()[:100]
-    found: dict = {"items": [], "people": [], "customers": [], "orders": []}
+    found: dict = {"classes": [], "items": [], "people": [], "customers": [], "orders": []}
+    media = 0
     if len(q) >= 2:
         like = f"%{q}%"
         if can(request, "programme.view"):
-            found["items"] = items.search_items(db, q, limit=40)
+            catalogue_found = catalogue_svc.search(db, q)
+            found["classes"], found["items"], media = (catalogue_found["classes"], catalogue_found["others"],
+                                                       catalogue_found["media"])
             found["people"] = list(db.execute(select(Contributor).where(Contributor.display_name.like(like))
                                               .order_by(Contributor.display_name).limit(20)).scalars())
         if can(request, "customer.view"):
@@ -87,8 +91,8 @@ def search(request: Request, q: str = "", me: Account = Depends(current_admin), 
         if can(request, "transaction.view"):
             found["orders"] = list(db.execute(select(Order).where(Order.order_number.like(like))
                                               .order_by(Order.created_at.desc()).limit(20)).scalars())
-    return page(request, "search.html", me=me, q=q, found=found, urls=items.item_urls(db, found["items"]),
-                total=sum(len(v) for v in found.values()))
+    return page(request, "search.html", me=me, q=q, found=found, media=media,
+                urls=items.item_urls(db, found["items"]), total=sum(len(v) for v in found.values()) + media)
 
 
 # ---------- sign in ----------

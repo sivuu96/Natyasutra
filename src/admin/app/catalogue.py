@@ -184,3 +184,34 @@ def update_media(db: Session, actor: Account, item: Item, media: Media, title: s
     log_change(db, item, actor, changed)
     db.commit()
     return changed
+
+
+# ---------- search ----------
+
+def search(db: Session, q: str, limit: int = 40) -> dict:
+    """What the search page lists for the catalogue.
+
+    Classes match on their title or on anyone credited on them, so a guru's name finds their classes.
+    Videos, tracks and photos are only counted: their titles often repeat a guru's name and crowd out
+    the classes, so the page links to the media library for them instead.
+    """
+    from app.classes import class_facts
+    from app.models import Collection, Contributor, ItemContributor
+    like = f"%{q.strip()}%"
+    credited = (select(ItemContributor.item_id).join(Contributor, Contributor.id == ItemContributor.contributor_id)
+                .where(Contributor.display_name.like(like)))
+    classes = list(db.execute(
+        select(Item).join(Collection, Collection.item_id == Item.id)
+        .where(Collection.kind == "programme", Item.deleted_at.is_(None),
+               or_(Item.title.like(like), Item.id.in_(credited)))
+        .order_by((Item.status == "archived"), Item.title).limit(limit)).scalars())
+    facts = class_facts(db, [c.id for c in classes])
+    others = list(db.execute(
+        select(Item).outerjoin(Collection, Collection.item_id == Item.id)
+        .where(Item.deleted_at.is_(None), Item.kind != "media",
+               or_(Collection.kind.is_(None), Collection.kind != "programme"),
+               or_(Item.title.like(like), Item.id.in_(credited)))
+        .order_by(Item.title).limit(limit)).scalars())
+    media = db.execute(select(func.count()).select_from(Item)
+                       .where(Item.kind == "media", Item.deleted_at.is_(None), Item.title.like(like))).scalar_one()
+    return {"classes": [(c, facts[c.id].teacher) for c in classes], "others": others, "media": media}

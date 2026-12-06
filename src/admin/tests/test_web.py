@@ -152,3 +152,18 @@ def test_a_class_can_be_removed_or_deleted_from_its_details_tab(db, refs):
     assert "Made by mistake" in client.get("/classes").text  # the flash names it once
     assert "Made by mistake" not in client.get("/classes").text
     assert client.get(f"/classes/{gone.id}").status_code == 404
+
+
+def test_search_finds_a_class_by_its_teacher_and_only_counts_videos(db, refs):
+    from app.models import ItemContributor
+    admin = make_account(db, "anitha@invis.in", "admin")
+    cls = make_class(db, admin, "Mohiniyattam")
+    db.add(ItemContributor(item_id=cls.id, contributor_id=refs["guru"], role_id=refs["primary"], display_order=0))
+    db.commit()
+    make_video(db, "Guru Test")
+    make_video(db, "Cholkettu by Guru Test (trailer)")
+    sign_in("anitha@invis.in")
+    found = client.get("/search?q=guru test").text
+    assert f'<a href="/classes/{cls.id}">Mohiniyattam</a>' in found
+    assert "Cholkettu" not in found
+    assert "in their title: 2." in found and 'href="/media?q=guru%20test"' in found
