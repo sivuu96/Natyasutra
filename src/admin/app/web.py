@@ -38,6 +38,7 @@ def _static_url(name: str) -> str:
 
 
 templates.env.globals["admin_css"] = _static_url("admin.css")
+templates.env.globals["admin_js"] = _static_url("admin.js")
 templates.env.globals.update(
     status_label=content.label_for_status,
     kind_label=content.label_for_kind,

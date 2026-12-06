@@ -182,7 +182,7 @@ flowchart LR
 
 | Part | What it does |
 |---|---|
-| **Browser** | The only client. Pages are server-rendered HTML forms. There is no JavaScript app and no public API |
+| **Browser** | The only client. Pages are server-rendered HTML forms. There is no JavaScript app and no public API. One small script, `static/admin.js`, makes filter bars apply as you choose and adds Clear filters; without it the forms still work with their Show button |
 | **DNS (HostGator)** | An `A` record maps the admin host to the instance's Elastic IP |
 | **EC2 instance** | Runs nginx (TLS, rate limit, static files) and the FastAPI app. Holds no data of its own |
 | **RDS MySQL** | All data: accounts, roles, sign-in codes, content, audit logs |

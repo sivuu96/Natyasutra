@@ -226,3 +226,7 @@ tr.inactive td { color: var(--muted); }
 .metric-note { color: var(--muted); font-size: 0.9rem; }
 .up { color: var(--ok); font-weight: 600; } .down { color: var(--error); font-weight: 600; }
 .class-side.stack { display: flex; flex-direction: column; gap: 1rem; }
+
+/* Filter bars apply as you choose (admin.js); Clear filters sits where the Show button was. */
+.filters .clear-filters { align-self: end; }
+[hidden] { display: none !important; }
