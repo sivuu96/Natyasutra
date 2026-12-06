@@ -25,10 +25,10 @@ def make_db():
     return engine
 
 
-def test_seed_roles_sudheesh_is_superadmin_and_the_others_are_admins():
+def test_seed_roles_sudheesh_and_anitha_are_superadmins_and_saju_is_an_admin():
     assert SEED_ADMINS == {
         "sudheesh@invis.in": "superadmin",
-        "anitha@invis.in": "admin",
+        "anitha@invis.in": "superadmin",
         "saju@invis.in": "admin",
     }
 
@@ -48,7 +48,7 @@ def test_seeding_creates_active_admins_and_is_idempotent():
     assert [a[0] for a in accounts] == sorted(SEED_ADMINS)
     assert all(a[1] == "active" for a in accounts)
     assert roles == 3
-    assert superadmins == [("sudheesh@invis.in",)]
+    assert sorted(superadmins) == [("anitha@invis.in",), ("sudheesh@invis.in",)]
     assert rep.counts["accounts_seeded"] == 3
 
 
@@ -60,3 +60,29 @@ def test_seeding_reactivates_an_existing_admin_without_duplicating():
         status = conn.execute(text("SELECT status FROM usr_accounts WHERE email = 'saju@invis.in'")).scalar()
         count = conn.execute(text("SELECT COUNT(*) FROM usr_accounts")).scalar()
     assert status == "active" and count == 1
+
+
+def test_seed_admins_script_makes_an_existing_admin_a_superadmin(tmp_path):
+    import seed_admins
+
+    url = f"sqlite:///{tmp_path / 'admins.db'}"
+    engine = create_engine(url)
+    with engine.begin() as conn:
+        conn.execute(text("""CREATE TABLE usr_accounts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT UNIQUE NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending', legacy_source TEXT)"""))
+        conn.execute(text("""CREATE TABLE usr_account_roles (
+            account_id INTEGER NOT NULL, role TEXT NOT NULL, revoked_at TEXT,
+            PRIMARY KEY (account_id, role))"""))
+        conn.execute(text("INSERT INTO usr_accounts (email, status) VALUES ('sudheesh@invis.in', 'active'), "
+                          "('anitha@invis.in', 'active'), ('saju@invis.in', 'active')"))
+        conn.execute(text("INSERT INTO usr_account_roles (account_id, role) VALUES (1, 'superadmin'), "
+                          "(2, 'admin'), (3, 'admin')"))
+    first = seed_admins.run(url)
+    second = seed_admins.run(url)
+    with engine.connect() as conn:
+        anitha = {r for (r,) in conn.execute(text(
+            "SELECT role FROM usr_account_roles WHERE account_id = 2 AND revoked_at IS NULL"))}
+    assert first == {"accounts_created": 0, "superadmins_before": 1, "superadmins_now": 2}
+    assert second == {"accounts_created": 0, "superadmins_before": 2, "superadmins_now": 2}
+    assert anitha == {"admin", "superadmin"}

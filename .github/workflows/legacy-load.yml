@@ -10,7 +10,8 @@
 #   - once this file is on main, run it by hand from the Actions tab and type the action.
 # Actions: "load" runs db/migrate_legacy_rest.py. For a database loaded before a fix (all safe to
 # repeat): "repair-video-audio" runs db/repair_video_audio.py, "repair-class-teachers" runs
-# db/repair_class_teachers.py, "repair-class-sections" runs db/repair_class_sections.py.
+# db/repair_class_teachers.py, "repair-class-sections" runs db/repair_class_sections.py,
+# "seed-admins" runs db/seed_admins.py (gives the staff in SEED_ADMINS their roles).
 # The load refuses to run twice, so running this again changes nothing.
 # The repository is public, so this log shows only totals. The full report and any
 # error stay on the instance: /home/natya/migration-report-rest.json and
@@ -26,7 +27,7 @@ on:
   workflow_dispatch:
     inputs:
       confirm:
-        description: Type "load" (the second legacy load), "repair-video-audio", "repair-class-teachers" or "repair-class-sections"
+        description: Type "load" (the second legacy load), "repair-video-audio", "repair-class-teachers", "repair-class-sections" or "seed-admins"
         required: true
 
 permissions:
@@ -52,8 +53,8 @@ jobs:
             echo "::error::Run this from main (production) or v1 (dev)."; exit 1
           fi
           case "$CONFIRM" in
-            load|repair-video-audio|repair-class-teachers|repair-class-sections) echo "ACTION=$CONFIRM" >> "$GITHUB_ENV" ;;
-            *) echo "::error::Name the action: load, repair-video-audio, repair-class-teachers or repair-class-sections (the input, or the first line of the request file)."; exit 1 ;;
+            load|repair-video-audio|repair-class-teachers|repair-class-sections|seed-admins) echo "ACTION=$CONFIRM" >> "$GITHUB_ENV" ;;
+            *) echo "::error::Name the action: load, repair-video-audio, repair-class-teachers, repair-class-sections or seed-admins (the input, or the first line of the request file)."; exit 1 ;;
           esac
 
       - uses: aws-actions/configure-aws-credentials@v4
@@ -84,6 +85,7 @@ jobs:
             repair-video-audio) RUN="db/repair_video_audio.py" ;;
             repair-class-teachers) RUN="db/repair_class_teachers.py" ;;
             repair-class-sections) RUN="db/repair_class_sections.py" ;;
+            seed-admins) RUN="db/seed_admins.py" ;;
           esac
           SCRIPT=${SCRIPT//__RUN__/$RUN}
           SCRIPT=${SCRIPT//__ACTION__/$ACTION}

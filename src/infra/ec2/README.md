@@ -266,6 +266,9 @@ Expected output on dev: `Applied: 001_auth.sql, 002_content.sql, 003_seed.sql`, 
   workshops, workshops without dates and free albums with no price. After the deploy has applied
   `018_class_sections.sql`, `db/repair_class_sections.py` fixes all of it (rules in
   `db/class_sections.py`; a second run changes nothing). Request file action: `repair-class-sections`.
+- To change a staff member's role when nobody can sign in as a superadmin, edit `SEED_ADMINS` in
+  `db/migrate_legacy.py` and request `seed-admins` (runs `db/seed_admins.py`). It adds missing
+  accounts and roles and never takes a role away; to remove one, use `/admins`.
 - Read `/home/natya/migration-report.json` before go-live: every excluded, held and
   to-review row. The business decisions behind those lists are in
   `studio/docs/content-model.md`. Then drop the legacy copy, which holds personal data, and

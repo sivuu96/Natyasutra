@@ -118,7 +118,7 @@ def migrate_accounts(legacy: Connection, target: Connection, rep: Report) -> int
 # Sign-in is by PIN, so no password is set.
 SEED_ADMINS = {
     "sudheesh@invis.in": "superadmin",
-    "anitha@invis.in": "admin",
+    "anitha@invis.in": "superadmin",
     "saju@invis.in": "admin",
 }
 
