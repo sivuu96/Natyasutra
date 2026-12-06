@@ -129,8 +129,8 @@ A path that matches no row gets a "not found" page.
 3. **Fills in a template** from `src/admin/app/templates/` with that data and sends back the
    finished page.
 
-**Moving between pages.** Every link and button is just another path: **Classes** in the sidebar
-opens `/classes`, a class opens `/classes/42`, and **Save details** submits the form to
+**Moving between pages.** Every link and button is just another path: **Dance classes** in the
+sidebar opens `/classes/section/dance`, a class opens `/classes/42`, and **Save details** submits the form to
 `/classes/42/details`. After a form, the app tells the browser where to go next (a `303`
 redirect, such as "now open `/classes/42?tab=details`"), so the result is shown. Each click is a new request through the same three
 steps.
@@ -507,6 +507,7 @@ Prefixes group the tables: `usr_` people and access, `cnt_` content, `dim_` fixe
 | [db/ddl/013_context_intent.sql](db/ddl/013_context_intent.sql), [014](db/ddl/014_context_seed.sql) | Visitors, visits, learner profiles, learning states, referral sources | Visitors |
 | [db/ddl/016_admin_indexes.sql](db/ddl/016_admin_indexes.sql) | No new tables: indexes on the columns the admin lists sort by (newest first) | Every list page and the sales reports |
 | [db/ddl/017_media_roles.sql](db/ddl/017_media_roles.sql) | No new tables: `cnt_item_media` can also hold a video, a trailer or an extra image | Images tab on every item |
+| [db/ddl/018_class_sections.sql](db/ddl/018_class_sections.sql) | Class sections (`dim_class_area`); a class's section, format (class, workshop, webinar), how a workshop is attended and its venue; category kinds become text | Dance, Music and Culture classes, Workshops, Free, Settings > Lists > Class sections |
 
 `cnt_item` is the one table every piece of content has a row in (a class or course, a video
 or track, an article, a product), with its kind, slug, title, status
@@ -558,6 +559,19 @@ themselves still have to be copied over (open questions, "Legacy data: action it
 **A class's teacher is in `tb_programme_artist`.** `tb_programme.guru_id` is empty on 146 of 184
 classes. The second load makes the first active link the main teacher when a class has none, and
 the rest co-teachers. `db/repair_class_teachers.py` does the same on a database loaded before that.
+
+**Sections, workshops and free albums** come from facts the first loads did not read: the
+`tb_category` tree (dance forms; culture topics under Indian Culture and Nature; workshop kinds
+under NatyaSutraLive), `tb_programme.participating_in` (online, in person, both) with the workshop
+days and typed times, and `tb_music_album.album_type` (f free, p paid; the free mark wins). The rules
+are in `db/class_sections.py`; the second load runs them at its end, and
+`db/repair_class_sections.py` runs them on a database loaded before them.
+
+**Class sections are data, not code.** The sidebar lists one entry per active row of
+`dim_class_area`, so a superadmin adds a section (say, Yoga classes) in Settings > Lists > Class
+sections, with the kind of category its classes use, and it appears in the sidebar, in Free and in the
+class form at once. Workshops and webinars are a class's format, listed together under Workshops
+whatever their section. Free is not a flag: it is any class or album whose current price is free.
 
 The rules behind both loads are in `studio/docs/content-model.md`, section 6.
 

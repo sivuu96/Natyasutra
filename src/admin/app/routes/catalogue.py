@@ -209,38 +209,109 @@ def content_redirect():
     return redirect("/classes")
 
 
-@router.get("/classes", response_class=HTMLResponse)
-def classes_list(request: Request, q: str = "", status: str = "", attention: str = "", category: str = "",
-                 teacher: str = "", free: str = "", p: str = "1", me: Account = Depends(require(VIEW)),
-                 db: Session = Depends(get_db)):
+def _class_list(request: Request, db: Session, me: Account, *, heading: str, lead: str, base: str,
+                area=None, formats: tuple[str, ...] | None = None, workshops: bool = False, q: str = "",
+                status: str = "", attention: str = "", category: str = "", teacher: str = "", free: str = "",
+                section: str = "", mode: str = "", when: str = "", type: str = "", p: str = "1"):
+    """One list page: a class section, Workshops, or all classes."""
+    area_id = area.id if area else None
+    if area is None and section:
+        chosen = classes_svc.area_by_code(db, section) if section != "none" else None
+        area_id = chosen.id if chosen else (0 if section == "none" else None)
+    if workshops and type in classes_svc.EVENT_FORMATS:
+        formats = (type,)
     rows = classes_svc.list_classes(db, q, status, attention_only=attention == "1",
                                     category_id=int_or_none(category), teacher_id=int_or_none(teacher),
-                                    free_only=free == "1")
+                                    free_only=free == "1", area_id=area_id, formats=formats,
+                                    mode=mode if workshops else "", when=when if workshops else "")
     number = max(1, int_or_none(p) or 1)
     from app.web import Page
     paged = Page(rows=rows[(number - 1) * 50: number * 50], total=len(rows), page=number, per_page=50)
-    return page(request, "classes_list.html", me=me, rows=paged.rows, paged=paged, q=q, status=status,
-                attention=attention == "1",
-                needs_attention=len(rows) if attention == "1" else classes_svc.count_attention(db),
-                category=category, teacher=teacher, free=free == "1",
-                categories=items.categories(db, "dance"), teachers=items.contributors(db, ("guru",)))
+    groups = classes_svc.class_categories(db)
+    if area is not None:
+        groups = [(a, cats) for a, cats in groups if a.id == area.id]
+    new_query = {"area": area.code} if area else {}
+    if workshops:
+        new_query["format"] = "workshop"
+    new_link = "/classes/new" + ("?" + "&".join(f"{k}={v}" for k, v in new_query.items()) if new_query else "")
+    return page(request, "classes_list.html", me=me, rows=paged.rows, paged=paged, heading=heading, lead=lead,
+                base=base, area=area, workshops=workshops, q=q, status=status, attention=attention == "1",
+                needs_attention=len(rows) if attention == "1" else classes_svc.count_attention(db, area_id, formats),
+                category=category, teacher=teacher, free=free == "1", section=section, mode=mode, when=when,
+                type=type, sections=classes_svc.areas(db), category_groups=groups,
+                teachers=items.contributors(db, ("guru",)), new_link=new_link,
+                new_label="Add a workshop" if workshops else "Add a class",
+                empty_text=("No workshops match. Try a different search, or add one." if workshops else
+                            "No classes match. Try a different search, or add a new class."))
+
+
+@router.get("/classes", response_class=HTMLResponse)
+def classes_list(request: Request, q: str = "", status: str = "", attention: str = "", category: str = "",
+                 teacher: str = "", free: str = "", section: str = "", p: str = "1",
+                 me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+    return _class_list(request, db, me, heading="All classes", base="/classes",
+                       lead="Every class, workshop and webinar, in every section.", q=q, status=status,
+                       attention=attention, category=category, teacher=teacher, free=free, section=section, p=p)
+
+
+@router.get("/classes/section/{code}", response_class=HTMLResponse)
+def classes_section(request: Request, code: str, q: str = "", status: str = "", attention: str = "",
+                    category: str = "", teacher: str = "", free: str = "", p: str = "1",
+                    me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+    area = classes_svc.area_by_code(db, code)
+    if area is None:
+        raise not_found("section")
+    return _class_list(request, db, me, heading=area.label, base=f"/classes/section/{code}", area=area,
+                       formats=("class",),
+                       lead="Each class has its details, videos, prices, images and people. Open a class to work "
+                            "on it. Workshops and webinars are under Workshops.",
+                       q=q, status=status, attention=attention, category=category, teacher=teacher, free=free, p=p)
+
+
+@router.get("/workshops", response_class=HTMLResponse)
+def workshops_list(request: Request, q: str = "", status: str = "", attention: str = "", category: str = "",
+                   teacher: str = "", free: str = "", section: str = "", mode: str = "", when: str = "",
+                   type: str = "", p: str = "1", me: Account = Depends(require(VIEW)),
+                   db: Session = Depends(get_db)):
+    return _class_list(request, db, me, heading="Workshops", base="/workshops", workshops=True,
+                       formats=classes_svc.EVENT_FORMATS,
+                       lead="Workshops and webinars, online, in person or hybrid. The next one is listed first.",
+                       q=q, status=status, attention=attention, category=category, teacher=teacher, free=free,
+                       section=section, mode=mode, when=when, type=type, p=p)
+
+
+@router.get("/free", response_class=HTMLResponse)
+def free_list(request: Request, tab: str = "", me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+    sections = classes_svc.areas(db)
+    if not sections:
+        return page(request, "free.html", me=me, sections=[], tab=None, rows=[], albums=[])
+    current = next((a for a in sections if a.code == tab), sections[0])
+    rows = classes_svc.list_classes(db, area_id=current.id, free_only=True)
+    albums = items.free_albums(db) if current.category_domain == "music" else []
+    return page(request, "free.html", me=me, sections=sections, tab=current, rows=rows, albums=albums,
+                album_urls=items.item_urls(db, albums))
 
 
 @router.get("/classes/new", response_class=HTMLResponse)
-def class_new_form(request: Request, me: Account = Depends(require(EDIT))):
-    return page(request, "class_new.html", me=me)
+def class_new_form(request: Request, area: str = "", format: str = "class", me: Account = Depends(require(EDIT)),
+                   db: Session = Depends(get_db)):
+    return page(request, "class_new.html", me=me, sections=classes_svc.areas(db), area=area,
+                format=format if format in classes_svc.FORMAT_LABELS else "class")
 
 
 @router.post("/classes/new")
 def class_new(request: Request, form: FormData = Depends(posted), me: Account = Depends(require(EDIT)),
               db: Session = Depends(get_db)):
     try:
-        item = classes_svc.create_class(db, me, form.get("title") or "")
+        area_id = int_or_none(form.get("area_id"))
+        if area_id is None and classes_svc.areas(db):
+            raise ValidationError("Please choose a section: Dance classes, Music classes and so on.")
+        item = classes_svc.create_class(db, me, form.get("title") or "", area_id, form.get("format") or "class")
     except ValidationError as exc:
         db.rollback()
         flash(request, str(exc), "error")
         return redirect("/classes/new")
-    flash(request, "The class has been created as Not ready. Add its details and videos next.")
+    flash(request, "Created as Not ready. Add its details and videos next.")
     return redirect(f"/classes/{item.id}?tab=details")
 
 
@@ -260,7 +331,11 @@ def class_detail(request: Request, item_id: int, tab: str = "details", q: str = 
         extra["history"] = content.recent_changes(db, limit=60, item_id=item_id)
     if tab == "details":
         extra["delete_blockers"] = items.delete_blockers(db, item_id)
+    coll, area = detail["collection"], detail["area"]
+    nav_here = ("/workshops" if coll.format in classes_svc.EVENT_FORMATS
+                else f"/classes/section/{area.code}" if area else "/classes")
     return page(request, "class_detail.html", me=me, tab=tab, tabs=CLASS_TABS, base=f"/classes/{item_id}",
+                nav_here=nav_here,
                 schedule_fields=SCHEDULE_FIELDS, schedule_values=values_from(detail["collection"], SCHEDULE_FIELDS),
                 **{**detail, **extra})
 

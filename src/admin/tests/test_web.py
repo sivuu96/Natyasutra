@@ -77,7 +77,7 @@ def test_creating_a_class_from_the_page(db, refs):
     make_account(db, "anitha@invis.in", "admin")
     sign_in("anitha@invis.in")
     token = token_for("/classes/new")
-    response = client.post("/classes/new", data={"csrf_token": token, "title": "Odissi Basics"},
+    response = client.post("/classes/new", data={"csrf_token": token, "title": "Odissi Basics", "area_id": str(refs["dance"])},
                            follow_redirects=False)
     assert response.status_code == 303
     created = db.query(Item).filter_by(title="Odissi Basics").one()
@@ -167,3 +167,85 @@ def test_search_finds_a_class_by_its_teacher_and_only_counts_videos(db, refs):
     assert f'<a href="/classes/{cls.id}">Mohiniyattam</a>' in found
     assert "Cholkettu" not in found
     assert "in their title: 2." in found and 'href="/media?q=guru%20test"' in found
+
+
+def _price_free(db, item):
+    from app.models import Price
+    db.add(Price(item_id=item.id, access_model="free", price_kind="fresh", price_inr=0, is_active=True))
+    db.commit()
+
+
+def test_sections_workshops_and_free_each_list_their_own(db, refs):
+    from app.models import Collection, DimClassArea
+    admin = make_account(db, "anitha@invis.in", "admin")
+    dance = make_class(db, admin, "Kathak Basics")
+    music = make_class(db, admin, "Carnatic Vocal")
+    workshop = make_class(db, admin, "Navarasa Workshop")
+    webinar = make_class(db, admin, "Dance As An Education")
+    for item, area, fmt, mode in [(dance, "dance", "class", None), (music, "music", "class", None),
+                                  (workshop, "dance", "workshop", "hybrid"), (webinar, "dance", "webinar", "online")]:
+        c = db.get(Collection, item.id)
+        c.area_id, c.format, c.delivery_mode = refs[area], fmt, mode
+    db.commit()
+    _price_free(db, music)
+    sign_in("anitha@invis.in")
+
+    nav = client.get("/").text
+    assert 'href="/classes/section/dance"' in nav and 'href="/classes/section/music"' in nav
+    assert 'href="/workshops"' in nav and 'href="/free"' in nav and ">Music albums<" in nav
+
+    dance_page = client.get("/classes/section/dance").text
+    assert "Kathak Basics" in dance_page and "Carnatic Vocal" not in dance_page and "Navarasa" not in dance_page
+    music_page = client.get("/classes/section/music").text
+    assert "Carnatic Vocal" in music_page and ">Free<" in music_page
+
+    workshops = client.get("/workshops").text
+    assert "Navarasa Workshop" in workshops and "Dance As An Education" in workshops and "Kathak Basics" not in workshops
+    hybrid = client.get("/workshops?mode=hybrid").text
+    assert "Navarasa Workshop" in hybrid and "Dance As An Education" not in hybrid
+    assert "Navarasa" not in client.get("/workshops?type=webinar").text
+
+    free = client.get("/free?tab=music").text
+    assert "Carnatic Vocal" in free and "Free music albums" in free
+    assert "Carnatic Vocal" not in client.get("/free?tab=dance").text
+
+    assert client.get(f"/classes/{workshop.id}").text.count('class="current" aria-current="page">Workshops<') == 1
+    assert client.get("/classes/section/yoga").status_code == 404
+
+    db.add(DimClassArea(code="yoga", label="Yoga classes", short_label="Yoga", category_domain="yoga",
+                        category_label="Yoga style", sort_order=4))
+    db.commit()
+    home = client.get("/").text  # a new section needs no code
+    assert 'href="/classes/section/yoga"' in home and "Yoga classes</a>" in home
+    assert client.get("/classes/section/yoga").status_code == 200
+
+
+def test_details_save_the_section_type_and_how_people_attend(db, refs):
+    from app.models import Collection, DimCategory
+    admin = make_account(db, "anitha@invis.in", "admin")
+    cls = make_class(db, admin, "Ghazal Workshop")
+    vocal = DimCategory(code="music-vocal", domain="music", label="Vocal")
+    db.add(vocal)
+    db.commit()
+    sign_in("anitha@invis.in")
+    form = {"title": cls.title, "short_description": "", "description": "", "status": "draft",
+            "visibility": "public", "level_id": "", "teacher_id": "", "area_id": str(refs["music"]),
+            "format": "workshop", "delivery_mode": "in_person", "venue": "Kochi"}
+    wrong = client.post(f"/classes/{cls.id}/details", data={**form, "category_id": str(refs["kathak"]),
+                        "csrf_token": token_for(f"/classes/{cls.id}")}, follow_redirects=True)
+    assert "Please choose a music style from Music classes" in wrong.text
+    client.post(f"/classes/{cls.id}/details", data={**form, "category_id": str(vocal.id),
+                "csrf_token": token_for(f"/classes/{cls.id}")})
+    db.expire_all()
+    c = db.get(Collection, cls.id)
+    assert (c.area_id, c.format, c.delivery_mode, c.venue) == (refs["music"], "workshop", "in_person", "Kochi")
+    assert "Ghazal Workshop" in client.get("/workshops?section=music&mode=in_person").text
+
+
+def test_a_new_class_needs_a_section(db, refs):
+    make_account(db, "anitha@invis.in", "admin")
+    sign_in("anitha@invis.in")
+    response = client.post("/classes/new", data={"csrf_token": token_for("/classes/new"), "title": "No home"},
+                           follow_redirects=True)
+    assert "Please choose a section" in response.text
+    assert db.query(Item).filter_by(title="No home").count() == 0

@@ -50,6 +50,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Connection
 
 sys.path.insert(0, str(Path(__file__).parent))
+import class_sections  # noqa: E402
 import legacy_rules as r  # noqa: E402
 from migrate_legacy import Report, add_section, insert, new_item, rows  # noqa: E402
 
@@ -1217,6 +1218,7 @@ def run(legacy_url: str, target_url: str) -> Report:
         migrate_revenue(legacy, target, ctx, rep)
         migrate_engagement(legacy, target, ctx, rep)
         migrate_archive(legacy, target, rep)
+        rep.counts.update(class_sections.apply(legacy, target))  # sections, workshops, free albums
         note_what_the_dump_lacks(legacy, rep)
     return rep
 

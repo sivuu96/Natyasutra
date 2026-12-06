@@ -10,7 +10,7 @@
 #   - once this file is on main, run it by hand from the Actions tab and type the action.
 # Actions: "load" runs db/migrate_legacy_rest.py. For a database loaded before a fix (all safe to
 # repeat): "repair-video-audio" runs db/repair_video_audio.py, "repair-class-teachers" runs
-# db/repair_class_teachers.py.
+# db/repair_class_teachers.py, "repair-class-sections" runs db/repair_class_sections.py.
 # The load refuses to run twice, so running this again changes nothing.
 # The repository is public, so this log shows only totals. The full report and any
 # error stay on the instance: /home/natya/migration-report-rest.json and
@@ -26,7 +26,7 @@ on:
   workflow_dispatch:
     inputs:
       confirm:
-        description: Type "load" (the second legacy load), "repair-video-audio" or "repair-class-teachers"
+        description: Type "load" (the second legacy load), "repair-video-audio", "repair-class-teachers" or "repair-class-sections"
         required: true
 
 permissions:
@@ -52,8 +52,8 @@ jobs:
             echo "::error::Run this from main (production) or v1 (dev)."; exit 1
           fi
           case "$CONFIRM" in
-            load|repair-video-audio|repair-class-teachers) echo "ACTION=$CONFIRM" >> "$GITHUB_ENV" ;;
-            *) echo "::error::Name the action: load, repair-video-audio or repair-class-teachers (the input, or the first line of the request file)."; exit 1 ;;
+            load|repair-video-audio|repair-class-teachers|repair-class-sections) echo "ACTION=$CONFIRM" >> "$GITHUB_ENV" ;;
+            *) echo "::error::Name the action: load, repair-video-audio, repair-class-teachers or repair-class-sections (the input, or the first line of the request file)."; exit 1 ;;
           esac
 
       - uses: aws-actions/configure-aws-credentials@v4
@@ -83,6 +83,7 @@ jobs:
             load) RUN="db/migrate_legacy_rest.py --report /home/natya/migration-report-rest.json" ;;
             repair-video-audio) RUN="db/repair_video_audio.py" ;;
             repair-class-teachers) RUN="db/repair_class_teachers.py" ;;
+            repair-class-sections) RUN="db/repair_class_sections.py" ;;
           esac
           SCRIPT=${SCRIPT//__RUN__/$RUN}
           SCRIPT=${SCRIPT//__ACTION__/$ACTION}

@@ -1,9 +1,11 @@
-repair-class-teachers
+repair-class-sections
 # Pushing a change to this file on v1 (dev) or main (production) runs the action on line 1 on that
 # branch's instance, after the push is deployed: deploy.yml calls .github/workflows/legacy-load.yml.
 #   load                   the second legacy load (refuses to run twice)
 #   repair-video-audio     gives the audio on videos their file names (safe to repeat)
 #   repair-class-teachers  gives classes their main teacher, and matches free classes' typed
 #                          teacher names (safe to repeat)
+#   repair-class-sections  puts classes into sections, marks workshops with their mode and dates,
+#                          and makes free albums free (needs 018, which the deploy applies; safe to repeat)
 # Dev: load and repair-video-audio run 2026-12-05; repair-class-teachers run 2026-12-05, and again
-# 2026-12-05 for the free classes.
+# 2026-12-05 for the free classes. repair-class-sections requested 2026-12-06.

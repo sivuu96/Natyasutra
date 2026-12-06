@@ -1,14 +1,20 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui with context %}
-{% block title %}Add a class{% endblock %}
+{% block title %}Add a class or workshop{% endblock %}
 {% block content %}
-<p><a href="/classes">&larr; Back to classes</a></p>
-<h1>Add a class</h1>
-<p class="lead">The class starts as <strong>Not ready</strong>, so only admins can see it. You will add its teacher, videos and price next.</p>
+<p><a href="{{ '/workshops' if format != 'class' else ('/classes/section/' ~ area if area else '/classes') }}">&larr; Back</a></p>
+<h1>{{ 'Add a workshop or webinar' if format != 'class' else 'Add a class' }}</h1>
+<p class="lead">It starts as <strong>Not ready</strong>, so only admins can see it. You will add its teacher, videos and price next.</p>
 <form method="post" action="/classes/new" class="stack card narrow-form">
   {{ ui.csrf_input() }}
-  <label for="title">Class title</label>
+  <label for="title">Title</label>
   <input id="title" name="title" maxlength="255" required autofocus>
-  <div class="actions"><button class="btn-primary" type="submit">Create the class</button></div>
+  <label for="area_id">Section</label>
+  <select id="area_id" name="area_id" required><option value="">Choose a section</option>
+    {% for a in sections %}<option value="{{ a.id }}" {% if area == a.code %}selected{% endif %}>{{ a.label }}</option>{% endfor %}
+  </select>
+  <label for="format">Is it a class, a workshop or a webinar?</label>
+  <select id="format" name="format">{% for code, text in FORMAT_LABELS.items() %}<option value="{{ code }}" {% if format == code %}selected{% endif %}>{{ text }}</option>{% endfor %}</select>
+  <div class="actions"><button class="btn-primary" type="submit">Create it</button></div>
 </form>
 {% endblock %}

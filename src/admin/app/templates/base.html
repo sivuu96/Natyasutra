@@ -29,7 +29,8 @@
       {% if group %}<p class="nav-group">{{ group }}</p>{% endif %}
       <ul>
       {% for label, path in entries %}
-        {% set here = (current_path == path) or (path != '/' and current_path.startswith(path + '/') and not (path == '/revenue' and current_path.startswith('/revenue/rules'))) %}
+        {% if nav_here is defined and nav_here %}{% set here = nav_here == path %}
+        {% else %}{% set here = (current_path == path) or (path != '/' and current_path.startswith(path + '/') and not (path == '/revenue' and current_path.startswith('/revenue/rules'))) %}{% endif %}
         <li><a href="{{ path }}" {% if here %}class="current" aria-current="page"{% endif %}>{{ label }}</a></li>
       {% endfor %}
       </ul>

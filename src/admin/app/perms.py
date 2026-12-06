@@ -100,12 +100,26 @@ def effective_permissions(db: Session, account_id: int, superadmin: bool | None 
     return {code for code in codes if code in PERMISSIONS}
 
 
+# Stands in the sidebar for one entry per class section (Dance classes, Music classes, ...), read from
+# dim_class_area, so a section added in Settings > Lists shows here with no code change.
+CLASS_SECTIONS = "@class-sections"
+
+
+def class_areas(db: Session) -> list[tuple[str, str]]:
+    from app.models import DimClassArea
+    return [tuple(r) for r in db.execute(
+        select(DimClassArea.code, DimClassArea.label).where(DimClassArea.is_active.is_(True))
+        .order_by(DimClassArea.sort_order, DimClassArea.label)).all()]
+
+
 # The sidebar. Each entry: (label, path, permission needed to see it).
 NAV: list[tuple[str, list[tuple[str, str, str | None]]]] = [
     ("", [("Home", "/", None)]),
     ("Catalogue", [
-        ("Classes", "/classes", "programme.view"),
-        ("Music", "/music", "programme.view"),
+        (CLASS_SECTIONS, "", "programme.view"),
+        ("Workshops", "/workshops", "programme.view"),
+        ("Free", "/free", "programme.view"),
+        ("Music albums", "/music", "programme.view"),
         ("Galleries", "/galleries", "programme.view"),
         ("Products", "/products", "programme.view"),
         ("Articles and pages", "/articles", "programme.view"),
@@ -149,10 +163,17 @@ NAV: list[tuple[str, list[tuple[str, str, str | None]]]] = [
 ]
 
 
-def visible_nav(perms: set[str]) -> list[tuple[str, list[tuple[str, str]]]]:
+def visible_nav(perms: set[str], areas: list[tuple[str, str]] = ()) -> list[tuple[str, list[tuple[str, str]]]]:
     groups = []
     for title, entries in NAV:
-        shown = [(label, path) for label, path, perm in entries if perm is None or perm in perms]
+        shown = []
+        for label, path, perm in entries:
+            if perm is not None and perm not in perms:
+                continue
+            if label == CLASS_SECTIONS:
+                shown += [(area_label, f"/classes/section/{code}") for code, area_label in areas]
+            else:
+                shown.append((label, path))
         if shown:
             groups.append((title, shown))
     return groups

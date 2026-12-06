@@ -8,7 +8,7 @@ tested on their own (see db/tests/test_legacy_rules.py).
 from __future__ import annotations
 
 import re
-from datetime import date, datetime
+from datetime import date, datetime, time
 from difflib import SequenceMatcher
 from html import unescape
 
@@ -119,19 +119,36 @@ def legacy_date(value) -> date | None:
 
 
 def legacy_datetime(value) -> datetime | None:
+    """A legacy date and time. A plain date (a DATE column, such as a workshop's day) is midnight."""
     if value is None:
         return None
     if isinstance(value, datetime):
         return None if value.year < 1900 else value
+    if isinstance(value, date):
+        day = legacy_date(value)
+        return datetime(day.year, day.month, day.day) if day else None
     if not value:
         return None
     text = str(value).strip("'")
     if text.startswith("0000") or text in LEGACY_EMPTY_DATES:
         return None
-    try:
-        return datetime.strptime(text, "%Y-%m-%d %H:%M:%S")
-    except ValueError:
-        return None
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(text, fmt)
+        except ValueError:
+            continue
+    return None
+
+
+def legacy_clock(text) -> time | None:
+    """A time typed on the old site, such as '07:00 PM' or '19:00'."""
+    text = (str(text or "")).strip().upper().replace(".", "")
+    for fmt in ("%I:%M %p", "%I:%M%p", "%I %p", "%H:%M", "%H:%M:%S"):
+        try:
+            return datetime.strptime(text, fmt).time()
+        except ValueError:
+            continue
+    return None
 
 
 # ---- Text and slugs ----

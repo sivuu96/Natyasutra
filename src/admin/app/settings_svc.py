@@ -7,6 +7,7 @@ for new ones. Codes can't be changed once a value exists, because code and impor
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -18,6 +19,7 @@ from app.content import ValidationError
 from app.forms import Field
 from app.models import (
     Account, AccountRole, AdminAction, ContentChange, DeductionHead, DimArticleType, DimAttributeKey, DimCategory,
+    DimClassArea,
     DimCountry, DimLanguage, DimLevel, DimMaritalStatus, DimRole, DimSectionType, DimState, DimTrackType, Item,
     LoginAttempt, Permission, Policy, PolicyAssignment, PolicyPermission,
 )
@@ -45,6 +47,10 @@ def ref_lists(db: Session | None = None) -> dict[str, RefList]:
     levels = _parents(db, DimLevel) if db else {}
     countries = ({c.id: c.name for c in db.execute(select(DimCountry).order_by(DimCountry.name)).scalars()}
                  if db else {})
+    domains = {"dance": "Dance", "music": "Music", "product": "Products", "theme": "Themes"}
+    if db:
+        for a in db.execute(select(DimClassArea).order_by(DimClassArea.sort_order)).scalars():
+            domains.setdefault(a.category_domain, a.short_label)
     active = Field("is_active", "Can be chosen", "bool")
     order = Field("sort_order", "Order in lists", "int", min=0, max=9999)
     return {
@@ -52,11 +58,25 @@ def ref_lists(db: Session | None = None) -> dict[str, RefList]:
             Field("code", "Code", required=True, max=60, help="Lower case, for example dance-kathak. Can't be changed later."),
             Field("label", "Name", required=True, max=120),
             Field("domain", "Used for", "choice", required=True,
-                  choices={"dance": "Dance", "music": "Music", "product": "Products", "theme": "Themes"}),
+                  choices=domains),
             Field("parent_id", "Inside", "choice", choices=cats),
             Field("description", "Description", "textarea", max=500), order, active],
-            help="Dance forms, music categories, product categories and themes.",
+            help="Dance forms, music styles, culture topics, product categories and themes. A class section's "
+                 "categories are the ones used for its kind.",
             order_by=(DimCategory.domain, DimCategory.sort_order, DimCategory.label)),
+        "class-sections": RefList("class-sections", "Class sections", DimClassArea, [
+            Field("code", "Code", required=True, max=40,
+                  help="Lower case, for example yoga. It is part of the page address. Can't be changed later."),
+            Field("label", "Name in the sidebar", required=True, max=80, placeholder="Yoga classes"),
+            Field("short_label", "Short name", required=True, max=40, placeholder="Yoga"),
+            Field("category_domain", "Kind of category its classes use", required=True, max=30, placeholder="yoga",
+                  help="Lower case. dance, music and culture exist already. A new word starts a new kind: add "
+                       "its categories under Categories and dance forms, choosing it as 'Used for'."),
+            Field("category_label", "What a category is called", required=True, max=40, placeholder="Yoga style"),
+            order, active],
+            help="The sections of classes in the sidebar: Dance classes, Music classes and so on. A new one "
+                 "appears in the sidebar, in Free and in the class form at once. Workshops are a separate list.",
+            order_by=(DimClassArea.sort_order, DimClassArea.label)),
         "levels": RefList("levels", "Levels", DimLevel, [
             Field("code", "Code", required=True, max=60), Field("label", "Name", required=True, max=120),
             Field("parent_id", "Inside", "choice", choices=levels),
@@ -118,6 +138,12 @@ def list_counts(db: Session) -> dict[str, int]:
 
 
 def save_ref(db: Session, actor: Account, spec: RefList, row, data: dict):
+    if spec.model is DimClassArea:
+        for key, what in (("code", "The code"), ("category_domain", "The kind of category")):
+            if data.get(key):
+                data[key] = data[key].strip().lower()
+                if not re.fullmatch(r"[a-z][a-z0-9-]*", data[key]):
+                    raise ValidationError(f"{what} is one lower-case word, for example yoga.")
     if spec.code_attr and spec.code_attr in data:
         code = data[spec.code_attr]
         if spec.code_attr != "alpha_2":

@@ -191,3 +191,14 @@ def test_a_typed_name_matches_exactly_or_by_a_near_spelling_only():
     assert r.closest_name("anita ratnam", known) == (None, False)
     # Two equally close names: no guess.
     assert r.closest_name("ab", ["ac", "ad"], cutoff=0.4) == (None, False)
+
+
+def test_a_plain_legacy_date_is_midnight_and_a_typed_time_is_read():
+    from datetime import date, datetime, time
+    assert r.legacy_datetime(date(2020, 8, 24)) == datetime(2020, 8, 24)
+    assert r.legacy_datetime("2020-08-24") == datetime(2020, 8, 24)
+    assert r.legacy_datetime(date(1970, 1, 1)) is None
+    assert r.legacy_clock("07:00 PM") == time(19, 0)
+    assert r.legacy_clock("10:00 am") == time(10, 0)
+    assert r.legacy_clock("19:30") == time(19, 30)
+    assert r.legacy_clock("") is None and r.legacy_clock("evening") is None

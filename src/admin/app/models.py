@@ -129,10 +129,24 @@ class DimCategory(Base):
 
     id: Mapped[int] = mapped_column(SmallId, primary_key=True, autoincrement=True)
     code: Mapped[str] = mapped_column(String(60))
-    domain: Mapped[str] = mapped_column(String(20))
+    domain: Mapped[str] = mapped_column(String(30))
     parent_id: Mapped[int | None] = mapped_column(SmallId, ForeignKey("dim_category.id"), nullable=True)
     label: Mapped[str] = mapped_column(String(120))
     description: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    sort_order: Mapped[int] = mapped_column(SmallInteger, default=0)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class DimClassArea(Base):
+    """A section of classes in the admin: Dance classes, Music classes, Culture classes, and any added later."""
+    __tablename__ = "dim_class_area"
+
+    id: Mapped[int] = mapped_column(SmallId, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(40))
+    label: Mapped[str] = mapped_column(String(80))
+    short_label: Mapped[str] = mapped_column(String(40))
+    category_domain: Mapped[str] = mapped_column(String(30))
+    category_label: Mapped[str] = mapped_column(String(40), default="Category")
     sort_order: Mapped[int] = mapped_column(SmallInteger, default=0)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
@@ -232,6 +246,11 @@ class Collection(Base):
 
     item_id: Mapped[int] = mapped_column(BigId, ForeignKey("cnt_item.id"), primary_key=True)
     kind: Mapped[str] = mapped_column(String(20))
+    # Classes only (kind 'programme'): the section, class/workshop/webinar, and how a workshop is attended.
+    area_id: Mapped[int | None] = mapped_column(SmallId, ForeignKey("dim_class_area.id"), nullable=True)
+    format: Mapped[str] = mapped_column(String(10), default="class")
+    delivery_mode: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    venue: Mapped[str | None] = mapped_column(String(255), nullable=True)
     parent_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("cnt_collection.item_id"), nullable=True)
     level_id: Mapped[int | None] = mapped_column(SmallId, ForeignKey("dim_level.id"), nullable=True)
     category_id: Mapped[int | None] = mapped_column(SmallId, ForeignKey("dim_category.id"), nullable=True)

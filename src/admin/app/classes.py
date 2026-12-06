@@ -8,6 +8,12 @@ Business rules enforced here:
 - A trailer must be a video that belongs to the class.
 - Prices need the price.update permission (app/perms.py). Prices themselves are in app/pricing.py.
 - Every change is written to the history, with who made it and what it was before.
+
+Sections: every class sits in one section (dim_class_area): Dance classes, Music classes, Culture
+classes, and any a superadmin adds in Settings > Lists. A section says which categories its classes
+use, so a dance class picks a dance form and a music class a music style. A class is also a class, a
+workshop or a webinar. Workshops and webinars are listed together in Workshops, with how people
+attend: online, in person or hybrid. Free classes are the ones whose price is free.
 """
 
 from __future__ import annotations
@@ -15,6 +21,7 @@ from __future__ import annotations
 import html
 import re
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import case, func, select
@@ -24,9 +31,14 @@ from app.content import STATUS_LABELS, VISIBILITY_LABELS, ValidationError, log_c
 from app import pricing
 from app.fmt import inr
 from app.models import (
-    Account, Collection, Contributor, ContentSection, DimCategory, DimLevel, DimRole,
+    Account, Collection, Contributor, ContentSection, DimCategory, DimClassArea, DimLevel, DimRole,
     DimSectionType, Item, ItemCategory, ItemContributor, ItemMedia, Media, Membership, Price,
 )
+
+FORMAT_LABELS = {"class": "Class", "workshop": "Workshop", "webinar": "Webinar"}
+EVENT_FORMATS = ("workshop", "webinar")
+MODE_LABELS = {"online": "Online", "in_person": "In person", "hybrid": "Hybrid"}
+WHEN_LABELS = {"upcoming": "Upcoming or on now", "past": "Finished", "undated": "No dates yet"}
 
 ACCESS_LABELS = pricing.ACCESS_LABELS
 PERIOD_UNITS = pricing.PERIOD_UNITS
@@ -50,6 +62,23 @@ def get_class(db: Session, item_id: int) -> Item:
     if collection is None or collection.kind != "programme":
         raise LookupError("class")
     return item
+
+
+def areas(db: Session, active_only: bool = True) -> list[DimClassArea]:
+    stmt = select(DimClassArea).order_by(DimClassArea.sort_order, DimClassArea.label)
+    if active_only:
+        stmt = stmt.where(DimClassArea.is_active.is_(True))
+    return list(db.execute(stmt).scalars())
+
+
+def area_by_code(db: Session, code: str) -> DimClassArea | None:
+    return db.execute(select(DimClassArea).where(DimClassArea.code == code)).scalars().first()
+
+
+def free_items():
+    """Ids of items whose current price is free."""
+    return select(Price.item_id).where(Price.is_active.is_(True), Price.price_kind == "fresh",
+                                       Price.access_model == "free")
 
 
 def _collection(db: Session, item_id: int) -> Collection:
@@ -167,8 +196,14 @@ def class_facts(db: Session, ids: list[int]) -> dict[int, Facts]:
     return facts
 
 
-def checks_from(f: Facts) -> list[Check]:
-    return [
+def checks_from(f: Facts, collection: Collection | None = None) -> list[Check]:
+    event = [] if collection is None or collection.format not in EVENT_FORMATS else [
+        Check("Says online, in person or hybrid", collection.delivery_mode is not None, False,
+              "Choose how people attend on the Details tab."),
+        Check("Has its dates", collection.starts_at is not None, False,
+              "Add the dates under Live class dates on the Details tab."),
+    ]
+    return event + [
         Check("Has a teacher", f.teacher_id is not None, True,
               "Add the teacher on the Details tab."),
         Check("Has at least one live video", f.live_videos > 0, True,
@@ -191,7 +226,7 @@ def checks_from(f: Facts) -> list[Check]:
 # ---------- publish checklist ----------
 
 def checklist(db: Session, item_id: int) -> list[Check]:
-    return checks_from(class_facts(db, [item_id])[item_id])
+    return checks_from(class_facts(db, [item_id])[item_id], _collection(db, item_id))
 
 
 def missing_for_publish(checks: list[Check]) -> list[str]:
@@ -209,13 +244,34 @@ class ClassRow:
     ready: bool
     missing: list[str]
     category: str | None = None
+    collection: Collection | None = None
+    area: str | None = None
+    free: bool = False
 
 
 def list_classes(db: Session, q: str = "", status: str = "", attention_only: bool = False,
                  limit: int | None = None, category_id: int | None = None, teacher_id: int | None = None,
-                 free_only: bool = False) -> list[ClassRow]:
+                 free_only: bool = False, area_id: int | None = None, formats: tuple[str, ...] | None = None,
+                 mode: str = "", when: str = "") -> list[ClassRow]:
+    """Classes for a list. area_id: one section (0 means classes in no section). formats: class,
+    workshop, webinar. mode: online, in_person, hybrid. when: upcoming, past, undated."""
     stmt = (select(Item).join(Collection, Collection.item_id == Item.id)
             .where(Item.kind == "collection", Collection.kind == "programme", Item.deleted_at.is_(None)))
+    if area_id == 0:
+        stmt = stmt.where(Collection.area_id.is_(None))
+    elif area_id:
+        stmt = stmt.where(Collection.area_id == area_id)
+    if formats:
+        stmt = stmt.where(Collection.format.in_(formats))
+    if mode in MODE_LABELS:
+        stmt = stmt.where(Collection.delivery_mode == mode)
+    now = datetime.utcnow()
+    if when == "upcoming":
+        stmt = stmt.where(func.coalesce(Collection.ends_at, Collection.starts_at) >= now)
+    elif when == "past":
+        stmt = stmt.where(func.coalesce(Collection.ends_at, Collection.starts_at) < now)
+    elif when == "undated":
+        stmt = stmt.where(Collection.starts_at.is_(None), Collection.ends_at.is_(None))
     if q.strip():
         stmt = stmt.where(Item.title.like(f"%{q.strip()}%"))
     if status in STATUS_LABELS:
@@ -228,9 +284,11 @@ def list_classes(db: Session, q: str = "", status: str = "", attention_only: boo
         stmt = stmt.where(Item.id.in_(select(ItemContributor.item_id)
                                       .where(ItemContributor.contributor_id == teacher_id)))
     if free_only:
-        stmt = stmt.where(Item.id.in_(select(Price.item_id).where(Price.is_active.is_(True),
-                                                                  Price.access_model == "free")))
-    stmt = stmt.order_by(Item.updated_at.desc(), Item.id.desc())
+        stmt = stmt.where(Item.id.in_(free_items()))
+    if formats and set(formats) <= set(EVENT_FORMATS):  # workshops: the next one first, then the latest past
+        stmt = stmt.order_by(Collection.starts_at.is_(None), Collection.starts_at.desc(), Item.id.desc())
+    else:
+        stmt = stmt.order_by(Item.updated_at.desc(), Item.id.desc())
     if limit:
         stmt = stmt.limit(limit)
     items = list(db.execute(stmt).scalars())
@@ -238,20 +296,27 @@ def list_classes(db: Session, q: str = "", status: str = "", attention_only: boo
     categories = dict(db.execute(
         select(ItemCategory.item_id, DimCategory.label).join(DimCategory, DimCategory.id == ItemCategory.category_id)
         .where(ItemCategory.item_id.in_([i.id for i in items] or [0]), ItemCategory.is_primary.is_(True))).all())
+    ids = [i.id for i in items] or [0]
+    collections = {c.item_id: c for c in db.execute(select(Collection).where(Collection.item_id.in_(ids))).scalars()}
+    area_labels = {a.id: a.short_label for a in areas(db, active_only=False)}
+    free = set(db.execute(free_items().where(Price.item_id.in_(ids))).scalars())
     rows = []
     for item in items:
         f = facts[item.id]
-        missing = missing_for_publish(checks_from(f))
+        collection = collections.get(item.id)
+        missing = missing_for_publish(checks_from(f, collection))
         row = ClassRow(item=item, teacher=f.teacher, price=f.price, video_count=f.videos,
-                       ready=not missing, missing=missing, category=categories.get(item.id))
+                       ready=not missing, missing=missing, category=categories.get(item.id),
+                       collection=collection, area=area_labels.get(collection.area_id) if collection else None,
+                       free=item.id in free)
         if attention_only and (row.ready or item.status == "archived"):
             continue
         rows.append(row)
     return rows
 
 
-def count_attention(db: Session) -> int:
-    return len(list_classes(db, attention_only=True))
+def count_attention(db: Session, area_id: int | None = None, formats: tuple[str, ...] | None = None) -> int:
+    return len(list_classes(db, attention_only=True, area_id=area_id, formats=formats))
 
 
 def count_classes(db: Session) -> int:
@@ -259,8 +324,21 @@ def count_classes(db: Session) -> int:
                       .where(Collection.kind == "programme", Item.deleted_at.is_(None))).scalar_one()
 
 
+def class_categories(db: Session) -> list[tuple[DimClassArea, list[DimCategory]]]:
+    """The categories a class can have, grouped by section: dance forms, music styles, topics."""
+    sections = areas(db)
+    by_domain: dict[str, list[DimCategory]] = {}
+    for c in db.execute(select(DimCategory).where(
+            DimCategory.domain.in_([a.category_domain for a in sections] or [""]), DimCategory.is_active.is_(True))
+            .order_by(DimCategory.label)).scalars():
+        by_domain.setdefault(c.domain, []).append(c)
+    return [(a, by_domain.get(a.category_domain, [])) for a in sections]
+
+
 def class_options(db: Session) -> dict:
     return {
+        "areas": areas(db),
+        "grouped_categories": class_categories(db),
         "teachers": list(db.execute(select(Contributor).where(
             Contributor.contributor_type == "guru", Contributor.status == "active")
             .order_by(Contributor.display_name)).scalars()),
@@ -298,6 +376,10 @@ def class_detail(db: Session, item_id: int) -> dict:
         "prices": active_prices(db, item_id),
         "price_summary": price_summary(db, item_id),
         "options": class_options(db),
+        "area": db.get(DimClassArea, collection.area_id) if collection.area_id else None,
+        "is_free": db.execute(free_items().where(Price.item_id == item_id)).first() is not None,
+        "format_labels": FORMAT_LABELS,
+        "mode_labels": MODE_LABELS,
         "status_labels": STATUS_LABELS,
         "visibility_labels": VISIBILITY_LABELS,
     }
@@ -316,13 +398,17 @@ def _unique_slug(db: Session, title: str) -> str:
     return slug
 
 
-def create_class(db: Session, actor: Account, title: str) -> Item:
+def create_class(db: Session, actor: Account, title: str, area_id: int | None = None,
+                 format: str = "class") -> Item:
     title = require_text(title, "Class title", 255)
+    format = require_choice(format or "class", FORMAT_LABELS, "class, workshop or webinar")
+    if area_id is not None and db.get(DimClassArea, area_id) is None:
+        raise ValidationError("Please choose a section from the list.")
     item = Item(kind="collection", slug=_unique_slug(db, title), title=title, status="draft",
                 visibility="hidden", created_by=actor.id, updated_by=actor.id)
     db.add(item)
     db.flush()
-    db.add(Collection(item_id=item.id, kind="programme"))
+    db.add(Collection(item_id=item.id, kind="programme", area_id=area_id, format=format))
     log_change(db, item, actor, {"title": (None, title)}, action="create")
     db.commit()
     return item
@@ -368,8 +454,22 @@ def update_details(db: Session, item: Item, actor: Account, form: dict[str, str]
     status = require_choice(form.get("status"), STATUS_LABELS, "a status")
     visibility = require_choice(form.get("visibility"), VISIBILITY_LABELS, "who can see it")
     level_id = _optional_int(form.get("level_id"), "level")
-    category_id = _optional_int(form.get("category_id"), "dance form")
     teacher_id = _optional_int(form.get("teacher_id"), "teacher")
+    area_id = _optional_int(form.get("area_id"), "section")
+    area = db.get(DimClassArea, area_id) if area_id else None
+    if area_id and area is None:
+        raise ValidationError("Please choose a section from the list.")
+    category_id = _optional_int(form.get("category_id"), area.category_label.lower() if area else "category")
+    category = db.get(DimCategory, category_id) if category_id else None
+    if category_id and (category is None or (area and category.domain != area.category_domain)):
+        raise ValidationError(f"Please choose a {area.category_label.lower() if area else 'category'} "
+                              f"from {area.label if area else 'the list'}, or leave it empty.")
+    format = require_choice(form.get("format") or collection.format or "class", FORMAT_LABELS,
+                            "class, workshop or webinar")
+    mode = form.get("delivery_mode") or None
+    if mode is not None:
+        mode = require_choice(mode, MODE_LABELS, "how people attend")
+    venue = require_text(form.get("venue"), "Venue", 255, required=False) or None
 
     before = {
         "title": item.title,
@@ -377,7 +477,11 @@ def update_details(db: Session, item: Item, actor: Account, form: dict[str, str]
         "status": item.status,
         "visibility": item.visibility,
         "level": collection.level_id,
-        "dance_form": _primary_category(db, item.id).id if _primary_category(db, item.id) else None,
+        "section": collection.area_id,
+        "format": collection.format,
+        "attend": collection.delivery_mode,
+        "venue": collection.venue,
+        "category": _primary_category(db, item.id).id if _primary_category(db, item.id) else None,
         "teacher": _teacher(db, item.id).id if _teacher(db, item.id) else None,
         "description": _description_text(db, item.id),
     }
@@ -385,6 +489,7 @@ def update_details(db: Session, item: Item, actor: Account, form: dict[str, str]
     item.short_description = short or None
     item.visibility = visibility
     collection.level_id = level_id
+    collection.area_id, collection.format, collection.delivery_mode, collection.venue = area_id, format, mode, venue
     _set_primary_category(db, item.id, category_id)
     _set_primary_teacher(db, item.id, teacher_id)
     _set_description(db, item.id, description)
@@ -404,7 +509,11 @@ def update_details(db: Session, item: Item, actor: Account, form: dict[str, str]
         "status": status,
         "visibility": visibility,
         "level": level_id,
-        "dance_form": category_id,
+        "section": area_id,
+        "format": format,
+        "attend": mode,
+        "venue": venue,
+        "category": category_id,
         "teacher": teacher_id,
         "description": description,
     }

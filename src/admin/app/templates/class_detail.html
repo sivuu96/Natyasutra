@@ -3,11 +3,15 @@
 {% import "_item_tabs.html" as t with context %}
 {% block title %}{{ item.title }}{% endblock %}
 {% block content %}
-<p><a href="/classes">&larr; All classes</a></p>
+{% if collection.format in ('workshop', 'webinar') %}<p><a href="/workshops">&larr; Workshops</a></p>
+{% elif area %}<p><a href="/classes/section/{{ area.code }}">&larr; {{ area.label }}</a></p>
+{% else %}<p><a href="/classes">&larr; All classes</a></p>{% endif %}
 <div class="heading-row">
   <div>
     <h1>{{ item.title }}</h1>
-    <p class="lead">{{ ui.status_badge(item.status) }} &nbsp; {{ price_summary }}{% if teacher %} · {{ teacher.display_name }}{% endif %}</p>
+    <p class="lead">{{ ui.status_badge(item.status) }} &nbsp; {{ price_summary }}{% if teacher %} · {{ teacher.display_name }}{% endif %}
+      · {{ area.short_label if area else 'No section' }} {{ format_labels[collection.format]|lower }}{% if collection.delivery_mode %}, {{ mode_labels[collection.delivery_mode]|lower }}{% endif %}
+      {% if is_free %}<span class="badge badge-ready">Free</span>{% endif %}</p>
   </div>
 </div>
 
@@ -26,6 +30,21 @@
   <label for="description">Full description (plain text. Leave a blank line between paragraphs.)</label>
   <textarea id="description" name="description" rows="8" maxlength="5000">{{ description }}</textarea>
   <div class="two-up">
+    <div class="field"><label for="area_id">Section</label>
+      <select id="area_id" name="area_id"><option value="">Not chosen yet</option>
+        {% for a in options.areas %}<option value="{{ a.id }}" {% if area and area.id == a.id %}selected{% endif %}>{{ a.label }}</option>{% endfor %}
+      </select></div>
+    <div class="field"><label for="format">Is it a class, a workshop or a webinar?</label>
+      <select id="format" name="format">{% for code, text in format_labels.items() %}<option value="{{ code }}" {% if collection.format == code %}selected{% endif %}>{{ text }}</option>{% endfor %}</select>
+      <p class="hint">Workshops and webinars are listed under Workshops.</p></div>
+    <div class="field"><label for="delivery_mode">How do people attend? (workshops and webinars)</label>
+      <select id="delivery_mode" name="delivery_mode"><option value="">Not chosen yet</option>
+        {% for code, text in mode_labels.items() %}<option value="{{ code }}" {% if collection.delivery_mode == code %}selected{% endif %}>{{ text }}</option>{% endfor %}
+      </select></div>
+    <div class="field"><label for="venue">Venue (in person or hybrid)</label>
+      <input id="venue" name="venue" value="{{ collection.venue or '' }}" maxlength="255"></div>
+  </div>
+  <div class="two-up">
     <div class="field"><label for="teacher_id">Teacher</label>
       <select id="teacher_id" name="teacher_id"><option value="">Not chosen yet</option>
         {% for p in options.teachers %}<option value="{{ p.id }}" {% if teacher and teacher.id == p.id %}selected{% endif %}>{{ p.display_name }}</option>{% endfor %}
@@ -34,10 +53,13 @@
       <select id="level_id" name="level_id"><option value="">Not chosen yet</option>
         {% for l in options.levels %}<option value="{{ l.id }}" {% if level and level.id == l.id %}selected{% endif %}>{{ l.label }}</option>{% endfor %}
       </select></div>
-    <div class="field"><label for="category_id">Dance form</label>
+    <div class="field"><label for="category_id">{{ area.category_label if area else 'Dance form, music style or topic' }}</label>
       <select id="category_id" name="category_id"><option value="">Not chosen yet</option>
-        {% for c in options.categories %}<option value="{{ c.id }}" {% if category and category.id == c.id %}selected{% endif %}>{{ c.label }}</option>{% endfor %}
-      </select></div>
+        {% for a, cats in options.grouped_categories %}<optgroup label="{{ a.label }}">
+          {% for c in cats %}<option value="{{ c.id }}" {% if category and category.id == c.id %}selected{% endif %}>{{ c.label }}</option>{% endfor %}
+        </optgroup>{% endfor %}
+      </select>
+      <p class="hint">Choose one from the class's section.</p></div>
   </div>
   <div class="two-up">
     <div class="field"><label for="status">Is it live on the site?</label>

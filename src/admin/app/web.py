@@ -45,6 +45,9 @@ templates.env.globals.update(
     VISIBILITY_LABELS=content.VISIBILITY_LABELS,
     KIND_LABELS=content.KIND_LABELS,
     price_text=classes_svc.price_text,
+    FORMAT_LABELS=classes_svc.FORMAT_LABELS,
+    MODE_LABELS=classes_svc.MODE_LABELS,
+    WHEN_LABELS=classes_svc.WHEN_LABELS,
     as_text=as_text,
     text_from_html=items_text_from_html,
     TAB_LABELS={
@@ -104,6 +107,7 @@ def _signed_in(request: Request, db: Session) -> Account:
     request.state.me = account
     request.state.is_superadmin = "superadmin" in roles
     request.state.perms = perms.effective_permissions(db, account.id, request.state.is_superadmin)
+    request.state.class_areas = perms.class_areas(db)
     return account
 
 
@@ -165,7 +169,7 @@ def page(request: Request, name: str, status_code: int = 200, **context):
         "csrf": csrf_token(request),
         "me_is_superadmin": getattr(request.state, "is_superadmin", False),
         "perms": user_perms,
-        "nav": perms.visible_nav(user_perms) if user_perms else [],
+        "nav": perms.visible_nav(user_perms, getattr(request.state, "class_areas", [])) if user_perms else [],
         "current_path": request.url.path,
         **context,
     }, status_code=status_code)

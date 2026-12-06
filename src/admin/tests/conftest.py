@@ -63,10 +63,16 @@ def seed_reference(db: Session) -> dict:
     level = DimLevel(code="beginner", label="Beginner")
     kathak = DimCategory(code="dance-kathak", domain="dance", label="Kathak")
     guru = Contributor(contributor_type="guru", display_name="Guru Test", status="active")
-    db.add_all([primary, co, description, latest, media, level, kathak, guru])
+    from app.models import DimClassArea
+    dance = DimClassArea(code="dance", label="Dance classes", short_label="Dance", category_domain="dance",
+                         category_label="Dance form", sort_order=1)
+    music = DimClassArea(code="music", label="Music classes", short_label="Music", category_domain="music",
+                         category_label="Music style", sort_order=2)
+    db.add_all([primary, co, description, latest, media, level, kathak, guru, dance, music])
     db.commit()
     return {"primary": primary.id, "description": description.id, "latest": latest.id,
-            "media": media.id, "level": level.id, "kathak": kathak.id, "guru": guru.id}
+            "media": media.id, "level": level.id, "kathak": kathak.id, "guru": guru.id,
+            "dance": dance.id, "music": music.id}
 
 
 @pytest.fixture

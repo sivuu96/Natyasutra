@@ -1,33 +1,61 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui with context %}
-{% block title %}Classes{% endblock %}
+{% block title %}{{ heading }}{% endblock %}
 {% block content %}
+{#
+  One page for a class section (Dance classes, Music classes, ...), for Workshops, and for all classes.
+  workshops: true shows the workshop filters and columns. area: the section, if the page is one.
+#}
 <div class="heading-row">
   <div>
-    <h1>Classes</h1>
-    <p class="lead">Each class has its details, videos, prices, images and people. Open a class to work on it.</p>
+    <h1>{{ heading }}</h1>
+    <p class="lead">{{ lead }}</p>
   </div>
-  {% if 'programme.update' in perms %}<a class="btn-primary" href="/classes/new">Add a class</a>{% endif %}
+  {% if 'programme.update' in perms %}<a class="btn-primary" href="{{ new_link }}">{{ new_label }}</a>{% endif %}
 </div>
 
 <nav class="segmented" aria-label="Show">
-  <a href="/classes" class="{{ 'current' if not attention and not status }}">All classes</a>
-  <a href="/classes?attention=1" class="{{ 'current' if attention }}">
+  <a href="{{ base }}" class="{{ 'current' if not attention and not status }}">All</a>
+  <a href="{{ base }}?attention=1" class="{{ 'current' if attention }}">
     Need attention {% if needs_attention %}<span class="count">{{ needs_attention }}</span>{% endif %}</a>
-  <a href="/classes?status=archived" class="{{ 'current' if status == 'archived' and not attention }}">Removed</a>
+  <a href="{{ base }}?status=archived" class="{{ 'current' if status == 'archived' and not attention }}">Removed</a>
 </nav>
-{% if not status and not attention %}<p class="muted">Classes removed from the site are not listed here. Open "Removed" to see them.</p>{% endif %}
+{% if not status and not attention %}<p class="muted">Removed ones are not listed here. Open "Removed" to see them.</p>{% endif %}
 
-<form method="get" action="/classes" class="filters">
+<form method="get" action="{{ base }}" class="filters">
   <input type="hidden" name="attention" value="{{ '1' if attention else '' }}">
   <div><label for="q">Search by name</label><input id="q" name="q" type="search" value="{{ q }}"></div>
   <div><label for="status">Status</label>
   <select id="status" name="status"><option value="">Any</option>
     {% for code, text in STATUS_LABELS.items() %}<option value="{{ code }}" {% if status == code %}selected{% endif %}>{{ text }}</option>{% endfor %}
   </select></div>
-  <div><label for="category">Dance form</label>
+  {% if workshops %}
+  <div><label for="type">Type</label>
+  <select id="type" name="type"><option value="">Workshops and webinars</option>
+    <option value="workshop" {% if type == 'workshop' %}selected{% endif %}>Workshops</option>
+    <option value="webinar" {% if type == 'webinar' %}selected{% endif %}>Webinars</option>
+  </select></div>
+  <div><label for="mode">How people attend</label>
+  <select id="mode" name="mode"><option value="">Any</option>
+    {% for code, text in MODE_LABELS.items() %}<option value="{{ code }}" {% if mode == code %}selected{% endif %}>{{ text }}</option>{% endfor %}
+  </select></div>
+  <div><label for="when">When</label>
+  <select id="when" name="when"><option value="">Any time</option>
+    {% for code, text in WHEN_LABELS.items() %}<option value="{{ code }}" {% if when == code %}selected{% endif %}>{{ text }}</option>{% endfor %}
+  </select></div>
+  {% endif %}
+  {% if not area %}
+  <div><label for="section">Section</label>
+  <select id="section" name="section"><option value="">Any</option>
+    {% for a in sections %}<option value="{{ a.code }}" {% if section == a.code %}selected{% endif %}>{{ a.label }}</option>{% endfor %}
+    <option value="none" {% if section == 'none' %}selected{% endif %}>Not in a section</option>
+  </select></div>
+  {% endif %}
+  <div><label for="category">{{ area.category_label if area else 'Dance form, music style or topic' }}</label>
   <select id="category" name="category"><option value="">Any</option>
-    {% for c in categories %}<option value="{{ c.id }}" {% if category == c.id|string %}selected{% endif %}>{{ c.label }}</option>{% endfor %}
+    {% for a, cats in category_groups %}<optgroup label="{{ a.label }}">
+      {% for c in cats %}<option value="{{ c.id }}" {% if category == c.id|string %}selected{% endif %}>{{ c.label }}</option>{% endfor %}
+    </optgroup>{% endfor %}
   </select></div>
   <div><label for="teacher">Teacher</label>
   <select id="teacher" name="teacher"><option value="">Any</option>
@@ -39,15 +67,24 @@
 
 {% if rows %}
 <table class="table">
-  <thead><tr><th>Class</th><th>Dance form</th><th>Teacher</th><th>Price</th><th>Videos</th><th>Status</th><th>Ready?</th></tr></thead>
+  <thead><tr><th>{{ 'Workshop' if workshops else 'Class' }}</th>
+    {% if workshops %}<th>Type</th><th>Attend</th><th>Dates</th>{% endif %}
+    {% if not area %}<th>Section</th>{% endif %}
+    <th>{{ area.category_label if area else 'Category' }}</th><th>Teacher</th><th>Price</th>{% if not workshops %}<th>Videos</th>{% endif %}<th>Status</th><th>Ready?</th></tr></thead>
   <tbody>
   {% for r in rows %}
     <tr>
       <td><a href="/classes/{{ r.item.id }}"><strong>{{ r.item.title }}</strong></a></td>
+      {% if workshops %}
+      <td>{{ FORMAT_LABELS[r.collection.format] }}</td>
+      <td>{{ MODE_LABELS[r.collection.delivery_mode] if r.collection.delivery_mode else '—' }}</td>
+      <td>{% if r.collection.starts_at %}{{ r.collection.starts_at|day }}{% if r.collection.ends_at and r.collection.ends_at.date() != r.collection.starts_at.date() %} to {{ r.collection.ends_at|day }}{% endif %}{% else %}—{% endif %}</td>
+      {% endif %}
+      {% if not area %}<td>{{ r.area or '—' }}</td>{% endif %}
       <td>{{ r.category or '—' }}</td>
       <td>{{ r.teacher or '—' }}</td>
-      <td>{{ r.price }}</td>
-      <td>{{ r.video_count }}</td>
+      <td>{% if r.free %}<span class="badge badge-ready">Free</span>{% else %}{{ r.price }}{% endif %}</td>
+      {% if not workshops %}<td>{{ r.video_count }}</td>{% endif %}
       <td>{{ ui.status_badge(r.item.status) }}</td>
       <td>{% if r.ready %}<span class="badge badge-ready">Ready</span>{% else %}<span class="muted">Missing: {{ r.missing|join(', ')|lower }}</span>{% endif %}</td>
     </tr>
@@ -56,6 +93,6 @@
 </table>
 {{ ui.pager(paged) }}
 {% else %}
-{{ ui.empty('No classes match. Try a different search, or add a new class.') }}
+{{ ui.empty(empty_text) }}
 {% endif %}
 {% endblock %}

@@ -262,6 +262,10 @@ Expected output on dev: `Applied: 001_auth.sql, 002_content.sql, 003_seed.sql`, 
   co-teachers. `db/repair_class_teachers.py` promotes them (137 classes), and matches free
   classes' typed teacher names that are lists or near spellings. A second run changes nothing.
   Request file action: `repair-class-teachers`.
+- A database loaded before class sections (dev, 2026-12-06) has no class in a section, no
+  workshops, workshops without dates and free albums with no price. After the deploy has applied
+  `018_class_sections.sql`, `db/repair_class_sections.py` fixes all of it (rules in
+  `db/class_sections.py`; a second run changes nothing). Request file action: `repair-class-sections`.
 - Read `/home/natya/migration-report.json` before go-live: every excluded, held and
   to-review row. The business decisions behind those lists are in
   `studio/docs/content-model.md`. Then drop the legacy copy, which holds personal data, and

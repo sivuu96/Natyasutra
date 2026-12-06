@@ -586,6 +586,17 @@ def delete_item(db: Session, item: Item, actor: Account) -> None:
     db.commit()
 
 
+def free_albums(db: Session) -> list[Item]:
+    """Music albums whose current price is free, live ones first."""
+    from app.models import Price
+    free = select(Price.item_id).where(Price.is_active.is_(True), Price.price_kind == "fresh",
+                                       Price.access_model == "free")
+    return list(db.execute(
+        select(Item).join(Collection, Collection.item_id == Item.id)
+        .where(Collection.kind == "album", Item.deleted_at.is_(None), Item.status != "archived", Item.id.in_(free))
+        .order_by(Item.status != "published", Item.title)).scalars())
+
+
 def search_items(db: Session, q: str, kinds: tuple[str, ...] | None = None, limit: int = 30) -> list[Item]:
     if not q.strip():
         return []
