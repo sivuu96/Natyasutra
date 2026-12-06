@@ -336,6 +336,8 @@ def test_saving_never_publishes_and_the_publish_card_does(db, refs):
     assert "On the site" in page_html and "Saving never publishes" in page_html
     response = client.post(f"/items/{cls.id}/publish", data={"csrf_token": token, "action": "now",
                                                              "back": f"/classes/{cls.id}"}, follow_redirects=True)
-    assert "Published" in response.text
+    assert "Published" in response.text and "top of Latest" in response.text
     db.expire_all()
     assert db.get(Item, cls.id).status == "published" and db.get(Item, cls.id).published_from is not None
+    from app.models import Latest
+    assert db.get(Latest, cls.id) is not None  # a first publish puts it at the top of Latest

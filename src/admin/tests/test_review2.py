@@ -145,3 +145,27 @@ def test_a_free_album_is_listed_only_under_free_and_free_lists_playlists_only(db
     assert "Free Album" in client.get("/free?tab=albums").text
     dance = client.get("/free?tab=dance").text
     assert f"/playlists/{playlist.id}?tab=members" in dance and "Search videos" not in dance
+
+
+def test_a_class_goes_to_the_top_of_latest_the_first_time_it_is_published_only(db, refs, admin):
+    from app import publishing
+    first, second = make_class(db, admin, "First class"), make_class(db, admin, "Second class")
+    for cls in (first, second):
+        assert latest.first_publish(db, db.get(Item, cls.id))
+        publishing.publish_item(db, db.get(Item, cls.id), admin, {"action": "now"}, now=NOW)
+        latest.add(db, admin, cls.id)
+    assert [e.item.id for e in latest.entries(db, NOW)] == [second.id, first.id]
+    latest.remove(db, admin, second.id)
+    publishing.publish_item(db, db.get(Item, second.id), admin, {"action": "unpublish"}, now=NOW)
+    assert not latest.first_publish(db, db.get(Item, second.id))  # taken out by hand: stays out
+    assert not latest.first_publish(db, make_video(db, "A video"))
+
+
+def test_publishing_a_new_class_on_the_page_puts_it_in_latest(db, refs, admin):
+    cls = make_class(db, admin, "Brand new class")
+    client = TestClient(app)
+    sign_in(client, "anitha@invis.in")
+    page = client.get(f"/classes/{cls.id}").text
+    token = re.search(r'name="csrf_token" value="([^"]+)"', page).group(1)
+    client.post(f"/items/{cls.id}/publish", data={"csrf_token": token, "action": "now"})
+    assert db.get(Latest, cls.id) is None  # blocked: no teacher, video or price yet, so not published

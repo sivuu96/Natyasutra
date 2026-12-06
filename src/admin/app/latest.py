@@ -1,6 +1,8 @@
 """Latest: the hand-picked list of classes, workshops and webinars on the website (cnt_latest).
 
-The team chooses what is in it and in what order. Each entry can have a "show until" date (India
+A class, workshop or webinar goes to the top by itself the first time it is published (now or
+scheduled), so Latest shows the newest without anyone adding it. The team can still add, reorder
+and take out entries; one taken out, or published before, is never added back by itself. Each entry can have a "show until" date (India
 time), as the old site did for webinars; after it, the entry stays in the list but the site no
 longer shows it. The site shows an entry only while the class itself is live (app/publishing.py),
 so a class that is Not live or scheduled can be put in the list ahead of time.
@@ -19,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from app import publishing
 from app.content import ValidationError, log_change
-from app.models import Account, Collection, Item, Latest
+from app.models import Account, Collection, ContentChange, Item, Latest
 
 
 @dataclass
@@ -64,6 +66,20 @@ def entry(db: Session, item_id: int) -> tuple[int, Latest] | None:
         if e.item.id == item_id:
             return position, e.latest
     return None
+
+
+def first_publish(db: Session, item: Item) -> bool:
+    """Whether publishing this item now should put it in Latest by itself: a class, workshop or
+    webinar never published, scheduled or unpublished before, and never in Latest."""
+    collection = db.get(Collection, item.id)
+    if collection is None or collection.kind != "programme" or item.status == "published":
+        return False
+    if db.get(Latest, item.id) is not None:
+        return False
+    history = db.execute(select(ContentChange.action, ContentChange.changed_fields)
+                         .where(ContentChange.item_id == item.id)).all()
+    return not any(action in ("publish", "schedule", "unpublish") or "Latest" in (fields or {}).get("fields", [])
+                   for action, fields in history)
 
 
 def addable(db: Session, q: str = "", limit: int = 30) -> list[Item]:

@@ -603,7 +603,9 @@ class is live, otherwise Not live until the class is published.
 deleted; one that was sold can be removed from the site.
 
 **Latest.** The website's Latest list is hand-picked (`cnt_latest`, `app/latest.py`): classes,
-workshops and webinars, in the order chosen, each with an optional show-until date (India time). The
+workshops and webinars, in the order chosen, each with an optional show-until date (India time). A class
+goes to the top by itself the first time it is published (now or scheduled); one taken out by hand,
+or published before, is never added back by itself. The
 site shows an entry only while its class is live and before its show-until date. It replaced the
 old site's What's new list.
 

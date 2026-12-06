@@ -119,8 +119,14 @@ def item_publish(request: Request, item_id: int, form: FormData = Depends(posted
     back = form.get("back") or items.item_url(db, item)
     if not back.startswith("/"):
         back = items.item_url(db, item)
-    return run(request, db, back, lambda: publishing.publish_item(
-        db, item, me, form, missing=lambda: publish_blockers(db, item), also=also), lambda message: message)
+    def publish():
+        to_latest = form.get("action") in ("now", "schedule") and latest.first_publish(db, item)
+        message = publishing.publish_item(db, item, me, form, missing=lambda: publish_blockers(db, item), also=also)
+        if to_latest:
+            latest.add(db, me, item.id)
+            message += " It is at the top of Latest."
+        return message
+    return run(request, db, back, publish, lambda message: message)
 
 
 @router.get("/items/{item_id}")
