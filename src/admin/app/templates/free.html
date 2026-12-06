@@ -5,11 +5,12 @@
 <h1>Free</h1>
 <p class="lead">Everything visitors can watch or listen to without paying. Each one is also in its usual list, marked Free. To make something free, set its price to Free on its Pricing tab.</p>
 
-{% if sections %}
-<nav class="segmented" aria-label="Section">
+<nav class="segmented" aria-label="Show">
   {% for a in sections %}<a href="/free?tab={{ a.code }}" class="{{ 'current' if tab and tab.id == a.id }}">{{ a.short_label }}</a>{% endfor %}
+  <a href="/free?tab=albums" class="{{ 'current' if not tab }}">Music albums</a>
 </nav>
 
+{% if tab %}
 <h2>Free {{ tab.label|lower }}</h2>
 {% if rows %}
 <table class="table">
@@ -30,8 +31,7 @@
 {% else %}
 {{ ui.empty('No free ' ~ tab.label|lower ~ ' yet.') }}
 {% endif %}
-
-{% if tab.category_domain == 'music' %}
+{% else %}
 <h2>Free music albums</h2>
 {% if albums %}
 <table class="table">
@@ -43,8 +43,5 @@
 {% else %}
 {{ ui.empty('No free albums yet.') }}
 {% endif %}
-{% endif %}
-{% else %}
-{{ ui.empty('There are no class sections yet. A superadmin can add them in Settings, Lists, Class sections.') }}
 {% endif %}
 {% endblock %}

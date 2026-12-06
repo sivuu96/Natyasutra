@@ -295,14 +295,15 @@ def workshops_list(request: Request, q: str = "", status: str = "", attention: s
 
 @router.get("/free", response_class=HTMLResponse)
 def free_list(request: Request, tab: str = "", me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+    """A tab per class section that is in use, and one for music albums, which are not classes."""
     sections = classes_svc.areas(db)
-    if not sections:
-        return page(request, "free.html", me=me, sections=[], tab=None, rows=[], albums=[])
+    if tab == "albums" or not sections:
+        albums = items.free_albums(db)
+        return page(request, "free.html", me=me, sections=sections, tab=None, rows=[], albums=albums,
+                    album_urls=items.item_urls(db, albums))
     current = next((a for a in sections if a.code == tab), sections[0])
     rows = classes_svc.list_classes(db, area_id=current.id, free_only=True)
-    albums = items.free_albums(db) if current.category_domain == "music" else []
-    return page(request, "free.html", me=me, sections=sections, tab=current, rows=rows, albums=albums,
-                album_urls=items.item_urls(db, albums))
+    return page(request, "free.html", me=me, sections=sections, tab=current, rows=rows, albums=[], album_urls={})
 
 
 @router.get("/classes/new", response_class=HTMLResponse)

@@ -32,7 +32,7 @@
   <div class="two-up">
     <div class="field"><label for="area_id">Section</label>
       <select id="area_id" name="area_id"><option value="">Not chosen yet</option>
-        {% for a in options.areas %}<option value="{{ a.id }}" {% if area and area.id == a.id %}selected{% endif %}>{{ a.label }}</option>{% endfor %}
+        {% for a in options.areas %}<option value="{{ a.id }}" {% if area and area.id == a.id %}selected{% endif %}>{{ a.label }}{% if not a.is_active %} (not shown in the sidebar){% endif %}</option>{% endfor %}
       </select></div>
     <div class="field"><label for="format">Is it a class, a workshop or a webinar?</label>
       <select id="format" name="format">{% for code, text in format_labels.items() %}<option value="{{ code }}" {% if collection.format == code %}selected{% endif %}>{{ text }}</option>{% endfor %}</select>

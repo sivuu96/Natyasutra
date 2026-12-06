@@ -206,7 +206,8 @@ def test_sections_workshops_and_free_each_list_their_own(db, refs):
     assert "Navarasa" not in client.get("/workshops?type=webinar").text
 
     free = client.get("/free?tab=music").text
-    assert "Carnatic Vocal" in free and "Free music albums" in free
+    assert "Carnatic Vocal" in free and "Free music albums" not in free
+    assert "Free music albums" in client.get("/free?tab=albums").text
     assert "Carnatic Vocal" not in client.get("/free?tab=dance").text
 
     assert client.get(f"/classes/{workshop.id}").text.count('class="current" aria-current="page">Workshops<') == 1
@@ -294,3 +295,25 @@ def test_the_all_count_follows_the_filters(db, refs):
     assert 'All <span class="count count-plain">2</span>' in live
     assert 'Removed <span class="count count-plain">1</span>' in live
     assert 'All <span class="count count-plain">1</span>' in client.get("/classes/section/dance?q=Thr").text
+
+
+def test_a_section_switched_off_leaves_the_sidebar_but_its_classes_keep_it(db, refs):
+    from app.models import Collection, DimClassArea
+    admin = make_account(db, "anitha@invis.in", "admin")
+    cls = make_class(db, admin, "Melam")
+    db.get(Collection, cls.id).area_id = refs["music"]
+    db.get(DimClassArea, refs["music"]).is_active = False
+    db.commit()
+    sign_in("anitha@invis.in")
+    home = client.get("/").text
+    assert "/classes/section/music" not in home and "/classes/section/dance" in home
+    free = client.get("/free").text
+    assert "/free?tab=music" not in free and "/free?tab=albums" in free
+    details = client.get(f"/classes/{cls.id}").text
+    assert "Music classes (not shown in the sidebar)" in details
+    client.post(f"/classes/{cls.id}/details", data={
+        "csrf_token": token_for(f"/classes/{cls.id}"), "title": "Melam", "short_description": "",
+        "description": "", "status": "draft", "visibility": "public", "level_id": "", "teacher_id": "",
+        "category_id": "", "area_id": str(refs["music"]), "format": "class", "delivery_mode": "", "venue": ""})
+    db.expire_all()
+    assert db.get(Collection, cls.id).area_id == refs["music"]

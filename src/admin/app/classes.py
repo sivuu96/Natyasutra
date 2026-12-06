@@ -350,9 +350,14 @@ def class_categories(db: Session) -> list[tuple[DimClassArea, list[DimCategory]]
     return [(a, by_domain.get(a.category_domain, [])) for a in sections]
 
 
-def class_options(db: Session) -> dict:
+def class_options(db: Session, keep_area_id: int | None = None) -> dict:
+    """keep_area_id: the class's own section, offered even if it is switched off, so saving keeps it."""
+    sections = areas(db)
+    if keep_area_id and all(a.id != keep_area_id for a in sections):
+        own = db.get(DimClassArea, keep_area_id)
+        sections = sections + ([own] if own else [])
     return {
-        "areas": areas(db),
+        "areas": sections,
         "grouped_categories": class_categories(db),
         "teachers": list(db.execute(select(Contributor).where(
             Contributor.contributor_type == "guru", Contributor.status == "active")
@@ -390,7 +395,7 @@ def class_detail(db: Session, item_id: int) -> dict:
         "videos": videos,
         "prices": active_prices(db, item_id),
         "price_summary": price_summary(db, item_id),
-        "options": class_options(db),
+        "options": class_options(db, collection.area_id),
         "area": db.get(DimClassArea, collection.area_id) if collection.area_id else None,
         "is_free": db.execute(free_items().where(Price.item_id == item_id)).first() is not None,
         "format_labels": FORMAT_LABELS,
