@@ -36,7 +36,7 @@
   <tbody>
   {% for item, c in paged.rows %}
     <tr>
-      <td><a href="{{ types[c.kind].path }}/{{ item.id }}"><strong>{{ item.title }}</strong></a></td>
+      <td><a href="{{ types[c.kind].path }}/{{ item.id }}"><strong>{{ item.title }}</strong></a>{% if item.id in latest_ids %} <span class="badge" title="Ticked: Show in Latest">Latest</span>{% endif %}</td>
       {% if kinds|length > 1 %}<td>{{ types[c.kind].label }}</td>{% endif %}
       <td>{{ counts.get(item.id, 0) }}</td>
       {% if summaries %}<td>{{ summaries.get(item.id, '') }}</td>{% endif %}

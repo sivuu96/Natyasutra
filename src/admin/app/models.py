@@ -135,12 +135,17 @@ class DimCategory(Base):
     parent_id: Mapped[int | None] = mapped_column(SmallId, ForeignKey("dim_category.id"), nullable=True)
     label: Mapped[str] = mapped_column(String(120))
     description: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # A music category's page on the site (2026-12-07): its address and search-engine text.
+    slug: Mapped[str | None] = mapped_column(String(190), nullable=True)
+    meta_title: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    meta_description: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    share_image_key: Mapped[str | None] = mapped_column(String(500), nullable=True)
     sort_order: Mapped[int] = mapped_column(SmallInteger, default=0)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
 class DimClassArea(Base):
-    """A section of the catalogue in the admin: Dance classes, Music classes, Culture, and any added later."""
+    """A section of the catalogue in the admin: Dance classes, Music classes, Beyond Dance, and any added later."""
     __tablename__ = "dim_class_area"
 
     id: Mapped[int] = mapped_column(SmallId, primary_key=True, autoincrement=True)
@@ -162,7 +167,10 @@ class DimLevel(Base):
     parent_id: Mapped[int | None] = mapped_column(SmallId, ForeignKey("dim_level.id"), nullable=True)
     label: Mapped[str] = mapped_column(String(120))
     slug: Mapped[str | None] = mapped_column(String(120), nullable=True)  # web address of its page
-    description: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)  # rich text (app/richtext.py)
+    meta_title: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    meta_description: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    share_image_key: Mapped[str | None] = mapped_column(String(500), nullable=True)
     sort_order: Mapped[int] = mapped_column(SmallInteger, default=0)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
@@ -245,8 +253,8 @@ class Item(Base):
 
 
 class Collection(Base):
-    """A grouping. kind: programme (a class), album, playlist, gallery, collection, project, category,
-    video_playlist (free videos)."""
+    """A grouping. kind: programme (a class), album, playlist, collection, project, category,
+    video_playlist (free videos), photo_gallery and video_gallery (a section of the Photo or Video gallery)."""
     __tablename__ = "cnt_collection"
 
     item_id: Mapped[int] = mapped_column(BigId, ForeignKey("cnt_item.id"), primary_key=True)
@@ -263,6 +271,8 @@ class Collection(Base):
     starts_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     ends_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     max_participants: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # A gallery section's place on its gallery page, lower first (photo_gallery, video_gallery).
+    sort_order: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
 
 
 class Media(Base):
@@ -317,14 +327,28 @@ class ContentSection(Base):
 
 
 class Latest(Base):
-    """The hand-picked Latest list on the website (classes, workshops and webinars)."""
+    """What is ticked "Show in Latest" (classes, workshops, webinars, music albums), newest first."""
     __tablename__ = "cnt_latest"
 
     item_id: Mapped[int] = mapped_column(BigId, ForeignKey("cnt_item.id"), primary_key=True)
-    display_order: Mapped[int] = mapped_column(SmallInteger, default=0)
     show_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     added_by: Mapped[int | None] = mapped_column(BigId, ForeignKey("usr_accounts.id"), nullable=True)
     added_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class SitePage(Base):
+    """A page of the site that is not one item or person (Home, Dance classes...): its SEO."""
+    __tablename__ = "cnt_site_page"
+
+    id: Mapped[int] = mapped_column(SmallId, primary_key=True, autoincrement=True)
+    path: Mapped[str] = mapped_column(String(190))
+    name: Mapped[str] = mapped_column(String(120))
+    meta_title: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    meta_description: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    share_image_key: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    sort_order: Mapped[int] = mapped_column(SmallInteger, default=0)
+    updated_by: Mapped[int | None] = mapped_column(BigId, ForeignKey("usr_accounts.id"), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
 
 
 class ItemMedia(Base):
@@ -480,6 +504,8 @@ class ContributorProfile(Base):
 
     contributor_id: Mapped[int] = mapped_column(BigId, ForeignKey("usr_contributors.id"), primary_key=True)
     short_bio: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    meta_title: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    meta_description: Mapped[str | None] = mapped_column(String(500), nullable=True)
     website: Mapped[str | None] = mapped_column(String(500), nullable=True)
     email: Mapped[str | None] = mapped_column(String(255), nullable=True)
     mobile: Mapped[str | None] = mapped_column(String(20), nullable=True)
@@ -487,6 +513,7 @@ class ContributorProfile(Base):
     address: Mapped[str | None] = mapped_column(String(500), nullable=True)
     profile_image_key: Mapped[str | None] = mapped_column(String(500), nullable=True)
     banner_image_key: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    share_image_key: Mapped[str | None] = mapped_column(String(500), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
 

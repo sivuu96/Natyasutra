@@ -17,6 +17,7 @@
   </select>
   <label for="format">Is it a class, a workshop or a webinar?</label>
   <select id="format" name="format">{% for code, text in FORMAT_LABELS.items() %}<option value="{{ code }}" {% if format == code %}selected{% endif %}>{{ text }}</option>{% endfor %}</select>
+  {{ ui.latest_tick(values or {}) }}
   <div class="actions"><button class="btn-primary" type="submit">Create it</button></div>
 </form>
 {% endblock %}

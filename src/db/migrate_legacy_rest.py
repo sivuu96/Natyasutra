@@ -598,7 +598,7 @@ def migrate_music(legacy: Connection, target: Connection, ctx: Context, rep: Rep
 
 def migrate_galleries(legacy: Connection, target: Connection, ctx: Context, rep: Report) -> None:
     for g in rows(legacy, "SELECT * FROM tb_pgallery ORDER BY id"):
-        item = new_collection(target, ctx, "gallery", _text(g["name"], 255) or f"Gallery {g['id']}",
+        item = new_collection(target, ctx, "photo_gallery", _text(g["name"], 255) or f"Gallery {g['id']}",
                               r.plain_text(g["short_descr"]), g["status"], "tb_pgallery", g["id"],
                               g.get("page_title"), g.get("meta_description"), slug_source=g.get("file_name") or g["name"])
         add_section(target, item, "description", r.clean_html(g["description"]), 0)
@@ -626,7 +626,7 @@ def migrate_galleries(legacy: Connection, target: Connection, ctx: Context, rep:
                                  "Copy them to the new file store")
 
     for g in rows(legacy, "SELECT * FROM tb_vgallery ORDER BY id"):
-        item = new_collection(target, ctx, "gallery", _text(g["name"], 255) or f"Video gallery {g['id']}",
+        item = new_collection(target, ctx, "video_gallery", _text(g["name"], 255) or f"Video gallery {g['id']}",
                               r.plain_text(g["short_descr"]), g["status"], "tb_vgallery", g["id"],
                               g.get("page_title"), g.get("meta_description"), slug_source=g.get("file_name") or g["name"])
         add_section(target, item, "description", r.clean_html(g["description"]), 0)

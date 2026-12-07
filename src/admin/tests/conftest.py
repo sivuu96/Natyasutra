@@ -146,7 +146,7 @@ def world(db, refs):
     db.add(Membership(collection_item_id=album.id, item_id=track.id, display_order=1))
     db.commit()
     set_price(db, album, boss, {"access": "pay_once", "price": "300"})
-    gallery = make_collection(db, admin, "gallery", "Festival 2025")
+    gallery = make_collection(db, admin, "photo_gallery", "Festival 2025")
     project = make_collection(db, admin, "project", "Gita Govindam")
 
     product = Item(kind="product", slug="planner", title="Dance planner", status="draft", visibility="hidden")

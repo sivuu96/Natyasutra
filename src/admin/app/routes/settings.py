@@ -7,7 +7,7 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import composer, perms
+from app import composer, perms, sitepages
 from app import settings_svc as svc
 from app.content import ValidationError
 from app.db import get_db
@@ -30,6 +30,60 @@ COMPOSER = {
 @router.get("/site", response_class=HTMLResponse)
 def site_home(request: Request, me: Account = Depends(require("programme.view")), db: Session = Depends(get_db)):
     return page(request, "site.html", me=me, **composer.overview(db))
+
+
+# ---------- site: pages and their SEO ----------
+
+@router.get("/site/pages", response_class=HTMLResponse)
+def site_pages(request: Request, me: Account = Depends(require("programme.view")), db: Session = Depends(get_db)):
+    return page(request, "site_pages.html", me=me, pages=sitepages.pages(db))
+
+
+@router.post("/site/pages/new")
+def site_page_new(request: Request, form: FormData = Depends(posted), me: Account = Depends(require("programme.update")),
+                  db: Session = Depends(get_db)):
+    try:
+        added, _ = sitepages.save(db, me, None, form)
+    except ValidationError as exc:
+        db.rollback()
+        flash(request, str(exc), "error")
+        return redirect("/site/pages#add")
+    flash(request, f"{added.name} has been added. Add its search-engine text below.")
+    return redirect(f"/site/pages/{added.id}")
+
+
+@router.get("/site/pages/{page_id}", response_class=HTMLResponse)
+def site_page(request: Request, page_id: int, me: Account = Depends(require("programme.view")),
+              db: Session = Depends(get_db)):
+    try:
+        found = sitepages.get(db, page_id)
+    except LookupError:
+        raise not_found("page")
+    return page(request, "site_page.html", me=me, site_page=found)
+
+
+@router.post("/site/pages/{page_id}")
+def site_page_save(request: Request, page_id: int, form: FormData = Depends(posted),
+                   me: Account = Depends(require("programme.update")), db: Session = Depends(get_db)):
+    try:
+        found = sitepages.get(db, page_id)
+    except LookupError:
+        raise not_found("page")
+    return run(request, db, f"/site/pages/{page_id}", lambda: sitepages.save(db, me, found, form)[1],
+               lambda changed: "Saved." if changed else "Nothing was changed.")
+
+
+@router.post("/site/pages/{page_id}/delete")
+def site_page_delete(request: Request, page_id: int, form: FormData = Depends(posted),
+                     me: Account = Depends(require("programme.update")), db: Session = Depends(get_db)):
+    try:
+        found = sitepages.get(db, page_id)
+    except LookupError:
+        raise not_found("page")
+    name = found.name
+    sitepages.delete(db, me, found)
+    flash(request, f"{name} has been taken off this list. The page itself is not changed.")
+    return redirect("/site/pages")
 
 
 @router.get("/site/blocks/{block_id}", response_class=HTMLResponse)

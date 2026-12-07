@@ -20,8 +20,8 @@
   <input id="title" name="title" maxlength="255" required value="{{ item.title if item else (draft or {}).get('title', '') }}">
   <label for="short_description">Short summary (up to 500 characters)</label>
   <textarea id="short_description" name="short_description" rows="2" maxlength="500">{{ (item.short_description or '') if item else (draft or {}).get('short_description', '') }}</textarea>
-  <label for="body">Article text (plain text. Leave a blank line between paragraphs.)</label>
-  <textarea id="body" name="body" rows="10" maxlength="20000">{{ body }}</textarea>
+  <label for="body">Article text</label>
+  <textarea id="body" name="body" rows="10" data-rich>{{ body }}</textarea>
   <div class="two-up">
     <div class="field"><label for="source_name">Where it was published (for media coverage)</label>
       <input id="source_name" name="source_name" maxlength="160" value="{{ (article.source_name or '') if article else (draft or {}).get('source_name', '') }}"></div>

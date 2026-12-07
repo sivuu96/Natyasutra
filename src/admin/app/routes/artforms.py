@@ -144,3 +144,53 @@ def programme_save(request: Request, level_id: int, form: FormData = Depends(pos
         raise not_found("programme")
     return run(request, db, f"/programmes/{level_id}", lambda: svc.save_programme(db, me, level, form),
                lambda changed: "Saved." if changed else "Nothing was changed.")
+
+
+# ---------- music categories (app/musiccats.py) ----------
+
+@router.get("/music/categories", response_class=HTMLResponse)
+def music_categories(request: Request, hidden: str = "", me: Account = Depends(require(VIEW)),
+                     db: Session = Depends(get_db)):
+    from app import musiccats
+    return page(request, "music_categories.html", me=me, rows=musiccats.tree(db, hidden == "1"),
+                hidden=hidden == "1", hidden_count=musiccats.hidden_count(db), groups=musiccats.groups(db))
+
+
+@router.post("/music/categories/new")
+def music_category_new(request: Request, form: FormData = Depends(posted), me: Account = Depends(require(EDIT)),
+                       db: Session = Depends(get_db)):
+    from app import musiccats
+    try:
+        category = musiccats.create(db, me, form.get("name") or "", form.get("parent_id"))
+    except ValidationError as exc:
+        db.rollback()
+        flash(request, str(exc), "error")
+        return redirect("/music/categories")
+    flash(request, f"{category.label} has been added, and can be chosen for albums now (on an album's Categories tab).")
+    return redirect(f"/music/categories/{category.id}")
+
+
+@router.get("/music/categories/{category_id}", response_class=HTMLResponse)
+def music_category(request: Request, category_id: int, me: Account = Depends(require(VIEW)),
+                   db: Session = Depends(get_db)):
+    from app import musiccats
+    try:
+        category = musiccats.get(db, category_id)
+    except LookupError:
+        raise not_found("music category")
+    return page(request, "music_category.html", me=me, category=category,
+                parent=musiccats.get(db, category.parent_id) if category.parent_id else None,
+                groups=musiccats.groups(db, exclude=category.id), albums=musiccats.albums_in(db, category.id),
+                children=musiccats.children_of(db, category.id))
+
+
+@router.post("/music/categories/{category_id}")
+def music_category_save(request: Request, category_id: int, form: FormData = Depends(posted),
+                        me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
+    from app import musiccats
+    try:
+        category = musiccats.get(db, category_id)
+    except LookupError:
+        raise not_found("music category")
+    return run(request, db, f"/music/categories/{category_id}", lambda: musiccats.save(db, me, category, form),
+               lambda changed: "Saved." if changed else "Nothing was changed.")

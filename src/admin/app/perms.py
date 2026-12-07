@@ -16,6 +16,8 @@ last STEPUP_MINUTES. See web.require().
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
+
 from datetime import datetime
 
 from sqlalchemy import or_, select
@@ -100,9 +102,95 @@ def effective_permissions(db: Session, account_id: int, superadmin: bool | None 
     return {code for code in codes if code in PERMISSIONS}
 
 
-# Stands in the sidebar for one entry per class section (Dance classes, Music classes, ...), read from
-# dim_class_area, so a section added in Settings > Lists shows here with no code change.
-CLASS_SECTIONS = "@class-sections"
+# The sidebar (reorganised 2026-12-07): NatyaSutra is first Dance and Music, so they lead, each with its
+# own pages under it (sub-menus, shown while you are in that part, as in Shopify or WordPress).
+#
+# A class section (dim_class_area) stands in as "@area:<code>": Dance classes sits in Dance, Music classes
+# in Music. Any other active section (Beyond Dance, and any added later in Settings > Lists) gets a group
+# of its own after Music, so a new section shows here with no code change.
+AREA = "@area:"
+OTHER_AREAS = "@other-areas"
+VIEW = "programme.view"
+
+
+@dataclass
+class NavLink:
+    label: str
+    path: str
+    perm: str | None = None
+    children: list["NavLink"] = field(default_factory=list)
+
+
+# (group, links). A group's title is shown as a heading; "" has none.
+NAV: list[tuple[str, list[NavLink]]] = [
+    ("", [NavLink("Home", "/")]),
+    ("Dance", [
+        NavLink("Dance classes", AREA + "dance", VIEW, [
+            NavLink("Art forms", "/art-forms", VIEW),
+            NavLink("Programmes", "/programmes", VIEW),
+        ]),
+        NavLink("Workshops", "/workshops", VIEW),
+    ]),
+    ("Music", [
+        NavLink("Albums", "/music", VIEW, [NavLink("Categories", "/music/categories", VIEW)]),
+        NavLink("Music classes", AREA + "music", VIEW),
+    ]),
+    (OTHER_AREAS, []),
+    ("Gallery", [
+        NavLink("Photo gallery", "/photo-gallery", VIEW),
+        NavLink("Video gallery", "/video-gallery", VIEW),
+    ]),
+    ("Content", [
+        NavLink("Free", "/free", VIEW),
+        NavLink("Articles and pages", "/articles", VIEW),
+        NavLink("Products", "/products", VIEW),
+        NavLink("Collections and projects", "/collections", VIEW),
+        NavLink("Media library", "/media", VIEW),
+    ]),
+    ("People", [
+        NavLink("Gurus and artists", "/people", VIEW),
+        NavLink("Customers", "/customers", "customer.view"),
+    ]),
+    ("Sales", [
+        NavLink("Orders", "/orders", "transaction.view"),
+        NavLink("Access", "/access", "purchase.view"),
+        NavLink("Coupons", "/coupons", "transaction.view"),
+        NavLink("Shipments", "/shipments", "transaction.view"),
+        NavLink("Carts", "/carts", "transaction.view"),
+    ]),
+    ("Money", [
+        NavLink("Revenue", "/revenue", "payout.view"),
+        NavLink("Split rules", "/revenue/rules", "payout.view"),
+        NavLink("Payouts", "/payouts", "payout.view"),
+    ]),
+    ("Community", [
+        NavLink("Reviews", "/reviews", "feedback.view"),
+        NavLink("Feedback", "/feedback", "feedback.view"),
+        NavLink("Certificates", "/certificates", "customer.view"),
+    ]),
+    ("Insights", [
+        NavLink("Sales summary", "/insights/sales", "report.view"),
+        NavLink("Catalogue health", "/insights/catalogue", "report.view"),
+        NavLink("Visitors", "/insights/visitors", "report.view"),
+    ]),
+    ("Site", [
+        NavLink("Pages and SEO", "/site/pages", VIEW),
+        NavLink("Page blocks", "/site", VIEW),
+    ]),
+    ("Settings", [
+        NavLink("Lists", "/settings/lists", "settings.manage"),
+        NavLink("Admins and policies", "/admins", "policy.manage"),
+        NavLink("Activity log", "/activity", "audit.view"),
+    ]),
+]
+# The groups that are always open; the others fold shut unless you are in them (or opened them).
+# A class section's own group (Beyond Dance) is one of the main ones too: see main_groups().
+MAIN_GROUPS = ("", "Dance", "Music", "Gallery")
+
+
+def main_groups(nav: list[tuple[str, list[NavLink]]]) -> set[str]:
+    return set(MAIN_GROUPS) | {title for title, links in nav
+                               if any(link.path.startswith("/classes/section/") for link in links)}
 
 
 def class_areas(db: Session) -> list[tuple[str, str]]:
@@ -112,71 +200,36 @@ def class_areas(db: Session) -> list[tuple[str, str]]:
         .order_by(DimClassArea.sort_order, DimClassArea.label)).all()]
 
 
-# The sidebar. Each entry: (label, path, permission needed to see it).
-NAV: list[tuple[str, list[tuple[str, str, str | None]]]] = [
-    ("", [("Home", "/", None)]),
-    ("Catalogue", [
-        (CLASS_SECTIONS, "", "programme.view"),
-        ("Workshops", "/workshops", "programme.view"),
-        ("Art forms", "/art-forms", "programme.view"),
-        ("Programmes", "/programmes", "programme.view"),
-        ("Free", "/free", "programme.view"),
-        ("Latest", "/latest", "programme.view"),
-        ("Music", "/music", "programme.view"),
-        ("Galleries", "/galleries", "programme.view"),
-        ("Products", "/products", "programme.view"),
-        ("Articles and pages", "/articles", "programme.view"),
-        ("Collections and projects", "/collections", "programme.view"),
-        ("Media library", "/media", "programme.view"),
-    ]),
-    ("People", [
-        ("Gurus and artists", "/people", "programme.view"),
-        ("Customers", "/customers", "customer.view"),
-    ]),
-    ("Sales", [
-        ("Orders", "/orders", "transaction.view"),
-        ("Access", "/access", "purchase.view"),
-        ("Coupons", "/coupons", "transaction.view"),
-        ("Shipments", "/shipments", "transaction.view"),
-        ("Carts", "/carts", "transaction.view"),
-    ]),
-    ("Money", [
-        ("Revenue", "/revenue", "payout.view"),
-        ("Split rules", "/revenue/rules", "payout.view"),
-        ("Payouts", "/payouts", "payout.view"),
-    ]),
-    ("Community", [
-        ("Reviews", "/reviews", "feedback.view"),
-        ("Feedback", "/feedback", "feedback.view"),
-        ("Certificates", "/certificates", "customer.view"),
-    ]),
-    ("Insights", [
-        ("Sales summary", "/insights/sales", "report.view"),
-        ("Catalogue health", "/insights/catalogue", "report.view"),
-        ("Visitors", "/insights/visitors", "report.view"),
-    ]),
-    ("Site", [
-        ("Page blocks", "/site", "programme.view"),
-    ]),
-    ("Settings", [
-        ("Lists", "/settings/lists", "settings.manage"),
-        ("Admins and policies", "/admins", "policy.manage"),
-        ("Activity log", "/activity", "audit.view"),
-    ]),
-]
+def _allowed(link: NavLink, perms: set[str], areas: dict[str, str]) -> NavLink | None:
+    if link.perm is not None and link.perm not in perms:
+        return None
+    path = link.path
+    if path.startswith(AREA):
+        code = path[len(AREA):]
+        if code not in areas:
+            return None  # the section is switched off in Settings > Lists
+        path = f"/classes/section/{code}"
+    children = [c for c in (_allowed(c, perms, areas) for c in link.children) if c is not None]
+    return NavLink(link.label, path, link.perm, children)
 
 
-def visible_nav(perms: set[str], areas: list[tuple[str, str]] = ()) -> list[tuple[str, list[tuple[str, str]]]]:
+def visible_nav(perms: set[str], areas: list[tuple[str, str]] = ()) -> list[tuple[str, list[NavLink]]]:
+    """The sidebar this admin sees: only what their policies allow, and only active class sections."""
+    by_code = dict(areas)
+    placed = {link.path[len(AREA):] for _, links in NAV for link in links if link.path.startswith(AREA)}
     groups = []
-    for title, entries in NAV:
-        shown = []
-        for label, path, perm in entries:
-            if perm is not None and perm not in perms:
-                continue
-            if label == CLASS_SECTIONS:
-                shown += [(area_label, f"/classes/section/{code}") for code, area_label in areas]
-            else:
-                shown.append((label, path))
+    for title, links in NAV:
+        if title == OTHER_AREAS:
+            if VIEW in perms:
+                groups += [(label, [NavLink("Classes", f"/classes/section/{code}", VIEW)])
+                           for code, label in areas if code not in placed]
+            continue
+        shown = [n for n in (_allowed(link, perms, by_code) for link in links) if n is not None]
         if shown:
             groups.append((title, shown))
     return groups
+
+
+def nav_paths(nav: list[tuple[str, list[NavLink]]]) -> set[str]:
+    """Every address in the sidebar, sub-menus included."""
+    return {p for _, links in nav for link in links for p in [link.path] + [c.path for c in link.children]}

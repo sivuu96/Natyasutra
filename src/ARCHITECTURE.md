@@ -109,13 +109,13 @@ FastAPI, the web framework, reads these labels at startup and builds a lookup ta
 | Paths | File | What the pages are for |
 |---|---|---|
 | `/`, `/search`, `/login`, `/login/code`, `/logout`, `/confirm` | `main.py` | Home (what needs you today), search, sign-in, confirming it's you |
-| `/classes`, `/music`, `/galleries`, `/collections`, `/products`, `/articles`, `/media`, `/items/{id}/...` | `routes/catalogue.py` | Everything that is shown or sold, with tabs for details, contents, prices, images, people, categories, sales, reviews and history |
+| `/classes`, `/music`, `/photo-gallery`, `/video-gallery`, `/collections`, `/products`, `/articles`, `/media`, `/items/{id}/...` | `routes/catalogue.py` | Everything that is shown or sold, with tabs for details, contents, prices, images, people, categories, sales, reviews and history |
 | `/people`, `/customers` | `routes/people.py` | Gurus and artists (profile, biography, dance forms, bank, site login) and customers (profile, orders, access, activity) |
 | `/orders`, `/access`, `/coupons`, `/shipments`, `/carts` | `routes/sales.py` | Orders, offline sales, refunds, access, coupons, parcels |
 | `/revenue`, `/revenue/rules`, `/payouts` | `routes/money.py` | The revenue split, split rules, payouts |
 | `/reviews`, `/feedback`, `/certificates` | `routes/community.py` | Review moderation, replying to feedback |
 | `/insights/...` | `routes/insights.py` | Sales summary (and CSV), catalogue health, visitors |
-| `/site`, `/settings/lists`, `/admins`, `/activity` | `routes/settings.py` | Page blocks, reference lists, admins and policies, activity log |
+| `/site`, `/site/pages`, `/settings/lists`, `/admins`, `/activity` | `routes/settings.py` | Page blocks, the site's fixed pages and their search-engine text, reference lists, admins and policies, activity log |
 
 A path that matches no row gets a "not found" page.
 
@@ -511,6 +511,8 @@ Prefixes group the tables: `usr_` people and access, `cnt_` content, `dim_` fixe
 | [db/ddl/020_catalogue_review.sql](db/ddl/020_catalogue_review.sql) | Free video playlists (`cnt_collection.kind = 'video_playlist'`); the wait before buyers can download a class's practice audio (per section, 14 days, and per class); a class's single trailer column goes (a class can have several trailers); "Culture classes" named Culture; teacher and artist pages get a publish state and date | Audio tab, Free, Publish card, Settings > Lists > Class sections |
 | [db/ddl/021_second_review.sql](db/ddl/021_second_review.sql) | Headings and smaller headings in titled sections (`heading_level`); the hand-picked Latest list (`cnt_latest`) | Latest, an article's sections, a class's Latest card |
 | [db/ddl/022_programme_addresses.sql](db/ddl/022_programme_addresses.sql) | A programme's web address (`dim_level.slug`), kept from the old site's listing pages | Programmes |
+| [db/ddl/023_third_review.sql](db/ddl/023_third_review.sql) | Culture renamed Beyond Dance; Latest loses its hand-set order (newest first by `added_at`); search-engine title, description and share picture for gurus and artists and for programmes (whose description becomes long text); the site's fixed pages and their search-engine text (`cnt_site_page`) | Beyond Dance, a class's Latest card, a guru's Profile, Programmes, Pages and SEO |
+| [db/ddl/024_dance_music_galleries.sql](db/ddl/024_dance_music_galleries.sql) | Galleries split into Photo gallery and Video gallery sections (`photo_gallery`, `video_gallery`) with their order (`cnt_collection.sort_order`); Instagram as a video source; a music category's web address, search-engine text and share picture (`dim_category`); the two gallery pages in `cnt_site_page` | Photo gallery, Video gallery, Music > Categories, Pages and SEO |
 
 `cnt_item` is the one table every piece of content has a row in (a class or course, a video
 or track, an article, a product), with its kind, slug, title, status
@@ -570,8 +572,21 @@ days and typed times, and `tb_music_album.album_type` (f free, p paid; the free 
 are in `db/class_sections.py`; the second load runs them at its end, and
 `db/repair_class_sections.py` runs them on a database loaded before them.
 
-**Class sections are data, not code.** The sidebar lists one entry per active row of
-`dim_class_area`, so a superadmin adds a section (say, Yoga classes) in Settings > Lists > Class
+**The sidebar and Home follow Dance and Music (2026-12-07).** NatyaSutra is first Dance and Music, so
+the sidebar (`perms.NAV`) leads with them: Dance (Dance classes, with Art forms and Programmes under it;
+Workshops), Music (Albums, with Categories under it; Music classes when that section is on), Beyond
+Dance, Gallery (Photo gallery, Video gallery), then Content, People, Sales, Money, Community, Insights,
+Site and Settings. A page's sub-pages show under it only while you are in that part, as in Shopify or
+WordPress, so the sidebar stays short as it grows. Dance, Music, Beyond Dance and Gallery are always
+open; the other groups fold shut unless you are in them, and stay as you left them (`admin.js`). The
+link lit up is the one whose address is the longest start of the page's (`web.nav_current`). Home
+leads with what is live: Dance (classes, videos, practice audios; workshops and what is not live yet
+in small type), Music (albums, tracks) and each other section (`reports.section_numbers`,
+`music_numbers`), then what needs doing, sales and recent changes.
+
+**Class sections are data, not code.** The sidebar lists every active row of `dim_class_area`: Dance
+classes in Dance, Music classes in Music, and any other (Beyond Dance, or one added later) as a group of
+its own. A superadmin adds a section (say, Yoga classes) in Settings > Lists > Class
 sections, with the kind of category its classes use, and it appears in the sidebar, in Free and in the
 class form at once. Workshops and webinars are a class's format, listed together under Workshops
 whatever their section.
@@ -603,6 +618,24 @@ class is live, otherwise Not live until the class is published.
 `video`, in order), which are YouTube links and free to watch. An album that was never sold can be
 deleted; one that was sold can be removed from the site.
 
+**Music categories.** Music > Categories (`app/musiccats.py`) is the old site's category tree, kept
+whole and grouped: styles (Classical, Folk, Traditional), the instruments under Classical (Veena,
+Flute, Violin, Vocal, Mrudangam, Ghatam), languages under Language, and Composer. A category is a
+`dim_category` row of domain `music`, at most one level deep, with its old web address (`slug`, from
+`tb_music_category.filename`), search-engine text and share picture; the public site must keep those
+addresses. Albums are put in them on their Categories tab and can be in several.
+
+**The Photo gallery and the Video gallery.** Each is a page of the site made of sections
+(`app/galleries.py`): a section is a collection of kind `photo_gallery` or `video_gallery` (the old
+`tb_pgallery` and `tb_vgallery`), with its own text, event dates, publish state and search-engine text,
+and its place on the page (`cnt_collection.sort_order`, lower first; a new one goes to the top, as the
+old site showed its newest first). A section holds photos, or videos, in order, each with a title and
+a description, edited in place on its Photos or Videos tab. A video is a YouTube link or an Instagram
+reel (`cnt_media.source` `instagram`). A photo is added by its picture's link: uploading needs file
+storage, not set up yet, and the old photos' files are still on the old server (`legacy/gallery/...`).
+A section needs a photo or video to go live, and publishing it offers to publish them too. The old
+`/galleries` addresses redirect.
+
 **Getting back.** The back link at the top of a page goes to the page it was opened from, as it was
 left (its search, filters and tab), and the main Save buttons have a "Save and go back" partner that
 returns there (`app/trail.py`). The session keeps a short trail of pages, each placed after the page its
@@ -620,12 +653,28 @@ Free has a Removed list per section (and for music albums), like the class lists
 album removed from the site is kept there (a removed free album is never listed under Music), and can be
 published again or, if nothing depends on it, deleted.
 
-**Latest.** The website's Latest list is hand-picked (`cnt_latest`, `app/latest.py`): classes,
-workshops and webinars, in the order chosen, each with an optional show-until date (India time). A class
-goes to the top by itself the first time it is published (now or scheduled); one taken out by hand,
-or published before, is never added back by itself. The
-site shows an entry only while its class is live and before its show-until date. It replaced the
-old site's What's new list.
+**Latest.** "Show in Latest" is a tick box on each class, workshop, webinar and music album
+(`cnt_latest`, `app/latest.py`); there is no Latest page to arrange (since 2026-12-07). A new one
+starts ticked; untick it to keep it out. The site lists the ticked ones newest first (`added_at`):
+one ticked before it is published moves to the top the first time it is published (now or
+scheduled). Each can have a show-until date (India time). The site shows one only while it is live
+and before that date. The class lists have an "In Latest" filter and a Latest badge. It replaced
+the old site's What's new list, copied in its order.
+
+**Search engines and sharing.** Every page of the site has a title and a description for search
+engines and a share picture (WhatsApp, Facebook): a class, album, article or product on its item
+(`meta_title`, `meta_description`, the media role "Social share"); an art form on its page item;
+a guru or artist and a programme on their own rows (the share picture as a link); and the site's
+fixed pages (Home, Dance classes, Gurus, Shop...) in `cnt_site_page`, edited under Site > Pages
+and SEO, keyed by their address on the site. Left empty, the site uses the page's name and short
+description. The old site's search-engine text for gurus, artists and programmes was copied in.
+
+**Rich text.** Descriptions, section texts, article bodies and biographies are rich text: bold,
+italic, links and bulleted or numbered lists, nothing else. The admin's editor (`admin.js`, on any
+`textarea[data-rich]`) cleans what is pasted, and the server keeps only those tags
+(`app/richtext.py`: `p br strong em a ul ol li`, links only to `https://`, `http://`, `mailto:` or
+an address on the site), so the stored HTML is safe to show as it is. Short descriptions and
+search-engine text stay plain text. Old plain text is shown as paragraphs.
 
 **Long articles.** An article's text after its opening is titled sections; a section is a heading
 (`heading_level` 1) or a smaller heading under the one before (2). The old site's Gita Govinda pages
@@ -648,7 +697,7 @@ listing page (`slug`: beginners-course, master-class...); the public site must k
 Both can be added from the class form and come back to it. Hidden ones (`is_active` 0) stay on the
 classes that have them but are not offered for others: the old duplicates, the workshop kinds the
 old site filed as dance forms (a workshop records them in its format and how people attend), the
-"Workshop / Webinar" programme and the Gita Govinda sub-levels. Culture topics and music styles are
+"Workshop / Webinar" programme and the Gita Govinda sub-levels. Beyond Dance topics and music styles are
 still edited in Settings > Lists > Categories.
 
 **Class audio.** A class's practice audio is media (type audio) linked with role `audio`, in order.
@@ -665,7 +714,10 @@ its YouTube link (the old site kept it in `tb_video`'s trailer field, so the fir
 trailer a video with no link). The second review (same day, same script) turns the old site's
 long pages into articles with headings (above) and copies the old What's new list into Latest.
 Once, on 2026-12-07, it gives programmes their old addresses and order and hides the old leftovers
-(above).
+(above). The third review (2026-12-07) copies the old site's search-engine text for gurus, artists and
+programmes where it is empty here. The fourth review (2026-12-07) puts the gallery sections in the old
+site's order, gives the video gallery's Instagram reels their links (the first load could not read the
+embed markup), and gives music categories their old addresses and search-engine text.
 
 The rules behind both loads are in `studio/docs/content-model.md`, section 6.
 

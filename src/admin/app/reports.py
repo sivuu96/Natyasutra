@@ -245,7 +245,7 @@ def catalogue_health(db: Session) -> dict:
     no_cover = list(db.execute(
         select(Item).outerjoin(Collection, Collection.item_id == Item.id)
         .where(Item.status == "published", Item.deleted_at.is_(None), Item.id.not_in(has_cover),
-               or_(Item.kind == "product", Collection.kind.in_(("programme", "album", "gallery"))))
+               or_(Item.kind == "product", Collection.kind.in_(("programme", "album", "photo_gallery", "video_gallery"))))
         .order_by(Item.title).limit(50)).scalars())
     in_some = select(Membership.item_id)
     loose_videos = db.execute(select(func.count()).select_from(Item).join(Media, Media.item_id == Item.id).where(
@@ -361,3 +361,49 @@ def primary_categories(db: Session, ids: list[int]) -> dict[int, str]:
     return dict(db.execute(select(ItemCategory.item_id, DimCategory.label)
                            .join(DimCategory, DimCategory.id == ItemCategory.category_id)
                            .where(ItemCategory.item_id.in_(ids or [0]), ItemCategory.is_primary.is_(True))).all())
+
+
+# ---------- Home: Dance and Music first (2026-12-07) ----------
+
+def _live_classes(area_code: str, formats: tuple[str, ...] | None = None):
+    from app.models import DimClassArea
+    stmt = (select(Collection.item_id).join(Item, Item.id == Collection.item_id)
+            .join(DimClassArea, DimClassArea.id == Collection.area_id)
+            .where(Collection.kind == "programme", DimClassArea.code == area_code,
+                   Item.deleted_at.is_(None), Item.status == "published"))
+    return stmt.where(Collection.format.in_(formats)) if formats else stmt
+
+
+def _count(db: Session, stmt) -> int:
+    return db.execute(select(func.count()).select_from(stmt.subquery())).scalar_one()
+
+
+def section_numbers(db: Session, area_code: str) -> dict:
+    """A class section's live classes, workshops (and webinars), and the videos and practice audios in them."""
+    from app.models import DimClassArea
+    live = _live_classes(area_code)
+    not_live = (select(Collection.item_id).join(Item, Item.id == Collection.item_id)
+                .join(DimClassArea, DimClassArea.id == Collection.area_id)
+                .where(Collection.kind == "programme", DimClassArea.code == area_code, Item.deleted_at.is_(None),
+                       Item.status.in_(("draft", "review"))))
+    videos = (select(Media.item_id).join(Membership, Membership.item_id == Media.item_id)
+              .join(Item, Item.id == Media.item_id)
+              .where(Membership.collection_item_id.in_(live), Media.media_type == "video",
+                     Item.deleted_at.is_(None)).distinct())
+    audios = (select(ItemMedia.media_id).where(ItemMedia.item_id.in_(live), ItemMedia.role == "audio").distinct())
+    return {"classes": _count(db, _live_classes(area_code, ("class",))),
+            "workshops": _count(db, _live_classes(area_code, ("workshop", "webinar"))),
+            "not_live": _count(db, not_live), "videos": _count(db, videos), "audios": _count(db, audios)}
+
+
+def music_numbers(db: Session) -> dict:
+    """Live music albums and the tracks in them."""
+    albums = (select(Collection.item_id).join(Item, Item.id == Collection.item_id)
+              .where(Collection.kind == "album", Item.deleted_at.is_(None), Item.status == "published"))
+    not_live = (select(Collection.item_id).join(Item, Item.id == Collection.item_id)
+                .where(Collection.kind == "album", Item.deleted_at.is_(None), Item.status.in_(("draft", "review"))))
+    tracks = (select(Media.item_id).join(Membership, Membership.item_id == Media.item_id)
+              .join(Item, Item.id == Media.item_id)
+              .where(Membership.collection_item_id.in_(albums), Media.media_type.in_(("track", "audio")),
+                     Item.deleted_at.is_(None)).distinct())
+    return {"albums": _count(db, albums), "not_live": _count(db, not_live), "tracks": _count(db, tracks)}

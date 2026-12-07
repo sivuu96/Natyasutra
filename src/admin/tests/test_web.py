@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from app import mailer
 from app.main import app
-from app.models import Collection, Item, Media
+from app.models import Account, Collection, Item, Media
 from tests.conftest import make_account, make_class, make_video
 
 
@@ -190,12 +190,13 @@ def test_sections_workshops_and_free_each_list_their_own(db, refs):
 
     nav = client.get("/").text
     assert 'href="/classes/section/dance"' in nav and 'href="/classes/section/music"' in nav
-    assert 'href="/workshops"' in nav and 'href="/free"' in nav and ">Music<" in nav and ">Latest<" in nav
+    assert 'href="/workshops"' in nav and 'href="/free"' in nav and ">Music<" in nav
+    assert 'href="/latest"' not in nav  # Latest is a tick box on each class now, not a page
 
     dance_page = client.get("/classes/section/dance").text
     assert "Kathak Basics" in dance_page and "Carnatic Vocal" not in dance_page and "Navarasa" not in dance_page
     music_page = client.get("/classes/section/music").text
-    assert "Carnatic Vocal" in music_page and ">Free<" in music_page
+    assert "Carnatic Vocal" in music_page and ">Published<" in music_page
 
     workshops = client.get("/workshops").text
     assert "Navarasa Workshop" in workshops and "Dance As An Education" in workshops and "Kathak Basics" not in workshops
@@ -215,7 +216,7 @@ def test_sections_workshops_and_free_each_list_their_own(db, refs):
                         category_label="Yoga style", sort_order=4))
     db.commit()
     home = client.get("/").text  # a new section needs no code
-    assert 'href="/classes/section/yoga"' in home and "Yoga classes</a>" in home
+    assert 'href="/classes/section/yoga"' in home and ">Yoga classes</summary>" in home  # its own group
     assert client.get("/classes/section/yoga").status_code == 200
 
 
@@ -334,10 +335,12 @@ def test_saving_never_publishes_and_the_publish_card_does(db, refs):
     assert db.get(Item, cls.id).status == "draft"
     page_html = client.get(f"/classes/{cls.id}").text
     assert "On the site" in page_html and "Saving never publishes" in page_html
+    from app import latest
+    latest.set_shown(db, db.get(Account, db.get(Item, cls.id).created_by), db.get(Item, cls.id), True)
     response = client.post(f"/items/{cls.id}/publish", data={"csrf_token": token, "action": "now",
                                                              "back": f"/classes/{cls.id}"}, follow_redirects=True)
     assert "Published" in response.text and "top of Latest" in response.text
     db.expire_all()
     assert db.get(Item, cls.id).status == "published" and db.get(Item, cls.id).published_from is not None
     from app.models import Latest
-    assert db.get(Latest, cls.id) is not None  # a first publish puts it at the top of Latest
+    assert db.get(Latest, cls.id) is not None  # ticked: a first publish puts it at the top of Latest

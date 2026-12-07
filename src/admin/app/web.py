@@ -168,13 +168,25 @@ def safe_next(url: str | None, default: str = "/") -> str:
     return url
 
 
+def nav_current(nav, path: str) -> str | None:
+    """The sidebar link for this page: the one whose address is the longest start of it.
+
+    /site/pages lights up "Pages and SEO" only, not also "Page blocks" (/site)."""
+    best = None
+    for link in perms.nav_paths(nav):
+        if path == link or (link != "/" and path.startswith(link + "/")):
+            if best is None or len(link) > len(best):
+                best = link
+    return best
+
+
 def page(request: Request, name: str, status_code: int = 200, **context):
     messages = request.session.pop("flash", [])
     user_perms = getattr(request.state, "perms", set())
     nav = perms.visible_nav(user_perms, getattr(request.state, "class_areas", [])) if user_perms else []
     steps, back_to = None, None
     if nav and request.method == "GET" and status_code == 200:
-        steps, back_to = trail.step(request, {path for _, entries in nav for _, path in entries})
+        steps, back_to = trail.step(request, perms.nav_paths(nav))
     elif nav and status_code == 200:  # a form shown again with a mistake keeps its back link
         back_to = trail.before(request)
     response = templates.TemplateResponse(request, name, {
@@ -183,6 +195,8 @@ def page(request: Request, name: str, status_code: int = 200, **context):
         "me_is_superadmin": getattr(request.state, "is_superadmin", False),
         "perms": user_perms,
         "nav": nav,
+        "nav_current": context.get("nav_here") or nav_current(nav, request.url.path),
+        "main_groups": perms.main_groups(nav),
         "current_path": request.url.path,
         "back_to": back_to,
         **context,

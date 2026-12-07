@@ -10,8 +10,8 @@ A programme (Beginners, Master Class, Padam/Javeli...) is a dim_level row, as on
 where each had its own listing page (tb_level.filename, kept as dim_level.slug). A class has one.
 
 Hidden rows (is_active 0) stay in the database and on the classes that have them, but can't be
-chosen for another class and are listed only on request. Culture topics and music styles stay in
-Settings > Lists.
+chosen for another class and are listed only on request. Beyond Dance topics stay in Settings > Lists;
+music categories are under Music > Categories (app/musiccats.py).
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
-from app import items
+from app import items, richtext
 from app.content import ValidationError, require_text
 from app.models import (
     Account, Collection, Contributor, ContributorCategory, DimCategory, DimLevel, Item, ItemCategory,
@@ -163,6 +163,8 @@ def save_art_form(db: Session, actor: Account, category: DimCategory, form) -> d
                   Field("slug", "Web address", max=190),
                   Field("short_description", "Short description", "textarea", max=500),
                   Field("description", "Full description", "textarea", max=20000),
+                  Field("meta_title", "Title for search engines", max=255),
+                  Field("meta_description", "Description for search engines", "textarea", max=500),
                   Field("sort_order", "Order in lists", "int", min=0, max=9999),
                   Field("is_active", "Can be chosen", "bool")], form)
     label = data["label"]
@@ -196,10 +198,15 @@ def save_art_form(db: Session, actor: Account, category: DimCategory, form) -> d
         if (page.short_description or None) != short:
             page_changes["short_description"] = (page.short_description, short)
             page.short_description = short
-        before = items.description_text(db, page.id)
-        if before.strip() != (data["description"] or "").strip():
-            items.set_description(db, page.id, data["description"] or "")
-            page_changes["description"] = (before, data["description"])
+        for key in ("meta_title", "meta_description"):
+            value = data[key] or None
+            if (getattr(page, key) or None) != value:
+                page_changes[key] = (getattr(page, key), value)
+                setattr(page, key, value)
+        before, description = items.description_text(db, page.id), richtext.clean(data["description"])
+        if before != description:
+            items.set_description(db, page.id, description)
+            page_changes["description"] = (richtext.plain(before), richtext.plain(description))
         if page_changes:
             page.updated_by = actor.id
             from app.content import log_change
@@ -285,7 +292,10 @@ def save_programme(db: Session, actor: Account, level: DimLevel, form) -> dict:
     from app.forms import Field, parse
     data = parse([Field("label", "Name", required=True, max=120),
                   Field("slug", "Web address", max=120),
-                  Field("description", "Description", "textarea", max=500),
+                  Field("description", "Description", "textarea", max=20000),
+                  Field("meta_title", "Title for search engines", max=255),
+                  Field("meta_description", "Description for search engines", "textarea", max=500),
+                  Field("share_image_key", "Share picture", max=500),
                   Field("sort_order", "Order in lists", "int", min=0, max=9999),
                   Field("is_active", "Can be chosen", "bool")], form)
     if db.execute(select(DimLevel.id).where(func.lower(DimLevel.label) == data["label"].lower(),
@@ -293,7 +303,11 @@ def save_programme(db: Session, actor: Account, level: DimLevel, form) -> dict:
         raise ValidationError("Another programme already has that name.")
     data["slug"] = _programme_slug(db, data["slug"], level.id)
     data["sort_order"] = data["sort_order"] or 0
-    data["description"] = data["description"] or None
+    data["description"] = richtext.clean(data["description"]) or None
+    for key in ("meta_title", "meta_description", "share_image_key"):
+        data[key] = data[key] or None
+    if data["share_image_key"] and not data["share_image_key"].startswith(("https://", "http://")):
+        raise ValidationError("The share picture must be a link starting with https://.")
     changed = {k: (getattr(level, k), v) for k, v in data.items() if getattr(level, k) != v}
     for key, (_, value) in changed.items():
         setattr(level, key, value)

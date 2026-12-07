@@ -76,7 +76,8 @@ def main(base: str, log_path: str, email: str) -> None:
     old = client.get("/content", follow_redirects=False)
     check(old.status_code == 303 and old.headers.get("location") == "/classes",
           "the old /content address redirects to /classes")
-    for path in ("/classes", "/articles", "/people", "/admins", "/search?q=ka", "/music", "/galleries",
+    for path in ("/classes", "/articles", "/people", "/admins", "/search?q=ka", "/music", "/music/categories",
+                 "/photo-gallery", "/video-gallery", "/art-forms", "/programmes",
                  "/collections", "/products", "/media", "/media?unused=1", "/customers", "/orders", "/orders/new",
                  "/access", "/coupons", "/shipments", "/carts", "/revenue", "/revenue/rules", "/payouts", "/reviews",
                  "/feedback", "/certificates", "/insights/sales", "/insights/sales?period=this_year",
@@ -88,7 +89,9 @@ def main(base: str, log_path: str, email: str) -> None:
           "the sales summary downloads as CSV")
 
     # open the first record of each list that has one (runs the MySQL queries behind each record page)
-    for listing, pattern in (("/music", r'href="(/music/\d+)"'), ("/galleries", r'href="(/galleries/\d+)"'),
+    for listing, pattern in (("/music", r'href="(/music/\d+)"'), ("/photo-gallery", r'href="(/photo-gallery/\d+)"'),
+                             ("/video-gallery", r'href="(/video-gallery/\d+)"'),
+                             ("/music/categories", r'href="(/music/categories/\d+)"'),
                              ("/collections", r'href="(/collections/\d+)"'), ("/products", r'href="(/products/\d+)"'),
                              ("/media", r'href="(/media/\d+)"'), ("/people", r'href="(/people/\d+)"'),
                              ("/customers", r'href="(/customers/\d+)"'), ("/orders", r'href="(/orders/\d+)"'),

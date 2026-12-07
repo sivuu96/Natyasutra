@@ -5,6 +5,7 @@
 {% block content %}
 {% call ui.back() %}{% if collection.kind == 'video_playlist' %}<p><a href="/free{{ '?tab=' ~ area.code if area else '' }}">&larr; Free</a></p>
 {% elif free_album %}<p><a href="/free?tab=albums">&larr; Free music albums</a></p>
+{% elif ctype.kind in ('photo_gallery', 'video_gallery') %}<p><a href="{{ ctype.path }}">&larr; {{ ctype.plural }}</a></p>
 {% else %}<p><a href="{{ ctype.path }}">&larr; All {{ ctype.plural|lower }}</a></p>{% endif %}{% endcall %}
 <div class="heading-row">
   <div>
@@ -101,7 +102,8 @@
 {% endif %}
 {% endif %}
 
-{% if tab == 'members' %}{{ t.members_tab(item, ctype, read_only) }}{% endif %}
+{% if tab == 'members' and ctype.kind in ('photo_gallery', 'video_gallery') %}{% include "_gallery_members.html" %}
+{% elif tab == 'members' %}{{ t.members_tab(item, ctype, read_only) }}{% endif %}
 {% if tab == 'pricing' %}{{ t.pricing_tab(item, '/items/' ~ item.id ~ '/pricing', 'this ' ~ ctype.label|lower) }}{% endif %}
 {% if tab == 'images' %}{{ t.images_tab(item) }}{% endif %}
 {% if tab == 'people' %}{{ t.people_tab(item) }}{% endif %}
@@ -111,7 +113,8 @@
 {% if tab == 'history' %}{{ t.history_tab(item) }}{% endif %}
 </section>
 <aside class="class-side">
-  {% if not read_only %}{{ ui.publish_card('/items/' ~ item.id ~ '/publish', request.url.path ~ ('?' ~ request.url.query if request.url.query else ''), publishing, publish_blockers, videos_not_live, 'this ' ~ ctype.label|lower, india_now) }}{% endif %}
+  {% if not read_only %}{{ ui.publish_card('/items/' ~ item.id ~ '/publish', request.url.path ~ ('?' ~ request.url.query if request.url.query else ''), publishing, publish_blockers, videos_not_live, 'this ' ~ ctype.label|lower, india_now, member_noun=ctype.member_noun if ctype.kind in ('photo_gallery', 'video_gallery') else 'video') }}{% endif %}
+  {% if ctype.kind == 'album' and not read_only %}{{ ui.latest_box(item, latest_state, request.url.path ~ ('?' ~ request.url.query if request.url.query else '')) }}{% endif %}
   {% if checks %}{{ ui.checklist(checks) }}{% endif %}
 </aside>
 </div>

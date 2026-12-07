@@ -297,8 +297,8 @@
 <input id="title" name="title" value="{{ item.title }}" maxlength="255" required>
 <label for="short_description">Short description (shown on cards, up to 500 characters)</label>
 <textarea id="short_description" name="short_description" rows="2" maxlength="500">{{ item.short_description or '' }}</textarea>
-<label for="description">Full description (plain text. Leave a blank line between paragraphs.)</label>
-<textarea id="description" name="description" rows="7" maxlength="20000">{{ description }}</textarea>
+<label for="description">Full description</label>
+<textarea id="description" name="description" rows="7" data-rich>{{ description }}</textarea>
 <div class="two-up">
   <div class="field"><label for="visibility">Who can see it?</label>
     <select id="visibility" name="visibility">{% for code, text in VISIBILITY_LABELS.items() %}<option value="{{ code }}" {% if item.visibility == code %}selected{% endif %}>{{ text }}</option>{% endfor %}</select></div>
@@ -309,8 +309,7 @@
 {% macro sections_block(item, sections, noun='this class', heading='') -%}
 <h2 id="sections">{{ heading or 'More about ' ~ noun }}</h2>
 <p class="muted">The longer text, in titled sections, such as Introduction, About the composition or Credits.
-  They show on the page in this order. A sub-heading sits under the heading before it. Leave a blank line
-  between paragraphs. Start a line with "- " for a bullet.</p>
+  They show on the page in this order. A sub-heading sits under the heading before it.</p>
 {% for sec in sections %}
 <form method="post" action="/items/{{ item.id }}/sections/{{ sec.id }}" class="card stack{{ ' section-sub' if sec.heading_level == 2 }}" id="section-{{ sec.id }}">
   {{ ui.csrf_input() }}
@@ -322,7 +321,7 @@
   </div>
   <label for="sx{{ sec.id }}">Text</label>
   {% set body = section_text(sec.html_text) %}
-  <textarea id="sx{{ sec.id }}" name="text" rows="{{ [[4, body|length // 80 + body.splitlines()|length + 1]|max, 16]|min }}" maxlength="20000" required>{{ body }}</textarea>
+  <textarea id="sx{{ sec.id }}" name="text" rows="6" required data-rich>{{ body }}</textarea>
   {% if 'programme.update' in perms %}
   <div class="actions">
     <button class="btn-primary" type="submit">Save section</button>
@@ -348,7 +347,7 @@
     {{ ui.csrf_input() }}
     <label for="new-st">Heading</label><input id="new-st" name="title" maxlength="255" required placeholder="Introduction">
     <label for="new-sl">Size</label><select id="new-sl" name="level">{% for n, l in HEADING_LEVELS.items() %}<option value="{{ n }}">{{ l }}</option>{% endfor %}</select>
-    <label for="new-sx">Text</label><textarea id="new-sx" name="text" rows="5" maxlength="20000" required></textarea>
+    <label for="new-sx">Text</label><textarea id="new-sx" name="text" rows="5" required data-rich></textarea>
     <div class="actions"><button class="btn-primary" type="submit">Add section</button></div>
   </form>
 </details>

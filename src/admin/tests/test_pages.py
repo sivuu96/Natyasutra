@@ -31,7 +31,8 @@ def sign_in(email: str) -> None:
 def pages(w) -> list[str]:
     cls, album = w["class"].id, w["album"].id
     paths = ["/", "/search?q=ka", "/classes", "/classes?attention=1", "/classes/new", "/music", "/music/new",
-             f"/music/{album}", "/galleries", "/galleries/new", f"/galleries/{w['gallery'].id}", "/collections",
+             f"/music/{album}", "/photo-gallery", "/video-gallery", f"/photo-gallery/{w['gallery'].id}",
+             f"/photo-gallery/{w['gallery'].id}?tab=members", "/music/categories", "/collections",
              "/collections/new?kind=project", f"/collections/{w['project'].id}", "/products", "/products/new",
              f"/products/{w['product'].id}", "/articles", "/articles/new", "/media", "/media/new",
              f"/media/{w['video'].id}", "/people", "/people/new", f"/people/{w['guru']}", "/customers",

@@ -4,8 +4,49 @@
 {% block title %}Home{% endblock %}
 {% block content %}
 <h1>Hello</h1>
-<p class="lead">Here is what needs you today.</p>
+{% macro num(value, text, href='') -%}
+{% if href %}<a class="pillar-number" href="{{ href }}"><strong>{{ '{:,}'.format(value) }}</strong><span>{{ text }}</span></a>
+{% else %}<span class="pillar-number"><strong>{{ '{:,}'.format(value) }}</strong><span>{{ text }}</span></span>{% endif %}
+{%- endmacro %}
+{% if pillars %}
+<p class="lead">What is live on the site now.</p>
+<div class="pillars">
+  {% if pillars.dance %}{% set d = pillars.dance %}
+  <section class="card pillar" aria-labelledby="p-dance">
+    <h2 id="p-dance">Dance <a class="small" href="/classes/section/dance">All dance classes</a></h2>
+    <div class="pillar-numbers">
+      {{ num(d.classes, 'classes', '/classes/section/dance?status=published') }}
+      {{ num(d.videos, 'videos') }}
+      {{ num(d.audios, 'practice audios') }}
+    </div>
+    <p class="muted small">{{ d.workshops }} live workshop{{ 's' if d.workshops != 1 }} and webinar{{ 's' if d.workshops != 1 }}{% if d.not_live %} · {{ d.not_live }} not live yet{% endif %}</p>
+    <p class="pillar-links"><a href="/art-forms">Art forms</a><a href="/programmes">Programmes</a><a href="/workshops">Workshops</a>{% if 'programme.update' in perms %}<a href="/classes/new?area=dance">Add a class</a>{% endif %}</p>
+  </section>
+  {% endif %}
+  {% set m = pillars.music %}
+  <section class="card pillar" aria-labelledby="p-music">
+    <h2 id="p-music">Music <a class="small" href="/music">All albums</a></h2>
+    <div class="pillar-numbers">
+      {{ num(m.albums, 'albums', '/music?status=published') }}
+      {{ num(m.tracks, 'tracks') }}
+    </div>
+    <p class="muted small">{% if m.not_live %}{{ m.not_live }} album{{ 's' if m.not_live != 1 }} not live yet{% else %}Every album is live{% endif %}{% if pillars.music_classes %} · {{ pillars.music_classes.classes }} live music class{{ 'es' if pillars.music_classes.classes != 1 }}{% endif %}</p>
+    <p class="pillar-links"><a href="/music/categories">Categories</a>{% if 'programme.update' in perms %}<a href="/music/new">Add an album</a>{% endif %}</p>
+  </section>
+  {% for code, label, o in pillars.others %}
+  <section class="card pillar minor" aria-labelledby="p-{{ code }}">
+    <h2 id="p-{{ code }}">{{ label }} <a class="small" href="/classes/section/{{ code }}">All classes</a></h2>
+    <div class="pillar-numbers">
+      {{ num(o.classes + o.workshops, 'classes', '/classes/section/' ~ code ~ '?status=published') }}
+      {{ num(o.videos, 'videos') }}
+    </div>
+    {% if o.not_live %}<p class="muted small">{{ o.not_live }} not live yet</p>{% endif %}
+  </section>
+  {% endfor %}
+</div>
+{% endif %}
 
+<h2>Needs you today</h2>
 {% if todo %}
 <div class="tiles">
   {% for card in todo %}

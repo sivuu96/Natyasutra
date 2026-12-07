@@ -398,6 +398,8 @@ def name_key(name: str | None) -> str:
 
 def typed_names(text: str | None) -> list[str]:
     """The names in a typed teacher field, as typed: "A, B and C" gives three."""
+    # KNOWN BUG (2026-12-07, not fixed yet): the pattern below holds backspace characters where a word boundary
+    # (backslash b) was meant, so it never splits on "and". See studio/docs/open-questions.md, "Legacy data", part D.
     parts = re.split(r",|&|/|;|and", unescape(text or ""), flags=re.I)
     return [" ".join(part.split()) for part in parts if name_key(part)]
 

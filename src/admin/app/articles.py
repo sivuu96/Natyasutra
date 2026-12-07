@@ -7,7 +7,6 @@ Two kinds of article, which the admin sees as plain words:
 
 from __future__ import annotations
 
-import html
 import re
 from datetime import date, datetime
 from urllib.parse import urlparse
@@ -15,6 +14,7 @@ from urllib.parse import urlparse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app import richtext
 from app.content import STATUS_LABELS, VISIBILITY_LABELS, ValidationError, log_change, require_choice, require_text
 from app.models import Account, Article, Collection, DimArticleType, DimSectionType, Item, ContentSection
 
@@ -62,19 +62,15 @@ def _type_id(db: Session, code: str) -> int:
 
 
 def _body_html(text_value: str) -> str:
-    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", text_value.strip()) if p.strip()]
-    return "".join(f"<p>{html.escape(p).replace(chr(10), '<br>')}</p>" for p in paragraphs)
+    return richtext.clean(text_value)
 
 
 def _body_text(db: Session, item_id: int) -> str:
+    """The article's text for its rich-text box."""
     section_type = db.execute(select(DimSectionType.id).where(DimSectionType.code == "description")).scalar()
     section = db.execute(select(ContentSection).where(
         ContentSection.item_id == item_id, ContentSection.section_type_id == section_type)).scalars().first()
-    if section is None:
-        return ""
-    text_value = re.sub(r"</p>\s*<p>", "\n\n", section.html_text or "")
-    text_value = re.sub(r"<br\s*/?>", "\n", text_value)
-    return html.unescape(re.sub(r"<[^>]+>", "", text_value)).strip()
+    return richtext.clean(section.html_text) if section else ""
 
 
 def _parse_date(value: str | None) -> date | None:
@@ -100,7 +96,7 @@ def _parse_url(value: str | None) -> str | None:
 def _validate(form: dict[str, str], db: Session) -> dict:
     title = require_text(form.get("title"), "Title", 255)
     short = require_text(form.get("short_description"), "Short summary", 500, required=False)
-    body = require_text(form.get("body"), "Article text", 20000, required=False)
+    body = richtext.clean(require_text(form.get("body"), "Article text", 40000, required=False))
     visibility = require_choice(form.get("visibility"), VISIBILITY_LABELS, "who can see it")
     kind = require_choice(form.get("article_type"), ARTICLE_TYPES, "a type of article")
     source_name = require_text(form.get("source_name"), "Source name", 160, required=False)
@@ -178,6 +174,8 @@ def update_article(db: Session, item: Item, article: Article, actor: Account, fo
         "body": data["body"],
     }
     changed = {k: (before[k], after[k]) for k in after if (before[k] or None) != (after[k] or None)}
+    if "body" in changed:  # the history shows the words, not the formatting
+        changed["body"] = tuple(richtext.plain(v) for v in changed["body"])
     log_change(db, item, actor, changed)
     db.commit()
     return changed

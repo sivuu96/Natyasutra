@@ -173,6 +173,18 @@ button[disabled] { opacity: 0.45; cursor: not-allowed; }
 .sidebar a:hover { background: #f5ece3; }
 .sidebar a.current { background: var(--brand); color: #fff; font-weight: 600; }
 .nav-group { margin: 1rem 0 0.25rem 0.75rem; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+/* Groups fold (2026-12-07): Dance, Music and Gallery stay open; the others open when you are in them. */
+.sidebar details.nav-group-box, .sidebar details.nav-group-box[open] { background: none; padding: 0; border-radius: 0; }
+.nav-group-box > summary.nav-group { color: var(--muted); font-weight: 700; cursor: pointer; list-style: none; display: flex; align-items: center; gap: 0.35rem; }
+.nav-group-box > summary.nav-group::-webkit-details-marker { display: none; }
+.nav-group-box > summary.nav-group::before { content: "▸"; font-size: 0.7rem; }
+.nav-group-box[open] > summary.nav-group::before { content: "▾"; }
+.nav-group-box[data-main] > summary.nav-group { cursor: default; }
+.nav-group-box[data-main] > summary.nav-group::before { content: none; }
+.sidebar a.parent-here { font-weight: 700; color: var(--brand); }
+.nav-caret { display: inline-block; width: 1rem; font-size: 0.75rem; color: var(--muted); }
+.sidebar ul.nav-sub { margin: 0.1rem 0 0.3rem 1.25rem; padding-left: 0.5rem; border-left: 2px solid var(--line); }
+.sidebar ul.nav-sub a { font-size: 0.95rem; padding: 0.25rem 0.6rem; }
 .shell .page { flex: 1; min-width: 0; margin: 0; }
 /* Pages without the sidebar (sign in, the code, errors) sit in the middle of the screen. */
 .no-nav .shell .page { margin: 0 auto; }
@@ -188,6 +200,8 @@ button[disabled] { opacity: 0.45; cursor: not-allowed; }
   .sidebar { width: 100%; position: static; min-height: 0; max-height: none; border-right: none; border-bottom: 1px solid var(--line); }
   .sidebar ul { display: flex; flex-wrap: wrap; gap: 0.2rem; }
   .nav-group { width: 100%; margin-top: 0.5rem; }
+  .sidebar ul.nav-sub { margin: 0; border-left: none; padding-left: 0; }
+  .sidebar li { display: contents; }
 }
 
 /* forms */
@@ -240,3 +254,57 @@ tr.inactive td { color: var(--muted); }
 /* Filter bars apply as you choose (admin.js); Clear filters sits where the Show button was. */
 .filters .clear-filters { align-self: end; }
 [hidden] { display: none !important; }
+
+/* Rich text boxes (admin.js): a toolbar over a box that shows the formatting. */
+.rich { border: 2px solid var(--line); border-radius: 8px; background: var(--card); }
+.rich:focus-within { outline: 3px solid #f2b86a; border-color: var(--brand); }
+.rich-missing { border-color: var(--error); }
+.rich-missing::after { content: "Please write the text."; display: block; color: var(--error); padding: 0 0.8rem 0.5rem; }
+.rich-bar { display: flex; flex-wrap: wrap; gap: 0.3rem; padding: 0.4rem; border-bottom: 1px solid var(--line); background: var(--paper); border-radius: 8px 8px 0 0; }
+.rich-btn { font: inherit; font-size: 0.9rem; min-width: 2.4rem; padding: 0.25rem 0.6rem; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); cursor: pointer; }
+.rich-btn:hover, .rich-btn:focus { border-color: var(--brand); }
+.rich-btn[aria-pressed="true"] { background: var(--brand); border-color: var(--brand); color: #fff; }
+.rich-text { padding: 0.6rem 0.8rem; outline: none; overflow-wrap: anywhere; max-height: 32rem; overflow-y: auto; }
+.rich-text p { margin: 0 0 0.7rem; }
+.rich-text ul, .rich-text ol { margin: 0 0 0.7rem; padding-left: 1.6rem; }
+.rich-text a { color: var(--brand); text-decoration: underline; }
+fieldset.seo { border: 2px solid var(--line); border-radius: 8px; padding: 0.6rem 0.9rem 0.8rem; display: flex; flex-direction: column; gap: 0.3rem; }
+fieldset.seo legend { padding: 0 0.3rem; }
+
+/* ---- The Photo gallery and the Video gallery (2026-12-07) ---- */
+.section-list { display: flex; flex-direction: column; gap: 0.6rem; }
+.section-row { display: flex; align-items: center; gap: 1rem; padding: 0.75rem 1rem; }
+.section-thumb { flex: none; width: 7.5rem; height: 4.5rem; border-radius: 6px; overflow: hidden; background: #f1e9df;
+  display: flex; align-items: center; justify-content: center; text-decoration: none; }
+.section-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.section-text { flex: 1; min-width: 0; }
+.section-title { font-size: 1.1rem; margin: 0 0 0.2rem; }
+.section-text p { margin: 0.1rem 0; }
+.thumb-none { color: var(--muted); font-size: 1.5rem; text-align: center; line-height: 1.2; }
+.thumb-none .small { font-size: 0.75rem; }
+.media-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: 0.9rem; }
+.media-card { padding: 0.8rem; gap: 0.3rem; }
+.media-card label { margin-top: 0.2rem; }
+.media-pic { position: relative; aspect-ratio: 16 / 10; border-radius: 6px; overflow: hidden; background: #f1e9df;
+  display: flex; align-items: center; justify-content: center; }
+.media-pic img { width: 100%; height: 100%; object-fit: cover; }
+.media-num { position: absolute; top: 0.35rem; left: 0.35rem; background: rgba(0,0,0,0.6); color: #fff; font-size: 0.8rem;
+  padding: 0.05rem 0.45rem; border-radius: 999px; }
+.media-card .actions { flex-wrap: wrap; gap: 0.35rem; }
+@media (max-width: 640px) { .section-row { flex-wrap: wrap; } }
+
+/* ---- Home: Dance and Music first (2026-12-07) ---- */
+.pillars { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 1rem; margin: 1rem 0 1.5rem; }
+.pillar { padding: 1.1rem 1.2rem; border-top: 4px solid var(--brand); }
+.pillar h2 { margin: 0 0 0.6rem; font-size: 1.25rem; display: flex; justify-content: space-between; align-items: baseline; }
+.pillar h2 a.small { font-weight: 500; }
+.pillar-numbers { display: flex; flex-wrap: wrap; gap: 1.25rem; margin: 0 0 0.6rem; }
+.pillar-number { display: flex; flex-direction: column; text-decoration: none; color: var(--ink); }
+.pillar-number strong { font-size: 1.9rem; line-height: 1.1; }
+.pillar-number span { color: var(--muted); font-size: 0.92rem; }
+.pillar-links { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; font-size: 0.95rem; margin: 0; }
+.pillar.minor { border-top-color: var(--line); }
+
+/* Music categories: groups with their categories under them */
+.table tr.row-group td { background: #faf5ef; }
+.table td.indent { padding-left: 2rem; }

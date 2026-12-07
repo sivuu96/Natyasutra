@@ -27,8 +27,8 @@
   <input id="title" name="title" value="{{ item.title }}" maxlength="255" required>
   <label for="short_description">Short description (shown on the class card, up to 500 characters)</label>
   <textarea id="short_description" name="short_description" rows="2" maxlength="500">{{ item.short_description or '' }}</textarea>
-  <label for="description">Opening description (plain text. Leave a blank line between paragraphs.) The longer description is in the sections below.</label>
-  <textarea id="description" name="description" rows="8" maxlength="5000">{{ description }}</textarea>
+  <label for="description">Opening description <span class="muted">(the longer description is in the sections below)</span></label>
+  <textarea id="description" name="description" rows="8" data-rich>{{ description }}</textarea>
   <div class="two-up">
     <div class="field"><label for="area_id">Section</label>
       <select id="area_id" name="area_id"><option value="">Not chosen yet</option>
@@ -273,15 +273,7 @@
 
 <aside class="class-side">
   {{ ui.publish_card('/items/' ~ item.id ~ '/publish', request.url.path ~ ('?' ~ request.url.query if request.url.query else ''), publishing, publish_blockers, videos_not_live, 'this class', india_now) }}
-  <div class="card">
-    <h2>Latest</h2>
-    {% if in_latest %}<p>In the Latest list, number {{ in_latest[0] }}.{% if in_latest[1].show_until %} Until {{ in_latest[1].show_until|when }}.{% endif %}</p>
-      <p><a href="/latest">Open the Latest list</a></p>
-      {% if 'programme.publish' in perms %}{{ ui.post_button('/latest/' ~ item.id ~ '/remove', 'Take out of Latest', 'btn', '', {'back': '/classes/' ~ item.id}) }}{% endif %}
-    {% else %}<p class="muted">Not in the Latest list on the website.</p>
-      {% if 'programme.publish' in perms %}{{ ui.post_button('/latest/add', 'Add to Latest', 'btn', '', {'item_id': item.id, 'back': '/classes/' ~ item.id}) }}{% endif %}
-    {% endif %}
-  </div>
+  {{ ui.latest_box(item, latest_state, request.url.path ~ ('?' ~ request.url.query if request.url.query else '')) }}
   {{ ui.checklist(checks, 'Before this class can go live') }}
 </aside>
 </div>

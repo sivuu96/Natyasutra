@@ -17,7 +17,8 @@
   <h3>Profile</h3>
   {{ ui.fields(profile_fields[:4], profile_values) }}
   <h3>Contact details (private: never shown on the site)</h3>
-  <div class="two-up">{{ ui.fields(profile_fields[4:], profile_values) }}</div>
+  <div class="two-up">{{ ui.fields(profile_fields[4:8], profile_values) }}</div>
+  {{ ui.seo_fields(profile_values.get('meta_title'), profile_values.get('meta_description'), profile_values.get('share_image_key') or '') }}
   {% if editable %}<div class="actions"><button class="btn-primary" type="submit">Save</button> {{ ui.save_back() }}</div>{% endif %}
 </form>
 <p class="muted">Active means they can be credited on classes and albums. Whether their page is on the site is set on the right.</p>
@@ -33,7 +34,7 @@
 <form method="post" action="/people/{{ person.id }}/biography/{{ d.id }}" class="stack card">
   {{ ui.csrf_input() }}
   <label for="bt{{ d.id }}">Heading</label><input id="bt{{ d.id }}" name="title" value="{{ d.title or '' }}" maxlength="255">
-  <label for="bx{{ d.id }}">Text</label><textarea id="bx{{ d.id }}" name="text" rows="6">{{ text_from_html(d.html_text) }}</textarea>
+  <label for="bx{{ d.id }}">Text</label><textarea id="bx{{ d.id }}" name="text" rows="6" data-rich>{{ section_text(d.html_text) }}</textarea>
   <label class="check"><input type="checkbox" name="is_active" value="1" {% if d.is_active %}checked{% endif %}> Shown on the site</label>
   {% if editable %}<div class="actions"><button class="btn" type="submit">Save section</button></div>{% endif %}
 </form>
@@ -43,7 +44,7 @@
   {{ ui.csrf_input() }}
   <h3>Add a section</h3>
   <label for="nbt">Heading (optional)</label><input id="nbt" name="title" maxlength="255">
-  <label for="nbx">Text</label><textarea id="nbx" name="text" rows="5" required></textarea>
+  <label for="nbx">Text</label><textarea id="nbx" name="text" rows="5" required data-rich></textarea>
   <div class="actions"><button class="btn-primary" type="submit">Add section</button></div>
 </form>
 {% endif %}

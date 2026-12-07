@@ -39,6 +39,14 @@
    the programmes 'Workshop / Webinar' and 'Javelis' (copy of Padam/Javeli), and the Gita Govinda
    sub-levels (tb_level_sub). Done once, when no programme has an address yet, so the team's own
    choices are never undone.
+11. SEO (third review, 2026-12-07). The old site's search-engine title and description for each guru
+   and music artist (tb_guru_basics, tb_music_artist) and each programme (tb_level), which the first
+   loads did not carry, are copied to their pages: only where none is set yet.
+12. Galleries and music (fourth review, 2026-12-07). The Photo and Video gallery sections (the old
+   tb_pgallery and tb_vgallery) get the old site's order (display_order, lower first), where they have
+   none yet. The video gallery's Instagram reels, which the first load could not read (embed markup,
+   not a link), get their reel's link (source 'instagram'). Each music category gets its old web
+   address (tb_music_category.filename), description and search-engine text, where none is set yet.
 4. Published dates. Everything live gets the date it went live on the old site (published_on, or
    added_on where that is all there is). Where the old site has no date, it stays empty and the
    admin shows "date not known": no date is invented.
@@ -51,8 +59,10 @@ the end of the load, and by repair_catalogue_review.py on a database loaded befo
 
 from __future__ import annotations
 
+import re
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
+from html import unescape
 
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
@@ -373,6 +383,9 @@ def long_pages(legacy: Connection, target: Connection, counts: Counter) -> None:
             counts["top_page_retired"] += 1
 
 
+LATEST_FROM = datetime(2026, 12, 6)  # when the old What's new list was copied in
+
+
 def latest_from_old_site(legacy: Connection, target: Connection, counts: Counter) -> None:
     if target.execute(text("SELECT 1 FROM cnt_latest")).first():
         return
@@ -386,9 +399,10 @@ def latest_from_old_site(legacy: Connection, target: Connection, counts: Counter
         if item is None or target.execute(text("SELECT 1 FROM cnt_latest WHERE item_id = :i"), {"i": item}).first():
             counts["latest_old_entry_skipped"] += 1
             continue
-        position += 1
-        target.execute(text("INSERT INTO cnt_latest (item_id, display_order, show_until) VALUES (:i, :o, :u)"),
-                       {"i": item, "o": position, "u": r.legacy_datetime(row["webinar_dispaly_upto"])})
+        position += 1  # the old list's order, newest first: each a minute older than the one before
+        target.execute(text("INSERT INTO cnt_latest (item_id, added_at, show_until) VALUES (:i, :a, :u)"),
+                       {"i": item, "a": LATEST_FROM - timedelta(minutes=position),
+                        "u": r.legacy_datetime(row["webinar_dispaly_upto"])})
         counts["latest_from_old_site"] += 1
 
 
@@ -415,6 +429,80 @@ def art_forms_and_programmes(legacy: Connection, target: Connection, counts: Cou
         "UPDATE dim_level SET is_active = 0 WHERE is_active = 1 AND (legacy_table = 'tb_level_sub' OR "
         f"(legacy_table = 'tb_level' AND legacy_id IN ({', '.join(str(i) for i in HIDDEN_LEVELS)})))")).rowcount
     counts["leftover_hidden"] += hidden
+
+
+def _seo(row: dict) -> tuple[str | None, str | None]:
+    return ((row.get("meta_title") or "").strip()[:255] or None,
+            (row.get("meta_description") or "").strip()[:500] or None)
+
+
+def seo_from_old_site(legacy: Connection, target: Connection, counts: Counter) -> None:
+    for table in ("tb_guru_basics", "tb_music_artist"):
+        if not {"meta_title", "meta_description"} <= _columns(legacy, table):
+            continue
+        for row in _rows(legacy, f"SELECT id, meta_title, meta_description FROM {table}"):
+            title, description = _seo(row)
+            person = target.execute(text("SELECT id FROM usr_contributors WHERE legacy_table = :t AND legacy_id = :i"),
+                                    {"t": table, "i": row["id"]}).scalar()
+            if person is None or not (title or description):
+                continue
+            profile = target.execute(text("SELECT meta_title, meta_description FROM usr_contributor_profiles "
+                                          "WHERE contributor_id = :c"), {"c": person}).first()
+            if profile is None:
+                target.execute(text("INSERT INTO usr_contributor_profiles (contributor_id, meta_title, meta_description) "
+                                    "VALUES (:c, :t, :d)"), {"c": person, "t": title, "d": description})
+            elif profile[0] is None and profile[1] is None:
+                target.execute(text("UPDATE usr_contributor_profiles SET meta_title = :t, meta_description = :d "
+                                    "WHERE contributor_id = :c"), {"c": person, "t": title, "d": description})
+            else:
+                continue
+            counts["person_seo_from_old_site"] += 1
+    for row in _rows(legacy, "SELECT id, meta_title, meta_description FROM tb_level"):
+        title, description = _seo(row)
+        if title or description:
+            counts["programme_seo_from_old_site"] += target.execute(text(
+                "UPDATE dim_level SET meta_title = :t, meta_description = :d WHERE legacy_table = 'tb_level' "
+                "AND legacy_id = :i AND meta_title IS NULL AND meta_description IS NULL"),
+                {"t": title, "d": description, "i": row["id"]}).rowcount
+
+
+INSTAGRAM_REEL = re.compile(r"https://(?:www\.)?instagram\.com/(?:reel|reels|p|tv)/[A-Za-z0-9_-]+/?")
+
+
+def galleries_and_music(legacy: Connection, target: Connection, counts: Counter) -> None:
+    for table in ("tb_pgallery", "tb_vgallery"):
+        for row in _rows(legacy, f"SELECT id, display_order FROM {table}"):
+            counts["gallery_order_from_old_site"] += target.execute(text(
+                "UPDATE cnt_collection c JOIN cnt_item i ON i.id = c.item_id SET c.sort_order = :o "
+                "WHERE i.legacy_table = :t AND i.legacy_id = :i AND c.sort_order IS NULL "
+                "AND c.kind IN ('photo_gallery', 'video_gallery')"),
+                {"o": max(0, min(int(row["display_order"] or 0), 65535)), "t": table, "i": row["id"]}).rowcount
+    for row in _rows(legacy, "SELECT id, v_code FROM tb_vgallery_videos WHERE v_code LIKE '%instagram.com%'"):
+        found = INSTAGRAM_REEL.search(unescape(row["v_code"] or ""))
+        if not found:
+            continue
+        link = found.group(0) if found.group(0).endswith("/") else found.group(0) + "/"
+        counts["gallery_reel_link_from_old_site"] += target.execute(text(
+            "UPDATE cnt_media m JOIN cnt_item i ON i.id = m.item_id SET m.source = 'instagram', m.external_ref = :u "
+            "WHERE i.legacy_table = 'tb_vgallery_videos' AND i.legacy_id = :i AND m.external_ref IS NULL"),
+            {"u": link, "i": row["id"]}).rowcount
+    for row in _rows(legacy, "SELECT * FROM tb_music_category"):
+        where = "WHERE legacy_table = 'tb_music_category' AND legacy_id = :i AND domain = 'music'"
+        slug = re.sub(r"[^a-z0-9]+", "-", (row.get("filename") or "").strip().lower()).strip("-")[:120]
+        if slug and not target.execute(text("SELECT 1 FROM dim_category WHERE domain = 'music' AND slug = :s"),
+                                       {"s": slug}).first():
+            counts["music_category_address_from_old_site"] += target.execute(text(
+                f"UPDATE dim_category SET slug = :s {where} AND slug IS NULL"), {"s": slug, "i": row["id"]}).rowcount
+        title, description = _seo(row)
+        if title or description:
+            counts["music_category_seo_from_old_site"] += target.execute(text(
+                f"UPDATE dim_category SET meta_title = :t, meta_description = :d {where} "
+                "AND meta_title IS NULL AND meta_description IS NULL"),
+                {"t": title, "d": description, "i": row["id"]}).rowcount
+        about = r.plain_text(row.get("description"), 500) or ""
+        if about:
+            target.execute(text(f"UPDATE dim_category SET description = :d {where} AND description IS NULL"),
+                           {"d": about, "i": row["id"]})
 
 
 def free_classes_left(target: Connection) -> int:
@@ -458,6 +546,12 @@ def apply(legacy: Connection, target: Connection) -> Counter:
     if not target.execute(text("SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() "
                                "AND table_name = 'dim_level' AND column_name = 'slug'")).first():
         raise RuntimeError("Programme addresses are missing. Run db/migrate.py first (022).")
+    if not target.execute(text("SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE() "
+                               "AND table_name = 'cnt_site_page'")).first():
+        raise RuntimeError("The SEO columns are missing. Run db/migrate.py first (023).")
+    if not target.execute(text("SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() "
+                               "AND table_name = 'dim_category' AND column_name = 'slug'")).first():
+        raise RuntimeError("The gallery and music category columns are missing. Run db/migrate.py first (024).")
     counts: Counter = Counter()
     move_class_audio(legacy, target, counts)
     unlink_deleted_audio(target, counts)
@@ -471,4 +565,6 @@ def apply(legacy: Connection, target: Connection) -> Counter:
     long_pages(legacy, target, counts)
     latest_from_old_site(legacy, target, counts)
     art_forms_and_programmes(legacy, target, counts)
+    seo_from_old_site(legacy, target, counts)
+    galleries_and_music(legacy, target, counts)
     return +counts  # only what changed

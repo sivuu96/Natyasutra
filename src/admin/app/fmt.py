@@ -71,7 +71,7 @@ CART_STATUS = {"open": "Open", "checked_out": "Checked out", "abandoned": "Aband
 CONTRIBUTOR_TYPES = {"guru": "Guru", "artist": "Artist", "producer": "Producer"}
 MEDIA_TYPES = {"video": "Video", "track": "Music track", "photo": "Photo", "document": "Document", "audio": "Audio"}
 MEDIA_SOURCES = {"youtube": "YouTube", "vimeo": "Vimeo", "embed": "Embed code or player link",
-                 "external": "Link to a file", "upload": "Uploaded file"}
+                 "external": "Link to a file", "upload": "Uploaded file", "instagram": "Instagram"}
 IMAGE_ROLES = {"cover": "Cover", "thumbnail": "Thumbnail", "share": "Social share", "banner": "Banner",
                "home": "Home page", "profile": "Profile", "audio": "Audio file", "video": "Video",
                "trailer": "Trailer", "gallery": "Extra image"}
@@ -81,7 +81,7 @@ HEAD_STAGES = {"off_the_top": "Taken off the top", "share": "A share of what is 
                "from_share": "Taken from a share (for example TDS)"}
 COLLECTION_KINDS = {"programme": "Class", "album": "Music album", "playlist": "Customer playlist",
                     "video_playlist": "Free video playlist",
-                    "gallery": "Gallery", "collection": "Collection", "project": "Project",
+                    "photo_gallery": "Photo gallery section", "video_gallery": "Video gallery section", "collection": "Collection", "project": "Project",
                     "category": "Art form or topic page"}
 
 

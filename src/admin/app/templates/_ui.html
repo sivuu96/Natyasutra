@@ -74,7 +74,53 @@
 
 {# The Publish card: the only way anything goes live. Needs publish_context() from the route.
    action: where to post. back: the page to come back to. #}
-{% macro publish_card(action, back, pub, blockers=[], videos_not_live=[], noun='it', india_now=none, perm='programme.publish', with_until=true) -%}
+{# Search engines and sharing (SEO) for a page of the site. share: the share picture's link, or none
+   when the page's share picture is set on its Pictures tab instead. #}
+{% macro seo_fields(title, description, share=false, prefix='seo') -%}
+<fieldset class="seo">
+  <legend>Search engines and sharing</legend>
+  <label for="{{ prefix }}-mt">Title for search engines <span class="muted">(about 60 characters)</span></label>
+  <input id="{{ prefix }}-mt" name="meta_title" value="{{ title or '' }}" maxlength="255">
+  <label for="{{ prefix }}-md">Description for search engines <span class="muted">(about 155 characters)</span></label>
+  <textarea id="{{ prefix }}-md" name="meta_description" rows="2" maxlength="500">{{ description or '' }}</textarea>
+  {% if share is not false %}
+  <label for="{{ prefix }}-share">Share picture <span class="muted">(link)</span></label>
+  <input id="{{ prefix }}-share" name="share_image_key" value="{{ share or '' }}" maxlength="500" placeholder="https://">
+  <p class="hint">Shown when the page is shared on WhatsApp or Facebook. 1200 × 630 pixels works best.</p>
+  {% else %}
+  <p class="hint">Its share picture, shown when the page is shared on WhatsApp or Facebook, is set on its Pictures tab (Social share).</p>
+  {% endif %}
+  <p class="hint">Left empty, the site uses the page's name and short description.</p>
+</fieldset>
+{%- endmacro %}
+
+{# "Show in Latest" on a class, workshop, webinar or music album (app/latest.py). #}
+{% macro latest_box(item, st, back) -%}
+<div class="card" id="latest">
+  <h2>Latest</h2>
+  {% if 'programme.update' in perms %}
+  <form method="post" action="/items/{{ item.id }}/latest" class="stack">
+    {{ csrf_input() }}<input type="hidden" name="back" value="{{ back }}">
+    <label class="check"><input type="checkbox" name="show" value="1" {% if st.ticked %}checked{% endif %}> Show in Latest</label>
+    <label for="latest-until">Show until <span class="muted">(optional)</span></label>
+    <input id="latest-until" name="until" type="datetime-local" value="{{ st.until|iso }}">
+    <p class="hint">{% if not st.ticked %}Not in Latest.{% elif st.position %}On the site now: number {{ st.position }} in Latest, newest first.{% else %}Not on the site yet: {{ st.why_not|lower }}. It shows when it is live.{% endif %}</p>
+    <div class="actions"><button class="btn" type="submit">Save</button></div>
+  </form>
+  {% else %}
+  <p>{% if not st.ticked %}Not in Latest.{% elif st.position %}In Latest, number {{ st.position }}.{% else %}Ticked for Latest; {{ st.why_not|lower }}.{% endif %}</p>
+  {% endif %}
+</div>
+{%- endmacro %}
+
+{# The "Show in Latest" tick box on an Add form: ticked unless it was unticked before a mistake. #}
+{% macro latest_tick(values) -%}
+<input type="hidden" name="latest_box" value="1">
+<label class="check"><input type="checkbox" name="show_in_latest" value="1" {% if not values.get('latest_box') or values.get('show_in_latest') %}checked{% endif %}> Show in Latest</label>
+<p class="hint">Latest on the site lists the newest classes, workshops and albums. It shows there once it is live, at the top the first time it is published.</p>
+{%- endmacro %}
+
+{% macro publish_card(action, back, pub, blockers=[], videos_not_live=[], noun='it', india_now=none, perm='programme.publish', with_until=true, member_noun='video') -%}
 <div class="card stack publish-card" id="publish">
   <h2>On the site</h2>
   <p class="publish-state"><span class="badge badge-{{ pub.state }}">{{ pub.label }}</span>
@@ -99,7 +145,7 @@
       {% if with_until %}<label for="pub-until">Take it off the site on (optional)</label>
       <input id="pub-until" name="until" type="datetime-local" value="{{ pub.until|iso if pub.until else '' }}">{% endif %}
       {% if videos_not_live %}<label class="check"><input type="checkbox" name="with_videos" value="1" checked>
-        Also publish its {{ videos_not_live|length }} video{{ 's' if videos_not_live|length != 1 }} that {{ 'are' if videos_not_live|length != 1 else 'is' }} not live</label>{% endif %}
+        Also publish its {{ videos_not_live|length }} {{ member_noun }}{{ 's' if videos_not_live|length != 1 }} that {{ 'are' if videos_not_live|length != 1 else 'is' }} not live</label>{% endif %}
       <div class="actions"><button class="btn-primary" type="submit">{{ 'Change the time' if pub.state == 'scheduled' else 'Publish' }}</button></div>
     </form>
     {% endif %}

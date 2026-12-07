@@ -52,10 +52,10 @@ def dance_class(db, admin, refs, title="Kathak Beginners"):
 def test_the_back_link_goes_where_you_came_from_and_keeps_the_search(db, refs, admin, client):
     cls = dance_class(db, admin, refs)
     assert back_link(open_from(client, f"/classes/{cls.id}", None).text) == ("/classes/section/dance", "Dance classes")
-    open_from(client, "/latest", "/")
-    assert back_link(open_from(client, f"/classes/{cls.id}", "/latest").text) == ("/latest", "Latest")
-    # another tab of the same class still goes back to Latest
-    assert back_link(open_from(client, f"/classes/{cls.id}?tab=videos", f"/classes/{cls.id}").text)[0] == "/latest"
+    open_from(client, "/art-forms", "/")
+    assert back_link(open_from(client, f"/classes/{cls.id}", "/art-forms").text) == ("/art-forms", "Art forms")
+    # another tab of the same class still goes back to Art forms
+    assert back_link(open_from(client, f"/classes/{cls.id}?tab=videos", f"/classes/{cls.id}").text)[0] == "/art-forms"
     open_from(client, "/classes/section/dance?q=Kath", "/")
     href, label = back_link(open_from(client, f"/classes/{cls.id}", "/classes/section/dance?q=Kath").text)
     assert (href, label) == ("/classes/section/dance?q=Kath", "Dance classes (search: Kath)")
@@ -79,9 +79,9 @@ def test_a_video_opened_from_a_class_goes_back_to_the_class(db, refs, admin, cli
 
 def test_save_and_go_back_returns_to_the_page_you_came_from(db, refs, admin, client):
     cls = dance_class(db, admin, refs)
-    open_from(client, "/latest", "/")
-    page = open_from(client, f"/classes/{cls.id}", "/latest").text
-    assert "Save and go back to Latest" in page
+    open_from(client, "/art-forms", "/")
+    page = open_from(client, f"/classes/{cls.id}", "/art-forms").text
+    assert "Save and go back to Art forms" in page
     form = {"csrf_token": csrf(page), "title": "Kathak Beginners", "area_id": str(refs["dance"]), "format": "class",
             "visibility": "public", "teacher_id": str(refs["guru"])}
     here = {"referer": f"http://testserver/classes/{cls.id}"}
@@ -89,7 +89,7 @@ def test_save_and_go_back_returns_to_the_page_you_came_from(db, refs, admin, cli
     assert response.headers["location"] == f"/classes/{cls.id}?tab=details"  # Save stays
     response = client.post(f"/classes/{cls.id}/details", data={**form, "then": "back"}, headers=here,
                            follow_redirects=False)
-    assert response.headers["location"] == "/latest"
+    assert response.headers["location"] == "/art-forms"
     response = client.post(f"/classes/{cls.id}/details", data={**form, "title": "", "then": "back"}, headers=here,
                            follow_redirects=False)
     assert response.headers["location"] == f"/classes/{cls.id}?tab=details"  # a mistake stays to be fixed
@@ -257,10 +257,10 @@ def test_no_back_link_ever_leads_into_a_loop(db, refs, admin, client, monkeypatc
     c, v = f"/classes/{cls.id}", f"/media/{video.id}"
     real = time.time
     monkeypatch.setattr(time, "time", lambda: real() + 11 * 60)  # so the confirm page asks
-    walk = [("/latest", "/"), (c, "/latest"), (f"{c}?tab=videos", c), (v, f"{c}?tab=videos"),
+    walk = [("/art-forms", "/"), (c, "/art-forms"), (f"{c}?tab=videos", c), (v, f"{c}?tab=videos"),
             ("/confirm?next=" + v, v), (v, "/confirm?next=" + v), (f"{c}?tab=videos", v), (v, c),
-            ("/classes/section/dance", "/"), (c, "/classes/section/dance"), ("/latest", c), (c, "/latest"),
-            ("/confirm?next=" + c, c), (c, "/latest"), (v, c)]
+            ("/classes/section/dance", "/"), (c, "/classes/section/dance"), ("/art-forms", c), (c, "/art-forms"),
+            ("/confirm?next=" + c, c), (c, "/art-forms"), (v, c)]
     for n in range(len(walk)):
         for path, came_from in walk[:n + 1]:  # walk to step n, then click back links until there are none
             response = open_from(client, path, came_from)
@@ -314,6 +314,6 @@ def test_deleted_items_are_not_links_and_an_error_page_goes_back(db, refs, admin
         assert "Old Class <span class=\"muted\">(deleted)</span>" in html and f'/classes/{cls.id}"' not in html
         assert f'/items/{cls.id}"' not in html
     assert items.used_in(db, video.id)["as_image"] == []
-    open_from(client, "/latest", "/")
-    response = open_from(client, f"/classes/{cls.id}", "/latest")  # an old bookmark or link
-    assert response.status_code == 404 and 'href="/latest">&larr; Back to Latest' in response.text
+    open_from(client, "/art-forms", "/")
+    response = open_from(client, f"/classes/{cls.id}", "/art-forms")  # an old bookmark or link
+    assert response.status_code == 404 and 'href="/art-forms">&larr; Back to Art forms' in response.text

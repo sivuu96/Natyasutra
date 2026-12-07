@@ -10,7 +10,7 @@ Business rules enforced here:
 - Prices need the price.update permission (app/perms.py). Prices themselves are in app/pricing.py.
 - Every change is written to the history, with who made it and what it was before.
 
-Sections: every class sits in one section (dim_class_area): Dance classes, Music classes, Culture,
+Sections: every class sits in one section (dim_class_area): Dance classes, Music classes, Beyond Dance (code culture),
 and any a superadmin adds in Settings > Lists. A section says which categories its classes
 use, so a dance class picks a dance form and a music class a music style. A class is also a class, a
 workshop or a webinar. Workshops and webinars are listed together in Workshops, with how people
@@ -20,7 +20,6 @@ videos are free video playlists (app/items.py). Going live is the Publish card (
 
 from __future__ import annotations
 
-import html
 import re
 from dataclasses import dataclass
 from datetime import datetime
@@ -30,12 +29,12 @@ from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from app.content import STATUS_LABELS, VISIBILITY_LABELS, ValidationError, log_change, require_choice, require_text
-from app import pricing
+from app import pricing, richtext
 from app.items import sections as items_sections
 from app.fmt import inr
 from app.models import (
     Account, Collection, Contributor, ContentSection, DimCategory, DimClassArea, DimLevel, DimRole,
-    DimSectionType, Item, ItemCategory, ItemContributor, ItemMedia, Media, Membership, Price,
+    DimSectionType, Item, ItemCategory, ItemContributor, ItemMedia, Latest, Media, Membership, Price,
 )
 
 FORMAT_LABELS = {"class": "Class", "workshop": "Workshop", "webinar": "Webinar"}
@@ -117,12 +116,7 @@ def _description_text(db: Session, item_id: int) -> str:
         select(ContentSection).join(DimSectionType, DimSectionType.id == ContentSection.section_type_id)
         .where(ContentSection.item_id == item_id, DimSectionType.code == "description")
     ).scalars().first()
-    if section is None:
-        return ""
-    text = re.sub(r"</p>\s*<p>", "\n\n", section.html_text or "")
-    text = re.sub(r"<br\s*/?>", "\n", text)
-    text = re.sub(r"<[^>]+>", "", text)
-    return html.unescape(text).strip()
+    return richtext.clean(section.html_text) if section else ""
 
 
 # ---------- money and wording (prices live in app/pricing.py) ----------
@@ -245,12 +239,13 @@ class ClassRow:
     collection: Collection | None = None
     area: str | None = None
     free: bool = False
+    in_latest: bool = False
 
 
 def list_classes(db: Session, q: str = "", status: str = "", attention_only: bool = False,
                  limit: int | None = None, category_id: int | None = None, teacher_id: int | None = None,
                  free_only: bool = False, area_id: int | None = None, formats: tuple[str, ...] | None = None,
-                 mode: str = "", when: str = "") -> list[ClassRow]:
+                 mode: str = "", when: str = "", latest_only: bool = False) -> list[ClassRow]:
     """Classes for a list. area_id: one section (0 means classes in no section). formats: class,
     workshop, webinar. mode: online, in_person, hybrid. when: upcoming, past, undated."""
     stmt = (select(Item).join(Collection, Collection.item_id == Item.id)
@@ -283,6 +278,8 @@ def list_classes(db: Session, q: str = "", status: str = "", attention_only: boo
                                       .where(ItemContributor.contributor_id == teacher_id)))
     if free_only:
         stmt = stmt.where(Item.id.in_(free_items()))
+    if latest_only:
+        stmt = stmt.where(Item.id.in_(select(Latest.item_id)))
     if formats and set(formats) <= set(EVENT_FORMATS):  # workshops: the next one first, then the latest past
         stmt = stmt.order_by(Collection.starts_at.is_(None), Collection.starts_at.desc(), Item.id.desc())
     else:
@@ -298,6 +295,7 @@ def list_classes(db: Session, q: str = "", status: str = "", attention_only: boo
     collections = {c.item_id: c for c in db.execute(select(Collection).where(Collection.item_id.in_(ids))).scalars()}
     area_labels = {a.id: a.short_label for a in areas(db, active_only=False)}
     free = set(db.execute(free_items().where(Price.item_id.in_(ids))).scalars())
+    in_latest = set(db.execute(select(Latest.item_id).where(Latest.item_id.in_(ids))).scalars())
     rows = []
     for item in items:
         f = facts[item.id]
@@ -306,7 +304,7 @@ def list_classes(db: Session, q: str = "", status: str = "", attention_only: boo
         row = ClassRow(item=item, teacher=f.teacher, price=f.price, video_count=f.videos,
                        ready=not missing, missing=missing, category=categories.get(item.id),
                        collection=collection, area=area_labels.get(collection.area_id) if collection else None,
-                       free=item.id in free)
+                       free=item.id in free, in_latest=item.id in in_latest)
         if attention_only and (row.ready or item.status == "archived"):
             continue
         rows.append(row)
@@ -465,8 +463,7 @@ def _set_description(db: Session, item_id: int, text_value: str) -> None:
     section_type = db.execute(select(DimSectionType).where(DimSectionType.code == "description")).scalar_one()
     section = db.execute(select(ContentSection).where(
         ContentSection.item_id == item_id, ContentSection.section_type_id == section_type.id)).scalars().first()
-    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", text_value.strip()) if p.strip()]
-    body = "".join(f"<p>{html.escape(p).replace(chr(10), '<br>')}</p>" for p in paragraphs)
+    body = richtext.clean(text_value)
     if section is None:
         if body:
             db.add(ContentSection(item_id=item_id, section_type_id=section_type.id, html_text=body,
@@ -482,7 +479,7 @@ def update_details(db: Session, item: Item, actor: Account, form: dict[str, str]
     collection = _collection(db, item.id)
     title = require_text(form.get("title"), "Class title", 255)
     short = require_text(form.get("short_description"), "Short description", 500, required=False)
-    description = require_text(form.get("description"), "Description", 5000, required=False)
+    description = richtext.clean(require_text(form.get("description"), "Description", 40000, required=False))
     visibility = require_choice(form.get("visibility"), VISIBILITY_LABELS, "who can see it")
     level_id = _optional_int(form.get("level_id"), "programme")
     teacher_id = _optional_int(form.get("teacher_id"), "teacher")
@@ -539,6 +536,8 @@ def update_details(db: Session, item: Item, actor: Account, form: dict[str, str]
         "description": description,
     }
     changed = {k: (before[k], after[k]) for k in after if (before[k] or None) != (after[k] or None)}
+    if "description" in changed:  # the history shows the words, not the formatting
+        changed["description"] = tuple(richtext.plain(v) for v in changed["description"])
     log_change(db, item, actor, changed)
     db.commit()
     return changed

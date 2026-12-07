@@ -26,15 +26,28 @@
 <div class="shell">
   {% if nav %}
   <nav class="sidebar" aria-label="Main">
-    {% for group, entries in nav %}
-      {% if group %}<p class="nav-group">{{ group }}</p>{% endif %}
+    {% for group, links in nav %}
+      {% set inside = namespace(found=false) %}
+      {% for link in links %}{% if link.path == nav_current or link.children|selectattr('path', 'equalto', nav_current)|list %}{% set inside.found = true %}{% endif %}{% endfor %}
+      {% if group %}
+      <details class="nav-group-box" data-group="{{ group }}" {% if group in main_groups or inside.found %}open{% endif %}{% if group in main_groups %} data-main{% endif %}{% if inside.found %} data-here{% endif %}>
+        <summary class="nav-group">{{ group }}</summary>
+      {% endif %}
       <ul>
-      {% for label, path in entries %}
-        {% if nav_here is defined and nav_here %}{% set here = nav_here == path %}
-        {% else %}{% set here = (current_path == path) or (path != '/' and current_path.startswith(path + '/') and not (path == '/revenue' and current_path.startswith('/revenue/rules'))) %}{% endif %}
-        <li><a href="{{ path }}" {% if here %}class="current" aria-current="page"{% endif %}>{{ label }}</a></li>
+      {% for link in links %}
+        {% set open_here = link.path == nav_current or link.children|selectattr('path', 'equalto', nav_current)|list %}
+        <li><a href="{{ link.path }}" {% if link.path == nav_current %}class="current" aria-current="page"{% elif open_here %}class="parent-here"{% endif %}>{% if link.children %}<span class="nav-caret" aria-hidden="true">{{ '▾' if open_here else '▸' }}</span>{% endif %}{{ link.label }}</a>
+          {% if link.children and open_here %}
+          <ul class="nav-sub">
+            {% for child in link.children %}
+            <li><a href="{{ child.path }}" {% if child.path == nav_current %}class="current" aria-current="page"{% endif %}>{{ child.label }}</a></li>
+            {% endfor %}
+          </ul>
+          {% endif %}
+        </li>
       {% endfor %}
       </ul>
+      {% if group %}</details>{% endif %}
     {% endfor %}
   </nav>
   {% endif %}

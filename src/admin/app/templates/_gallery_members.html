@@ -1,0 +1,63 @@
+{# A gallery section's photos or videos: each with its title, description and link, edited in place. #}
+{% set photo = ctype.kind == 'photo_gallery' %}
+{% set can_edit = 'programme.update' in perms %}
+<h2>{{ ctype.member_noun|capitalize }}s in this section</h2>
+<p class="muted">They show in this order. {% if photo %}Each photo's title is also read aloud to people who can't see it.{% else %}A video is a YouTube link or an Instagram reel.{% endif %}</p>
+{% if members %}
+<div class="media-grid">
+  {% for m, member, media in members %}
+  <form method="post" action="/gallery-sections/{{ item.id }}/members/{{ member.id }}" class="media-card card stack" id="m{{ member.id }}">
+    {{ ui.csrf_input() }}
+    <div class="media-pic">
+      {% if photo %}
+        {% set pic = picture_url(media) %}
+        {% if pic %}<img src="{{ pic }}" alt="{{ member.title }}" loading="lazy">
+        {% else %}<span class="thumb-none" title="{{ media.storage_key if media else '' }}">🖼<br><span class="small">File still on the old server</span></span>{% endif %}
+      {% else %}
+        {% set thumb = youtube_thumb(media.external_ref if media else none) %}
+        {% if thumb %}<img src="{{ thumb }}" alt="" loading="lazy">
+        {% elif media and media.source == 'instagram' %}<span class="thumb-none">▶<br><span class="small">Instagram reel</span></span>
+        {% else %}<span class="thumb-none">▶<br><span class="small">No link yet</span></span>{% endif %}
+      {% endif %}
+      <span class="media-num">{{ loop.index }}</span>
+    </div>
+    <p class="small">{{ ui.item_badge(member) }}{% if media and media.external_ref %} · <a href="{{ media.external_ref }}" target="_blank" rel="noopener">Open</a>{% endif %}</p>
+    <label for="t{{ member.id }}">Title</label>
+    <input id="t{{ member.id }}" name="title" value="{{ member.title }}" maxlength="255" required {% if not can_edit %}readonly{% endif %}>
+    <label for="d{{ member.id }}">Description</label>
+    <textarea id="d{{ member.id }}" name="description" rows="3" maxlength="500" {% if not can_edit %}readonly{% endif %}>{{ member.short_description or '' }}</textarea>
+    {% if media and media.source != 'upload' %}
+    <label for="u{{ member.id }}">Link</label>
+    <input id="u{{ member.id }}" name="url" type="url" maxlength="500" value="{{ media.external_ref or '' }}" {% if not can_edit %}readonly{% endif %} placeholder="https://">
+    {% endif %}
+    {% if can_edit %}
+    <div class="actions">
+      <button class="btn-primary" type="submit">Save</button>
+      {% if not loop.first %}<button class="btn" type="submit" formaction="/items/{{ item.id }}/members/move" name="direction" value="up" title="Move up">↑</button>{% endif %}
+      {% if not loop.last %}<button class="btn" type="submit" formaction="/items/{{ item.id }}/members/move" name="direction" value="down" title="Move down">↓</button>{% endif %}
+      <input type="hidden" name="member_id" value="{{ member.id }}">
+      <button class="btn-danger" type="submit" formaction="/items/{{ item.id }}/members/remove" formnovalidate
+              onclick="return confirm({{ ('Take this ' ~ ctype.member_noun ~ ' out of the section? It stays in the media library.')|tojson|forceescape }});">Remove</button>
+    </div>
+    {% endif %}
+  </form>
+  {% endfor %}
+</div>
+{% else %}{{ ui.empty('No ' ~ ctype.member_noun ~ 's in this section yet.') }}{% endif %}
+
+{% if can_edit %}
+<h2 id="add">Add a {{ ctype.member_noun }}</h2>
+<form method="post" action="/gallery-sections/{{ item.id }}/add" class="card stack">
+  {{ ui.csrf_input() }}
+  <label for="new-url">{{ 'Picture link' if photo else 'YouTube or Instagram link' }}</label>
+  <input id="new-url" name="url" type="url" maxlength="500" required value="{{ typed.url or '' }}"
+         placeholder="{{ 'https://…/photo.jpg' if photo else 'https://www.youtube.com/watch?v=… or https://www.instagram.com/reel/…' }}">
+  {% if photo %}<p class="hint">The picture's address, starting with https://. Uploading pictures here comes when file storage is set up.</p>{% endif %}
+  <label for="new-title">Title</label>
+  <input id="new-title" name="title" maxlength="255" required value="{{ typed.title or '' }}">
+  <label for="new-description">Description</label>
+  <textarea id="new-description" name="description" rows="3" maxlength="500">{{ typed.description or '' }}</textarea>
+  <p class="hint">{% if item.status == 'published' %}The section is live, so the {{ ctype.member_noun }} goes live with it.{% else %}It goes live when you publish the section.{% endif %}</p>
+  <div class="actions"><button class="btn-primary" type="submit">Add {{ ctype.member_noun }}</button></div>
+</form>
+{% endif %}

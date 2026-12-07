@@ -1,20 +1,21 @@
-"""Latest: the hand-picked list of classes, workshops and webinars on the website (cnt_latest).
+"""Latest: the classes, workshops, webinars and music albums ticked "Show in Latest" (cnt_latest).
 
-A class, workshop or webinar goes to the top by itself the first time it is published (now or
-scheduled), so Latest shows the newest without anyone adding it. The team can still add, reorder
-and take out entries; one taken out, or published before, is never added back by itself. Each entry can have a "show until" date (India
-time), as the old site did for webinars; after it, the entry stays in the list but the site no
-longer shows it. The site shows an entry only while the class itself is live (app/publishing.py),
-so a class that is Not live or scheduled can be put in the list ahead of time.
+"Show in Latest" is a tick box on each one (2026-12-07; it replaced a hand-ordered Latest page). A new
+class, workshop or album starts ticked. The site lists the ticked ones newest first: by when each was
+ticked, and one ticked before it is published moves to the top the first time it is published, so
+Latest shows the newest without anyone arranging it. Untick to keep one out.
 
-It replaced the old site's What's new list (tb_whatsnew_home): the entries shown there when the
-site moved were copied in, in the same order (db/catalogue_review.py).
+Each can have a "show until" date (India time), as the old site did for webinars; after it, the box
+stays ticked but the site no longer shows it. The site shows one only while it is live
+(app/publishing.py), so it can be ticked ahead of time.
+
+The old site's What's new list (tb_whatsnew_home) was copied in, in its order (db/catalogue_review.py).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -22,6 +23,8 @@ from sqlalchemy.orm import Session
 from app import publishing
 from app.content import ValidationError, log_change
 from app.models import Account, Collection, ContentChange, Item, Latest
+
+KINDS = ("programme", "album")  # classes, workshops and webinars; music albums
 
 
 @dataclass
@@ -33,136 +36,126 @@ class Entry:
     why_not: str | None    # why not, in plain words
 
 
-def _class(db: Session, item_id: int) -> tuple[Item, Collection]:
-    item = db.get(Item, item_id)
-    collection = db.get(Collection, item_id)
-    if item is None or collection is None or collection.kind != "programme" or item.deleted_at is not None:
-        raise ValidationError("Only a class, workshop or webinar can go in Latest.")
-    return item, collection
+def can_be_in(db: Session, item: Item) -> bool:
+    collection = db.get(Collection, item.id)
+    return collection is not None and collection.kind in KINDS and item.deleted_at is None
 
 
-def entries(db: Session, now: datetime | None = None) -> list[Entry]:
-    now = now or publishing.india_now()
-    result = []
-    for latest, item, collection in db.execute(
-            select(Latest, Item, Collection).join(Item, Item.id == Latest.item_id)
-            .join(Collection, Collection.item_id == Item.id)
-            .order_by(Latest.display_order, Latest.added_at)).all():
-        state = publishing.of_item(item, now).state
-        why = None
-        if item.deleted_at is not None:
-            why = "Deleted"
-        elif state != "live":
-            why = {"scheduled": "Not live yet: it is scheduled", "ended": "Finished showing"}.get(state, "The class is not live")
-        elif latest.show_until is not None and latest.show_until <= now:
-            why = "Its show-until date has passed"
-        result.append(Entry(latest, item, collection, why is None, why))
-    return result
-
-
-def entry(db: Session, item_id: int) -> tuple[int, Latest] | None:
-    """(position from 1, entry) when the item is in Latest."""
-    for position, e in enumerate(entries(db), start=1):
-        if e.item.id == item_id:
-            return position, e.latest
+def _why_not(item: Item, row: Latest, now: datetime) -> str | None:
+    state = publishing.of_item(item, now).state
+    if item.deleted_at is not None:
+        return "Deleted"
+    if state != "live":
+        return {"scheduled": "Not live yet: it is scheduled", "ended": "Finished showing"}.get(state, "It is not live")
+    if row.show_until is not None and row.show_until <= now:
+        return "Its show-until date has passed"
     return None
 
 
-def first_publish(db: Session, item: Item) -> bool:
-    """Whether publishing this item now should put it in Latest by itself: a class, workshop or
-    webinar never published, scheduled or unpublished before, and never in Latest."""
-    collection = db.get(Collection, item.id)
-    if collection is None or collection.kind != "programme" or item.status == "published":
-        return False
-    if db.get(Latest, item.id) is not None:
-        return False
-    history = db.execute(select(ContentChange.action, ContentChange.changed_fields)
-                         .where(ContentChange.item_id == item.id)).all()
-    return not any(action in ("publish", "schedule", "unpublish") or "Latest" in (fields or {}).get("fields", [])
-                   for action, fields in history)
+def entries(db: Session, now: datetime | None = None) -> list[Entry]:
+    """Everything ticked, newest first (the site's order)."""
+    now = now or publishing.india_now()
+    result = []
+    for row, item, collection in db.execute(
+            select(Latest, Item, Collection).join(Item, Item.id == Latest.item_id)
+            .join(Collection, Collection.item_id == Item.id)
+            .order_by(Latest.added_at.desc(), Latest.item_id.desc())).all():
+        why = _why_not(item, row, now)
+        result.append(Entry(row, item, collection, why is None, why))
+    return result
 
 
-def addable(db: Session, q: str = "", limit: int = 30) -> list[Item]:
-    stmt = (select(Item).join(Collection, Collection.item_id == Item.id)
-            .where(Collection.kind == "programme", Item.deleted_at.is_(None), Item.status != "archived",
-                   Item.id.not_in(select(Latest.item_id))))
-    if q.strip():
-        stmt = stmt.where(Item.title.like(f"%{q.strip()}%"))
-    return list(db.execute(stmt.order_by(Item.status != "published", Item.title).limit(limit)).scalars())
-
-
-def _renumber(db: Session) -> list[Latest]:
-    rows = list(db.execute(select(Latest).order_by(Latest.display_order, Latest.added_at)).scalars())
-    for position, row in enumerate(rows, start=1):
-        row.display_order = position
-    return rows
-
-
-def add(db: Session, actor: Account, item_id: int, first: bool = True) -> None:
-    """Put a class in Latest, at the top (the newest first) unless first is False."""
-    item, _ = _class(db, item_id)
-    if db.get(Latest, item_id) is not None:
-        raise ValidationError("It is already in Latest.")
-    rows = _renumber(db)
-    if first:
-        for row in rows:
-            row.display_order += 1
-    db.add(Latest(item_id=item_id, display_order=1 if first else len(rows) + 1, added_by=actor.id))
-    db.flush()
-    log_change(db, item, actor, {"Latest": (None, "added")})
-    db.commit()
-
-
-def remove(db: Session, actor: Account, item_id: int) -> None:
-    row = db.get(Latest, item_id)
+def state(db: Session, item: Item) -> dict:
+    """What the "Show in Latest" box on an item's page needs."""
+    row = db.get(Latest, item.id)
     if row is None:
-        raise ValidationError("It is not in Latest.")
-    db.delete(row)
-    db.flush()
-    _renumber(db)
-    log_change(db, db.get(Item, item_id), actor, {"Latest": ("in it", None)})
-    db.commit()
+        return {"ticked": False, "until": None, "position": None, "why_not": None}
+    shown = [e.item.id for e in entries(db) if e.on_site]
+    return {"ticked": True, "until": row.show_until,
+            "position": shown.index(item.id) + 1 if item.id in shown else None,
+            "why_not": _why_not(item, row, publishing.india_now())}
 
 
-def move(db: Session, actor: Account, item_id: int, direction: str) -> None:
-    if direction not in ("up", "down"):
-        raise ValidationError("Unknown move.")
-    rows = _renumber(db)
-    index = next((i for i, row in enumerate(rows) if row.item_id == item_id), None)
-    if index is None:
-        raise ValidationError("It is not in Latest.")
-    target = index - 1 if direction == "up" else index + 1
-    if 0 <= target < len(rows):
-        rows[index].display_order, rows[target].display_order = rows[target].display_order, rows[index].display_order
-    db.commit()
+def ids(db: Session) -> set[int]:
+    return set(db.execute(select(Latest.item_id)).scalars())
 
 
-def set_until(db: Session, actor: Account, item_id: int, raw: str | None, now: datetime | None = None) -> None:
-    row = db.get(Latest, item_id)
+def never_published(db: Session, item: Item) -> bool:
+    """Never published, scheduled or unpublished before."""
+    if item.status == "published":
+        return False
+    return not db.execute(select(ContentChange.id).where(
+        ContentChange.item_id == item.id,
+        ContentChange.action.in_(("publish", "schedule", "unpublish"))).limit(1)).first()
+
+
+def to_top(db: Session, item: Item) -> bool:
+    """On its first publish: a ticked item moves to the top of Latest. True if it did."""
+    row = db.get(Latest, item.id)
     if row is None:
-        raise ValidationError("It is not in Latest.")
+        return False
+    newest = db.execute(select(func.max(Latest.added_at))).scalar()
+    now = datetime.utcnow()
+    row.added_at = max(now, newest + timedelta(microseconds=1)) if newest else now  # strictly the newest
+    db.commit()
+    return True
+
+
+def _until(raw: str | None, now: datetime) -> datetime | None:
     raw = (raw or "").strip()
-    until = None
-    if raw:
-        for pattern in ("%Y-%m-%dT%H:%M", "%Y-%m-%d"):
-            try:
-                until = datetime.strptime(raw, pattern)
-                break
-            except ValueError:
-                continue
-        else:
-            raise ValidationError("Please give the show-until date as a date and a time.")
-        if until <= (now or publishing.india_now()):
-            raise ValidationError("That time has passed. Choose a time in the future, or leave it empty.")
-    if row.show_until != until:
-        log_change(db, db.get(Item, item_id), actor, {"Latest until": (row.show_until, until)})
+    if not raw:
+        return None
+    for pattern in ("%Y-%m-%dT%H:%M", "%Y-%m-%d"):
+        try:
+            until = datetime.strptime(raw, pattern)
+            break
+        except ValueError:
+            continue
+    else:
+        raise ValidationError("Please give the show-until date as a date and a time.")
+    if until <= now:
+        raise ValidationError("That time has passed. Choose a time in the future, or leave it empty.")
+    return until
+
+
+def set_shown(db: Session, actor: Account, item: Item, show: bool, until_raw: str | None = None,
+              now: datetime | None = None) -> bool:
+    """Tick or untick "Show in Latest", with its optional show-until date. True if anything changed."""
+    if not can_be_in(db, item):
+        raise ValidationError("Only a class, workshop, webinar or music album can be in Latest.")
+    row = db.get(Latest, item.id)
+    if not show:
+        until = None
+    elif row is not None and until_raw and row.show_until == _parse_same(until_raw):
+        until = row.show_until  # unchanged, even if it has passed since
+    else:
+        until = _until(until_raw, now or publishing.india_now())
+    changed: dict = {}
+    if show and row is None:
+        row = Latest(item_id=item.id, added_by=actor.id, added_at=datetime.utcnow(), show_until=until)
+        db.add(row)
+        changed["Latest"] = (None, "shown")
+    elif not show and row is not None:
+        db.delete(row)
+        changed["Latest"] = ("shown", None)
+    elif show and row.show_until != until:
+        changed["Latest until"] = (row.show_until, until)
         row.show_until = until
+    if changed:
+        db.flush()
+        log_change(db, item, actor, changed)
     db.commit()
+    return bool(changed)
+
+
+def _parse_same(raw: str) -> datetime | None:
+    for pattern in ("%Y-%m-%dT%H:%M", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(raw.strip(), pattern)
+        except ValueError:
+            continue
+    return None
 
 
 def count_on_site(db: Session) -> int:
     return sum(1 for e in entries(db) if e.on_site)
-
-
-def size(db: Session) -> int:
-    return db.execute(select(func.count()).select_from(Latest)).scalar_one()

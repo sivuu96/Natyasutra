@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}{{ category.label }}{% endblock %}
+{% block content %}
+{% call ui.back() %}<p><a href="/music/categories{{ '?hidden=1' if not category.is_active }}">&larr; Music categories</a></p>{% endcall %}
+<h1>{{ category.label }}</h1>
+<p class="lead">Music category{% if parent %} in <a href="/music/categories/{{ parent.id }}">{{ parent.label }}</a>{% endif %}{% if not category.is_active %} · <span class="badge badge-draft">Hidden</span>{% endif %}</p>
+
+<form method="post" action="/music/categories/{{ category.id }}" class="stack card">
+  {{ ui.csrf_input() }}
+  <label for="label">Name</label>
+  <input id="label" name="label" value="{{ category.label }}" maxlength="120" required>
+  <label for="parent_id">In the group</label>
+  <select id="parent_id" name="parent_id" {% if children %}disabled{% endif %}>
+    <option value="">None: a group of its own</option>
+    {% for g in groups %}<option value="{{ g.id }}" {% if category.parent_id == g.id %}selected{% endif %}>{{ g.label }}</option>{% endfor %}
+  </select>
+  {% if children %}<p class="hint">It is a group, with {{ children|map(attribute='label')|join(', ') }} inside it.</p>{% endif %}
+  <label for="slug">Web address</label>
+  <input id="slug" name="slug" value="{{ category.slug or '' }}" maxlength="120" placeholder="veena">
+  <p class="hint">The last part of the address of its page on the site. Old links use it, so change it only if you must.</p>
+  <label for="description">Description (shown at the top of its page, up to 500 characters)</label>
+  <textarea id="description" name="description" rows="3" maxlength="500">{{ category.description or '' }}</textarea>
+  {{ ui.seo_fields(category.meta_title, category.meta_description, category.share_image_key or '') }}
+  <div class="two-up">
+    <div class="field"><label for="sort_order">Order in lists</label>
+      <input id="sort_order" name="sort_order" type="number" min="0" max="9999" value="{{ category.sort_order }}">
+      <p class="hint">Lower comes first.</p></div>
+    <div class="field"><label class="check"><input type="checkbox" name="is_active" value="1" {% if category.is_active %}checked{% endif %}> Can be chosen</label>
+      <p class="hint">Untick to hide it: it can no longer be chosen for an album. Albums that have it keep it.</p></div>
+  </div>
+  {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save</button> {{ ui.save_back() }}</div>{% endif %}
+</form>
+
+<h2>Albums</h2>
+<p class="muted">Albums in {{ category.label }}. Change an album's categories on its Categories tab.</p>
+{% if albums %}
+<table class="table">
+  <thead><tr><th>Album</th><th>Status</th></tr></thead>
+  <tbody>{% for a in albums %}
+    <tr><td><a href="/music/{{ a.id }}">{{ a.title }}</a></td><td>{{ ui.item_badge(a) }}</td></tr>
+  {% endfor %}</tbody>
+</table>
+{% else %}{{ ui.empty('No albums are in this category yet.') }}{% endif %}
+{% endblock %}

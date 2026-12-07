@@ -9,11 +9,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import classes as svc
-from app import items, latest, mailer
+from app import items, mailer
 from app.content import ValidationError
 from app.main import app
-from app.models import Collection, DimSectionType, Item, ItemMedia, Latest, Media, Membership
-from tests.conftest import make_account, make_class, make_video
+from app.models import Collection, DimSectionType, Item, ItemMedia, Media, Membership
+from tests.conftest import make_account, make_class
 
 NOW = datetime(2026, 12, 6, 10, 0)
 
@@ -73,33 +73,6 @@ def test_sections_can_be_headings_or_smaller_headings(db, refs, admin):
     assert items.sections(db, article.id)[1].heading_level == 1
 
 
-def test_latest_is_hand_picked_ordered_and_shows_only_live_classes(db, refs, admin):
-    live, draft = make_class(db, admin, "Live class"), make_class(db, admin, "Draft class")
-    live_item = db.get(Item, live.id)
-    live_item.status, live_item.published_from = "published", datetime(2026, 1, 1)
-    db.commit()
-    latest.add(db, admin, live.id)
-    latest.add(db, admin, draft.id)  # goes to the top
-    rows = latest.entries(db, NOW)
-    assert [e.item.id for e in rows] == [draft.id, live.id]
-    assert [e.on_site for e in rows] == [False, True]
-    with pytest.raises(ValidationError, match="already in Latest"):
-        latest.add(db, admin, live.id)
-    db.rollback()
-    latest.move(db, admin, live.id, "up")
-    assert [e.item.id for e in latest.entries(db, NOW)] == [live.id, draft.id]
-    latest.set_until(db, admin, live.id, "2026-12-10T18:00", now=NOW)
-    assert latest.entries(db, datetime(2026, 12, 11))[0].on_site is False
-    with pytest.raises(ValidationError, match="passed"):
-        latest.set_until(db, admin, live.id, "2026-01-01T00:00", now=NOW)
-    db.rollback()
-    latest.remove(db, admin, draft.id)
-    assert db.get(Latest, draft.id) is None
-    video = make_video(db, "Not a class")
-    with pytest.raises(ValidationError, match="Only a class"):
-        latest.add(db, admin, video.id)
-
-
 def test_a_new_class_video_is_its_own_and_follows_the_class(db, refs, admin):
     cls = make_class(db, admin)
     with pytest.raises(ValidationError, match="Vimeo link for a lesson"):
@@ -145,27 +118,3 @@ def test_a_free_album_is_listed_only_under_free_and_free_lists_playlists_only(db
     assert "Free Album" in client.get("/free?tab=albums").text
     dance = client.get("/free?tab=dance").text
     assert f"/playlists/{playlist.id}?tab=members" in dance and "Search videos" not in dance
-
-
-def test_a_class_goes_to_the_top_of_latest_the_first_time_it_is_published_only(db, refs, admin):
-    from app import publishing
-    first, second = make_class(db, admin, "First class"), make_class(db, admin, "Second class")
-    for cls in (first, second):
-        assert latest.first_publish(db, db.get(Item, cls.id))
-        publishing.publish_item(db, db.get(Item, cls.id), admin, {"action": "now"}, now=NOW)
-        latest.add(db, admin, cls.id)
-    assert [e.item.id for e in latest.entries(db, NOW)] == [second.id, first.id]
-    latest.remove(db, admin, second.id)
-    publishing.publish_item(db, db.get(Item, second.id), admin, {"action": "unpublish"}, now=NOW)
-    assert not latest.first_publish(db, db.get(Item, second.id))  # taken out by hand: stays out
-    assert not latest.first_publish(db, make_video(db, "A video"))
-
-
-def test_publishing_a_new_class_on_the_page_puts_it_in_latest(db, refs, admin):
-    cls = make_class(db, admin, "Brand new class")
-    client = TestClient(app)
-    sign_in(client, "anitha@invis.in")
-    page = client.get(f"/classes/{cls.id}").text
-    token = re.search(r'name="csrf_token" value="([^"]+)"', page).group(1)
-    client.post(f"/items/{cls.id}/publish", data={"csrf_token": token, "action": "now"})
-    assert db.get(Latest, cls.id) is None  # blocked: no teacher, video or price yet, so not published

@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}Music categories{% endblock %}
+{% block content %}
+<div class="heading-row">
+  <div>
+    <h1>Music categories</h1>
+    <p class="lead">What albums are filed under, in groups: styles such as Classical, the instruments within them
+      (Veena, Flute, Violin...), languages and more. Each is a page of the site, at its own address.</p>
+  </div>
+</div>
+<p class="muted">An album is put in its categories on its Categories tab, and can be in several.</p>
+{% if 'programme.update' in perms and not hidden %}
+<form method="post" action="/music/categories/new" class="filters">
+  {{ ui.csrf_input() }}
+  <div><label for="name">New category</label><input id="name" name="name" maxlength="120" required placeholder="Nadaswaram"></div>
+  <div><label for="parent_id">In the group</label>
+    <select id="parent_id" name="parent_id"><option value="">None: a group of its own</option>
+      {% for g in groups %}<option value="{{ g.id }}">{{ g.label }}</option>{% endfor %}</select></div>
+  <button class="btn-primary" type="submit">Add the category</button>
+</form>
+{% endif %}
+
+<nav class="tabs" aria-label="Which categories">
+  <a href="/music/categories" {% if not hidden %}class="current" aria-current="page"{% endif %}>Can be chosen</a>
+  <a href="/music/categories?hidden=1" {% if hidden %}class="current" aria-current="page"{% endif %}>Including hidden ({{ hidden_count }})</a>
+</nav>
+
+{% if rows %}
+<table class="table">
+  <thead><tr><th>Category</th><th>Web address</th><th>Albums (live)</th></tr></thead>
+  <tbody>{% for r in rows %}
+    <tr class="row-group">
+      <td><a href="/music/categories/{{ r.category.id }}"><strong>{{ r.category.label }}</strong></a>{% if not r.category.is_active %} <span class="badge badge-draft">Hidden</span>{% endif %}</td>
+      <td>{% if r.category.slug %}{{ r.category.slug }}{% else %}<span class="muted">Not set</span>{% endif %}</td>
+      <td>{% if r.albums %}{{ r.albums }} ({{ r.live_albums }}){% else %}<span class="muted">—</span>{% endif %}</td>
+    </tr>
+    {% for ch in r.children %}
+    <tr>
+      <td class="indent">↳ <a href="/music/categories/{{ ch.category.id }}">{{ ch.category.label }}</a>{% if not ch.category.is_active %} <span class="badge badge-draft">Hidden</span>{% endif %}</td>
+      <td>{% if ch.category.slug %}{{ ch.category.slug }}{% else %}<span class="muted">Not set</span>{% endif %}</td>
+      <td>{% if ch.albums %}{{ ch.albums }} ({{ ch.live_albums }}){% else %}<span class="muted">—</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  {% endfor %}</tbody>
+</table>
+{% else %}{{ ui.empty('No music categories yet. Add one above.') }}{% endif %}
+{% endblock %}

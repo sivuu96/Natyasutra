@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% set photo = kind == 'photo_gallery' %}
+{% block title %}{{ ctype.plural }}{% endblock %}
+{% block content %}
+<h1>{{ ctype.plural }}</h1>
+<p class="lead">{% if photo %}The site's Photo gallery page: sections of photos, each photo with its title and description.
+{% else %}The site's Video gallery page: sections of videos (YouTube or Instagram reels), each with its title and description.{% endif %}</p>
+<p class="muted">Sections show on the site in this order, while they are live. Open a section to add its
+  {{ ctype.member_noun }}s, write about it and publish it.</p>
+
+{% set shown = sections|rejectattr('item.status', 'equalto', 'archived')|list %}
+{% set removed = sections|selectattr('item.status', 'equalto', 'archived')|list %}
+{% if shown %}
+<div class="section-list">
+  {% for s in shown %}
+  <div class="section-row card">
+    <a class="section-thumb" href="{{ ctype.path }}/{{ s.item.id }}">
+      {% set pic = picture_url(s.cover) if photo else youtube_thumb(s.cover.external_ref if s.cover else none) %}
+      {% if pic %}<img src="{{ pic }}" alt="" loading="lazy">{% else %}<span class="thumb-none">{{ '🖼' if photo else '▶' }}</span>{% endif %}
+    </a>
+    <div class="section-text">
+      <h2 class="section-title"><a href="{{ ctype.path }}/{{ s.item.id }}">{{ s.item.title }}</a></h2>
+      <p class="small">{{ ui.item_badge(s.item) }} · {{ s.count }} {{ ctype.member_noun }}{{ 's' if s.count != 1 }}{% if s.count and s.live_count < s.count %} ({{ s.count - s.live_count }} not live){% endif %}</p>
+      {% if s.item.short_description %}<p class="muted small">{{ s.item.short_description|truncate(160) }}</p>{% endif %}
+    </div>
+    {% if 'programme.update' in perms %}
+    <div class="section-move nowrap">
+      {% if not loop.first %}{{ ui.post_button('/gallery-sections/' ~ s.item.id ~ '/move', '↑', 'btn', '', {'direction': 'up'}) }}{% endif %}
+      {% if not loop.last %}{{ ui.post_button('/gallery-sections/' ~ s.item.id ~ '/move', '↓', 'btn', '', {'direction': 'down'}) }}{% endif %}
+    </div>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% else %}{{ ui.empty('No sections yet.') }}{% endif %}
+
+{% if 'programme.update' in perms %}
+<h2>Add a section</h2>
+<form method="post" action="{{ ctype.path }}/new" class="card stack">
+  {{ ui.csrf_input() }}
+  <label for="title">Section title</label>
+  <input id="title" name="title" maxlength="255" required value="{{ values.title or '' }}" placeholder="{{ 'Dance Day 2026' if photo else 'Third Anniversary Celebration' }}">
+  <p class="hint">It starts Not live, at the top of the gallery.</p>
+  <div class="actions"><button class="btn-primary" type="submit">Add section</button></div>
+</form>
+{% endif %}
+
+{% if removed %}
+<h2>Removed</h2>
+<p class="muted">Taken off the site. They are kept and can be published again.</p>
+<table class="table">
+  <thead><tr><th>Section</th><th>{{ ctype.member_noun|capitalize }}s</th><th>Status</th></tr></thead>
+  <tbody>{% for s in removed %}
+    <tr><td><a href="{{ ctype.path }}/{{ s.item.id }}">{{ s.item.title }}</a></td><td>{{ s.count }}</td><td>{{ ui.item_badge(s.item) }}</td></tr>
+  {% endfor %}</tbody>
+</table>
+{% endif %}
+{% endblock %}

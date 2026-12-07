@@ -63,7 +63,15 @@ def _client(request: Request) -> tuple[str | None, str | None]:
 def home(request: Request, me: Account = Depends(current_admin), db: Session = Depends(get_db)):
     perms = request.state.perms
     recent = content.recent_changes(db, limit=10) if "programme.view" in perms else []
-    return page(request, "dashboard.html", me=me, todo=reports.todo(db, perms, me.id),
+    pillars = None
+    if "programme.view" in perms:  # NatyaSutra is first Dance and Music (2026-12-07)
+        areas = dict(request.state.class_areas)
+        pillars = {"dance": reports.section_numbers(db, "dance") if "dance" in areas else None,
+                   "music": reports.music_numbers(db),
+                   "music_classes": reports.section_numbers(db, "music") if "music" in areas else None,
+                   "others": [(code, label, reports.section_numbers(db, code)) for code, label in areas.items()
+                              if code not in ("dance", "music")]}
+    return page(request, "dashboard.html", me=me, todo=reports.todo(db, perms, me.id), pillars=pillars,
                 month=reports.month_sales(db) if "report.view" in perms else None,
                 recent=recent, recent_urls=items.item_urls(db, [i for _, i, _ in recent]))
 

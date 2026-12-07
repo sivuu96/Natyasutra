@@ -20,6 +20,7 @@ from datetime import datetime
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app import richtext
 from app.content import ValidationError
 from app.forms import Field
 from app.models import (
@@ -57,6 +58,9 @@ def profile_fields() -> list[Field]:
         Field("mobile", "Mobile (private)", max=20),
         Field("whatsapp", "WhatsApp (private)", max=20),
         Field("address", "Address (private)", "textarea", max=500),
+        Field("meta_title", "Title for search engines", max=255),
+        Field("meta_description", "Description for search engines", "textarea", max=500),
+        Field("share_image_key", "Share picture (link or storage key)", max=500),
     ]
 
 
@@ -160,7 +164,7 @@ def save_contributor(db: Session, actor: Account, person: Contributor, details: 
 
 def add_description(db: Session, actor: Account, person: Contributor, title: str | None, text_value: str) -> None:
     from app.items import html_from_text
-    if not (text_value or "").strip():
+    if richtext.is_empty(text_value):
         raise ValidationError("Write the biography text.")
     db.add(ContributorDescription(contributor_id=person.id, title=(title or "").strip()[:255] or None,
                                   html_text=html_from_text(text_value), is_active=True))
@@ -174,7 +178,7 @@ def update_description(db: Session, actor: Account, person: Contributor, desc_id
     desc = db.get(ContributorDescription, desc_id)
     if desc is None or desc.contributor_id != person.id:
         raise ValidationError("That biography section is not on this person.")
-    if not (text_value or "").strip():
+    if richtext.is_empty(text_value):
         raise ValidationError("Write the biography text, or hide the section instead.")
     desc.title, desc.html_text, desc.is_active = (title or "").strip()[:255] or None, html_from_text(text_value), active
     audit(db, actor, "contributor.update_biography", "contributor", person.id, after={"section": desc_id})

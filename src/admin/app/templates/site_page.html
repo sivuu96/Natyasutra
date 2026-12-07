@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}{{ site_page.name }}{% endblock %}
+{% block content %}
+{% call ui.back() %}<p><a href="/site/pages">&larr; Pages and SEO</a></p>{% endcall %}
+<h1>{{ site_page.name }}</h1>
+<p class="lead">A page of the site, at <code>{{ site_page.path }}</code></p>
+<form method="post" action="/site/pages/{{ site_page.id }}" class="stack card">
+  {{ ui.csrf_input() }}
+  <div class="two-up">
+    <div class="field"><label for="name">Name</label>
+      <input id="name" name="name" value="{{ site_page.name }}" maxlength="120" required></div>
+    <div class="field"><label for="path">Address on the site</label>
+      <input id="path" name="path" value="{{ site_page.path }}" maxlength="190" required>
+      <p class="hint">Starts with /. Change it only if the site's address for this page changes.</p></div>
+  </div>
+  {{ ui.seo_fields(site_page.meta_title, site_page.meta_description, site_page.share_image_key or '') }}
+  <div class="field"><label for="sort_order">Order in the list</label>
+    <input id="sort_order" name="sort_order" type="number" min="0" max="9999" value="{{ site_page.sort_order }}"></div>
+  {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save</button> {{ ui.save_back() }}</div>{% endif %}
+</form>
+{% if 'programme.update' in perms %}
+<h2>Take it off this list</h2>
+<p class="muted">For a page the site no longer has. Only its search-engine text here is removed.</p>
+{{ ui.post_button('/site/pages/' ~ site_page.id ~ '/delete', 'Take off the list', 'btn-danger', 'Take ' ~ site_page.name ~ ' off this list? Its search-engine text here is removed.') }}
+{% endif %}
+{% endblock %}

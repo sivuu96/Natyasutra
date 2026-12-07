@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}Pages and SEO{% endblock %}
+{% block content %}
+<h1>Pages and SEO</h1>
+<p class="lead">What Google shows for each page of the site, and the picture shown when a page is shared on WhatsApp or Facebook.</p>
+<p class="muted">These are the pages that are not one class, album, article or person. Each class, album, article, product, art form, programme, guru and artist has its own on its own page here in the admin.</p>
+{% if pages %}
+<table class="table">
+  <thead><tr><th>Page</th><th>Address on the site</th><th>Title for search engines</th><th>Description</th><th>Share picture</th></tr></thead>
+  <tbody>{% for p in pages %}
+    <tr><td><a href="/site/pages/{{ p.id }}"><strong>{{ p.name }}</strong></a></td>
+      <td><code>{{ p.path }}</code></td>
+      <td>{{ p.meta_title or '' }}{% if not p.meta_title %}<span class="muted">Not set</span>{% endif %}</td>
+      <td>{% if p.meta_description %}<span class="badge badge-ready">Set</span>{% else %}<span class="muted">Not set</span>{% endif %}</td>
+      <td>{% if p.share_image_key %}<span class="badge badge-ready">Set</span>{% else %}<span class="muted">Not set</span>{% endif %}</td></tr>
+  {% endfor %}</tbody>
+</table>
+{% else %}{{ ui.empty('No pages yet.') }}{% endif %}
+{% if 'programme.update' in perms %}
+<details class="card" id="add">
+  <summary>Add a page</summary>
+  <form method="post" action="/site/pages/new" class="stack">
+    {{ ui.csrf_input() }}
+    <label for="name">Name</label><input id="name" name="name" maxlength="120" required placeholder="Gita Govinda">
+    <label for="path">Address on the site</label><input id="path" name="path" maxlength="190" required placeholder="/gita-govinda">
+    <p class="hint">The part after the site's name, starting with /.</p>
+    <div class="actions"><button class="btn-primary" type="submit">Add page</button></div>
+  </form>
+</details>
+{% endif %}
+{% endblock %}

@@ -17,6 +17,7 @@
   </select>
   <p class="hint">Only YouTube videos can be added. Vimeo videos are paid: they go in a class.</p>
   {% endif %}
+  {% if ctype.kind == 'album' %}{{ ui.latest_tick(values) }}{% endif %}
   {% if ctype.kind == 'category' %}
   <label for="category_id">Topic</label>
   <select id="category_id" name="category_id" required><option value="">Choose</option>

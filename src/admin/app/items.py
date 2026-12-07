@@ -7,7 +7,6 @@ helpers for the parts they share with everything else.
 
 from __future__ import annotations
 
-import html
 import re
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -15,6 +14,7 @@ from datetime import datetime
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from app import richtext
 from app.content import VISIBILITY_LABELS, ValidationError, log_change, require_choice, require_text
 from app.models import (
     Account, Article, Collection, ContentSection, Contributor, CouponItem, DimCategory, DimLanguage,
@@ -44,9 +44,12 @@ COLLECTION_TYPES: dict[str, CollectionType] = {
     "album": CollectionType("album", "Music album", "Music", "/music", ("track", "audio"), "track",
                             priced=True, dates_label="Release window", category_domain="music",
                             default_role="artist", intro="Albums with their tracks, artists and prices."),
-    "gallery": CollectionType("gallery", "Gallery", "Galleries", "/galleries", ("photo", "video"),
-                              "photo or video", dates_label="Event dates", category_domain="dance",
-                              intro="Picture and video galleries from performances and events."),
+    "photo_gallery": CollectionType("photo_gallery", "Photo gallery section", "Photo gallery", "/photo-gallery",
+                                    ("photo",), "photo", dates_label="Event dates", category_domain="dance",
+                                    intro="Sections of the Photo gallery, such as an event or a set of mudras."),
+    "video_gallery": CollectionType("video_gallery", "Video gallery section", "Video gallery", "/video-gallery",
+                                    ("video",), "video", dates_label="Event dates", category_domain="dance",
+                                    intro="Sections of the Video gallery: YouTube videos and Instagram reels."),
     "project": CollectionType("project", "Project", "Projects", "/collections", None, "item",
                               intro="Productions, such as Gita Govindam. Artist fees are paid as payouts."),
     "collection": CollectionType("collection", "Collection", "Collections", "/collections", None, "item",
@@ -181,21 +184,20 @@ def _section_type_id(db: Session, code: str = "description") -> int | None:
 
 
 def html_from_text(text_value: str) -> str:
-    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", (text_value or "").strip()) if p.strip()]
-    return "".join(f"<p>{html.escape(p).replace(chr(10), '<br>')}</p>" for p in paragraphs)
+    """What was typed in a rich-text box (or plain text), cleaned to the formatting allowed."""
+    return richtext.clean(text_value)
 
 
 def text_from_html(value: str | None) -> str:
-    text_value = re.sub(r"</p>\s*<p>", "\n\n", value or "")
-    text_value = re.sub(r"<br\s*/?>", "\n", text_value)
-    return html.unescape(re.sub(r"<[^>]+>", "", text_value)).strip()
+    """The words of rich text (for history and checks)."""
+    return richtext.plain(value)
 
 
 def description_text(db: Session, item_id: int) -> str:
     type_id = _section_type_id(db)
     section = db.execute(select(ContentSection).where(
         ContentSection.item_id == item_id, ContentSection.section_type_id == type_id)).scalars().first()
-    return text_from_html(section.html_text) if section else ""
+    return richtext.clean(section.html_text) if section else ""
 
 
 def set_description(db: Session, item_id: int, text_value: str) -> None:
@@ -226,33 +228,12 @@ SECTION_TYPE = "extra"
 
 
 def section_text(value: str | None) -> str:
-    """The editable text of a section's HTML. Bullets become "- " lines, links "text (address)"."""
-    text_value = value or ""
-    text_value = re.sub(r'<a\s[^>]*href="([^"]+)"[^>]*>(.*?)</a>',
-                        lambda m: m.group(2) if m.group(1) in m.group(2) else f"{m.group(2)} ({m.group(1)})",
-                        text_value, flags=re.I | re.S)
-    text_value = re.sub(r"<li[^>]*>", "\n- ", text_value, flags=re.I)
-    text_value = re.sub(r"<(ul|ol)[^>]*>", "\n\n", text_value, flags=re.I)
-    text_value = re.sub(r"</(ul|ol|p)>", "\n\n", text_value, flags=re.I)
-    text_value = re.sub(r"<br\s*/?>", "\n", text_value, flags=re.I)
-    text_value = html.unescape(re.sub(r"<[^>]+>", "", text_value)).replace("\xa0", " ")
-    lines = [line.rstrip() for line in text_value.splitlines()]
-    text_value = "\n".join(line for line in lines if line.strip() not in ("-", "•"))
-    return re.sub(r"\n{3,}", "\n\n", text_value).strip()
+    """A section's text for its rich-text box."""
+    return richtext.clean(value)
 
 
 def section_html(text_value: str) -> str:
-    blocks = []
-    for block in re.split(r"\n\s*\n", (text_value or "").strip()):
-        lines = [line.rstrip() for line in block.splitlines() if line.strip()]
-        if not lines:
-            continue
-        if all(line.lstrip().startswith(("- ", "• ")) for line in lines):
-            blocks.append("<ul>" + "".join(f"<li>{html.escape(line.lstrip()[2:].strip())}</li>" for line in lines)
-                          + "</ul>")
-        else:
-            blocks.append("<p>" + "<br>".join(html.escape(line) for line in lines) + "</p>")
-    return "".join(blocks)
+    return richtext.clean(text_value)
 
 
 def sections(db: Session, item_id: int) -> list[ContentSection]:
@@ -276,7 +257,9 @@ def save_section(db: Session, item: Item, actor: Account, section_id: int | None
                  text_value: str | None, level=None) -> bool:
     """Add a section (section_id None) or change one. Returns whether anything changed."""
     heading = require_text(title, "Heading", 255)
-    body = require_text(text_value, "Section text", 20000)
+    body = require_text(text_value, "Section text", 40000)
+    if richtext.is_empty(body):
+        raise ValidationError("Please write the section text.")
     level = 2 if str(level or "").strip() == "2" else 1
     if section_id is None:
         type_id = _section_type_id(db, SECTION_TYPE)
@@ -297,9 +280,9 @@ def save_section(db: Session, item: Item, actor: Account, section_id: int | None
     if (section.heading_level or 1) != level:
         changed["heading size"] = (HEADING_LEVELS[section.heading_level or 1], HEADING_LEVELS[level])
         section.heading_level = level
-    if section_text(section.html_text) != body.replace("\r\n", "\n").strip():
-        changed["section text"] = (section_text(section.html_text), body)
-        section.html_text = section_html(body)
+    if richtext.clean(section.html_text) != richtext.clean(body):
+        changed["section text"] = (richtext.plain(section.html_text), richtext.plain(body))
+        section.html_text = richtext.clean(body)
     if changed:
         log_change(db, item, actor, changed)
     db.commit()
@@ -342,7 +325,7 @@ def update_basics(db: Session, item: Item, actor: Account, form, extra: dict | N
     short = require_text(form.get("short_description"), "Short description", 500, required=False)
     visibility = require_choice(form.get("visibility"), VISIBILITY_LABELS, "who can see it")
     has_description = "description" in form
-    description = require_text(form.get("description"), "Description", 20000, required=False) if has_description else None
+    description = require_text(form.get("description"), "Description", 40000, required=False) if has_description else None
 
     changed = dict(extra or {})
     for name, value in (("title", title), ("short_description", short or None), ("visibility", visibility)):
@@ -351,9 +334,10 @@ def update_basics(db: Session, item: Item, actor: Account, form, extra: dict | N
             setattr(item, name, value)
     if has_description:
         before = description_text(db, item.id)
+        description = richtext.clean(description)
         if before != description:
             set_description(db, item.id, description)
-            changed["description"] = (before, description)
+            changed["description"] = (richtext.plain(before), richtext.plain(description))
     db.flush()
     log_change(db, item, actor, changed)
     db.commit()

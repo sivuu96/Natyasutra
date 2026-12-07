@@ -205,6 +205,19 @@ teacher at all.
 *Asking:* the decisions in the Held table, and confirming video 3 as test data. The rest are content tasks for
 the team, done in the admin. *Affects:* the two load scripts and their reports.
 
+### D. A loader bug, not fixed yet (found 2026-12-07)
+
+`typed_names` in `db/legacy_rules.py` splits a typed teacher field ("A, B and C") into names. Its pattern was
+meant to split on the word "and" (a word boundary, backslash b, on each side), but the file holds backspace
+characters instead of the word boundaries, so it
+never splits on "and": "Guru A and Guru B" stays one name, and that free class's teachers may not be matched to
+gurus or artists. It splits on commas, `&`, `/` and `;` as it should. It is used by the second load
+(`migrate_legacy_rest.py`, free classes' teachers).
+
+Not fixed on purpose: fixing it changes which names a load matches, so it should be decided and tested before
+the production load. *Asking:* fix it (and re-run the class-teachers repair on dev to see the difference)?
+*Affects:* `db/legacy_rules.py`, `db/migrate_legacy_rest.py`, `db/repair_class_teachers.py`.
+
 ## Across all phases
 
 1. **Real order history.** The legacy dump has no rows in `tb_purchase_new`, `tb_purchase_items` or

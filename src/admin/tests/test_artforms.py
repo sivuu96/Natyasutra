@@ -64,7 +64,7 @@ def test_saving_an_art_form_renames_its_page_and_hiding_keeps_it_on_its_classes(
                                              "sort_order": "3", "is_active": ""})
     page = artforms.page_of(db, form.id)
     assert (page.title, page.slug, page.short_description) == ("Manipuri dance", "manipuri-dance", "From Manipur")
-    assert items.description_text(db, page.id) == "Para one."
+    assert items.description_text(db, page.id) == "<p>Para one.</p>"
     assert not form.is_active and form.sort_order == 3
     assert all(c.id != form.id for _, cats in svc.class_categories(db) for c in cats)
     assert [i.id for i, _, _ in artforms.classes_of(db, form.id)] == [cls.id]  # the class keeps it

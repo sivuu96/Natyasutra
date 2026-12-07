@@ -38,8 +38,9 @@
   <p class="hint">The last part of the page's address, for example kathak.</p>
   <label for="short_description">Short description (shown on cards, up to 500 characters)</label>
   <textarea id="short_description" name="short_description" rows="2" maxlength="500">{{ item.short_description or '' }}</textarea>
-  <label for="description">About the art form (plain text. Leave a blank line between paragraphs.)</label>
-  <textarea id="description" name="description" rows="10" maxlength="20000">{{ description }}</textarea>
+  <label for="description">About the art form</label>
+  <textarea id="description" name="description" rows="10" data-rich>{{ description }}</textarea>
+  {{ ui.seo_fields(item.meta_title, item.meta_description) }}
   {% endif %}
   <div class="two-up">
     <div class="field"><label for="sort_order">Order in lists</label>

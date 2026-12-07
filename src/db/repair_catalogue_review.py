@@ -5,8 +5,12 @@ class "India: Our Heritage, Our Pride") into free video playlists, deletes the N
 gives live items the date they went live on the old site, publishes the teacher and artist pages
 that were public, gives each class trailer its YouTube link, makes the old site's long pages
 articles with headings, fills the Latest list from the old site's What's new, gives programmes their old web
-addresses and hides old leftover art forms and programmes. Needs 020_catalogue_review.sql,
-021_second_review.sql and 022_programme_addresses.sql applied first (db/migrate.py; the deploy does it). A second run changes nothing. One transaction.
+addresses and hides old leftover art forms and programmes, gives gurus, artists and programmes
+the old site's search-engine title and description, puts the gallery sections in the old site's order,
+gives the video gallery's Instagram reels their links, and gives music categories their old web
+addresses and search-engine text. Needs 020_catalogue_review.sql, 021_second_review.sql,
+022_programme_addresses.sql, 023_third_review.sql and 024_dance_music_galleries.sql applied first
+(db/migrate.py; the deploy does it). A second run changes nothing. One transaction.
 
 Usage (from the src/ folder):
     LEGACY_DATABASE_URL=... DATABASE_URL=... python db/repair_catalogue_review.py
