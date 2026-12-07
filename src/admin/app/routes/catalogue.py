@@ -16,7 +16,7 @@ from app import classes as classes_svc
 from app.content import STATUS_LABELS, ValidationError
 from app.db import get_db
 from app.forms import Field, parse, values_from
-from app.models import Account, Collection, DimArticleType, Item, Order, OrderItem, RatingReview
+from app.models import Account, Collection, DimArticleType, Item, Latest, Order, OrderItem, RatingReview
 from app.web import (
     FormData, flash, go_back, int_or_none, not_found, page, paginate, posted, redirect, require, run,
 )
@@ -647,7 +647,7 @@ def _ctype(kind: str) -> items.CollectionType:
 
 
 def _collection_list(request, db, me, kinds: tuple[str, ...], title: str, path: str, q: str, status: str, kind: str, p,
-                     without_free: bool = False):
+                     without_free: bool = False, latest_only: bool = False):
     stmt = (select(Item, Collection).join(Collection, Collection.item_id == Item.id)
             .where(Item.deleted_at.is_(None), Collection.kind.in_((kind,) if kind in kinds else kinds)))
     free_count = 0
@@ -662,6 +662,8 @@ def _collection_list(request, db, me, kinds: tuple[str, ...], title: str, path: 
         stmt = stmt.where(Item.title.like(f"%{q.strip()}%"))
     if status:
         stmt = stmt.where(Item.status == status)
+    if latest_only:  # albums ticked "Show in Latest" (the rows carry no Latest tag)
+        stmt = stmt.where(Item.id.in_(select(Latest.item_id)))
     paged = paginate(db, stmt.order_by(Item.updated_at.desc(), Item.id.desc()), p, scalars=False)
     ids = [i.id for i, _ in paged.rows] or [0]
     from app.models import Membership
@@ -669,15 +671,16 @@ def _collection_list(request, db, me, kinds: tuple[str, ...], title: str, path: 
                              .where(Membership.collection_item_id.in_(ids)).group_by(Membership.collection_item_id)).all())
     return page(request, "collections_list.html", me=me, paged=paged, counts=counts, q=q, status=status,
                 kind=kind, kinds=kinds, title=title, path=path, types=items.COLLECTION_TYPES, free_count=free_count,
-                latest_ids=latest.ids(db) if "album" in kinds else set(),
+                latest=latest_only, latest_filter="album" in kinds,
                 summaries=pricing.price_summaries(db, [i.id for i, c in paged.rows
                                                       if items.COLLECTION_TYPES[c.kind].priced]))
 
 
 @router.get("/music", response_class=HTMLResponse)
-def music_list(request: Request, q: str = "", status: str = "", p: str = "1", me: Account = Depends(require(VIEW)),
-               db: Session = Depends(get_db)):
-    return _collection_list(request, db, me, ("album",), "Music", "/music", q, status, "album", p, without_free=True)
+def music_list(request: Request, q: str = "", status: str = "", p: str = "1", latest: str = "",
+               me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+    return _collection_list(request, db, me, ("album",), "Music", "/music", q, status, "album", p, without_free=True,
+                            latest_only=latest == "1")
 
 
 # ---------- the Photo gallery and the Video gallery (app/galleries.py) ----------

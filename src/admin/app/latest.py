@@ -76,10 +76,6 @@ def state(db: Session, item: Item) -> dict:
             "why_not": _why_not(item, row, publishing.india_now())}
 
 
-def ids(db: Session) -> set[int]:
-    return set(db.execute(select(Latest.item_id)).scalars())
-
-
 def never_published(db: Session, item: Item) -> bool:
     """Never published, scheduled or unpublished before."""
     if item.status == "published":

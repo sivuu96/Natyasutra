@@ -276,3 +276,16 @@ def test_the_lists_credited_on_number_matches_the_artists_tab(db, refs, admin, c
     db.commit()
     assert people.credit_counts(db, [person.id]) == {person.id: 1}
     assert "Old Duplicate" not in client.get(f"/people/{person.id}?tab=work").text
+
+
+def test_the_albums_list_finds_albums_in_latest_without_a_tag_on_the_row(db, refs, admin, client):
+    from app import latest
+    shown, other = make_collection(db, admin, "album", "Veena Melodies"), make_collection(db, admin, "album", "Flute Ragas")
+    latest.set_shown(db, admin, db.get(Item, shown.id), True)
+    page = client.get("/music").text
+    assert "Veena Melodies" in page and "Flute Ragas" in page and 'name="latest"' in page
+    assert 'title="Ticked: Show in Latest"' not in page  # no Latest tag on any row
+    ticked = client.get("/music?latest=1").text
+    assert "Veena Melodies" in ticked and "Flute Ragas" not in ticked
+    assert re.search(r'name="latest" value="1"\s+checked', ticked)
+    assert other.id
