@@ -110,6 +110,7 @@ def effective_permissions(db: Session, account_id: int, superadmin: bool | None 
 # of its own after Music, so a new section shows here with no code change.
 AREA = "@area:"
 OTHER_AREAS = "@other-areas"
+FREE_AREAS = "@free-areas"  # one "<section> videos" link per active class section, under Free
 VIEW = "programme.view"
 
 
@@ -136,19 +137,21 @@ NAV: list[tuple[str, list[NavLink]]] = [
         NavLink("Music classes", AREA + "music", VIEW),
     ]),
     (OTHER_AREAS, []),
+    ("Free", [
+        NavLink("Free videos", FREE_AREAS, VIEW),
+        NavLink("Music albums", "/free/albums", VIEW),
+    ]),
     ("Gallery", [
         NavLink("Photo gallery", "/photo-gallery", VIEW),
         NavLink("Video gallery", "/video-gallery", VIEW),
     ]),
     ("Content", [
-        NavLink("Free", "/free", VIEW),
         NavLink("Articles and pages", "/articles", VIEW),
         NavLink("Products", "/products", VIEW),
         NavLink("Collections and projects", "/collections", VIEW),
-        NavLink("Media library", "/media", VIEW),
     ]),
     ("People", [
-        NavLink("Gurus and artists", "/people", VIEW),
+        NavLink("Artists", "/people", VIEW),
         NavLink("Customers", "/customers", "customer.view"),
     ]),
     ("Sales", [
@@ -185,7 +188,7 @@ NAV: list[tuple[str, list[NavLink]]] = [
 ]
 # The groups that are always open; the others fold shut unless you are in them (or opened them).
 # A class section's own group (Beyond Dance) is one of the main ones too: see main_groups().
-MAIN_GROUPS = ("", "Dance", "Music", "Gallery")
+MAIN_GROUPS = ("", "Dance", "Music", "Free", "Gallery")
 
 
 def main_groups(nav: list[tuple[str, list[NavLink]]]) -> set[str]:
@@ -193,10 +196,13 @@ def main_groups(nav: list[tuple[str, list[NavLink]]]) -> set[str]:
                                if any(link.path.startswith("/classes/section/") for link in links)}
 
 
-def class_areas(db: Session) -> list[tuple[str, str]]:
+def class_areas(db: Session) -> list[tuple[str, str, str]]:
+    """(code, label, what its things are called: "classes", or "series" in Beyond Dance, short label) of each
+    active section."""
     from app.models import DimClassArea
     return [tuple(r) for r in db.execute(
-        select(DimClassArea.code, DimClassArea.label).where(DimClassArea.is_active.is_(True))
+        select(DimClassArea.code, DimClassArea.label, DimClassArea.item_noun_plural, DimClassArea.short_label)
+        .where(DimClassArea.is_active.is_(True))
         .order_by(DimClassArea.sort_order, DimClassArea.label)).all()]
 
 
@@ -213,18 +219,27 @@ def _allowed(link: NavLink, perms: set[str], areas: dict[str, str]) -> NavLink |
     return NavLink(link.label, path, link.perm, children)
 
 
-def visible_nav(perms: set[str], areas: list[tuple[str, str]] = ()) -> list[tuple[str, list[NavLink]]]:
+def visible_nav(perms: set[str], areas: list[tuple] = ()) -> list[tuple[str, list[NavLink]]]:
     """The sidebar this admin sees: only what their policies allow, and only active class sections."""
-    by_code = dict(areas)
+    by_code = {a[0]: a[1] for a in areas}
     placed = {link.path[len(AREA):] for _, links in NAV for link in links if link.path.startswith(AREA)}
     groups = []
     for title, links in NAV:
         if title == OTHER_AREAS:
             if VIEW in perms:
-                groups += [(label, [NavLink("Classes", f"/classes/section/{code}", VIEW)])
-                           for code, label in areas if code not in placed]
+                groups += [(a[1], [NavLink((a[2] if len(a) > 2 else "classes").capitalize(),
+                                           f"/classes/section/{a[0]}", VIEW)])
+                           for a in areas if a[0] not in placed]
             continue
-        shown = [n for n in (_allowed(link, perms, by_code) for link in links) if n is not None]
+        shown = []
+        for link in links:
+            if link.path == FREE_AREAS:
+                if link.perm in perms:
+                    shown += [NavLink(f"{a[3] if len(a) > 3 else a[1]} videos", f"/free/{a[0]}", link.perm) for a in areas]
+                continue
+            allowed = _allowed(link, perms, by_code)
+            if allowed is not None:
+                shown.append(allowed)
         if shown:
             groups.append((title, shown))
     return groups

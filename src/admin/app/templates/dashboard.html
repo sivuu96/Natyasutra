@@ -33,11 +33,11 @@
     <p class="muted small">{% if m.not_live %}{{ m.not_live }} album{{ 's' if m.not_live != 1 }} not live yet{% else %}Every album is live{% endif %}{% if pillars.music_classes %} · {{ pillars.music_classes.classes }} live music class{{ 'es' if pillars.music_classes.classes != 1 }}{% endif %}</p>
     <p class="pillar-links"><a href="/music/categories">Categories</a>{% if 'programme.update' in perms %}<a href="/music/new">Add an album</a>{% endif %}</p>
   </section>
-  {% for code, label, o in pillars.others %}
+  {% for code, label, o, noun in pillars.others %}
   <section class="card pillar minor" aria-labelledby="p-{{ code }}">
-    <h2 id="p-{{ code }}">{{ label }} <a class="small" href="/classes/section/{{ code }}">All classes</a></h2>
+    <h2 id="p-{{ code }}">{{ label }} <a class="small" href="/classes/section/{{ code }}">All {{ noun }}</a></h2>
     <div class="pillar-numbers">
-      {{ num(o.classes + o.workshops, 'classes', '/classes/section/' ~ code ~ '?status=published') }}
+      {{ num(o.classes + o.workshops, noun, '/classes/section/' ~ code ~ '?status=published') }}
       {{ num(o.videos, 'videos') }}
     </div>
     {% if o.not_live %}<p class="muted small">{{ o.not_live }} not live yet</p>{% endif %}

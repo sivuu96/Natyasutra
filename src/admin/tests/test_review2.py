@@ -115,6 +115,6 @@ def test_a_free_album_is_listed_only_under_free_and_free_lists_playlists_only(db
     sign_in(client, "anitha@invis.in")
     music = client.get("/music").text
     assert "Paid Album" in music and "Free Album" not in music
-    assert "Free Album" in client.get("/free?tab=albums").text
-    dance = client.get("/free?tab=dance").text
+    assert "Free Album" in client.get("/free/albums").text
+    dance = client.get("/free/dance").text
     assert f"/playlists/{playlist.id}?tab=members" in dance and "Search videos" not in dance

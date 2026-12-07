@@ -74,6 +74,10 @@ def ref_lists(db: Session | None = None) -> dict[str, RefList]:
                   help="Lower case. dance, music and culture exist already. A new word starts a new kind: add "
                        "its categories under Categories and dance forms, choosing it as 'Used for'."),
             Field("category_label", "What a category is called", required=True, max=40, placeholder="Yoga style"),
+            Field("item_noun", "What one of its things is called", required=True, max=40, placeholder="class",
+                  help="Lower case: class for Dance, series for Beyond Dance. Shown as \"Add a ...\"."),
+            Field("item_noun_plural", "What several are called", required=True, max=40, placeholder="classes",
+                  help="Lower case: classes, series. Shown in the sidebar and on Home."),
             Field("audio_download_after_days", "Days after buying before practice audio can be downloaded", "int",
                   required=True, placeholder="14",
                   help="The usual rule for this section's classes. A class can have its own on its Audio tab."),
@@ -138,6 +142,9 @@ def list_counts(db: Session) -> dict[str, int]:
 
 def save_ref(db: Session, actor: Account, spec: RefList, row, data: dict):
     if spec.model is DimClassArea:
+        for key in ("item_noun", "item_noun_plural"):
+            if data.get(key):
+                data[key] = data[key].strip().lower()
         for key, what in (("code", "The code"), ("category_domain", "The kind of category")):
             if data.get(key):
                 data[key] = data[key].strip().lower()

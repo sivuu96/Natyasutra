@@ -37,7 +37,7 @@
       {% if not loop.last %}<button class="btn" type="submit" formaction="/items/{{ item.id }}/members/move" name="direction" value="down" title="Move down">↓</button>{% endif %}
       <input type="hidden" name="member_id" value="{{ member.id }}">
       <button class="btn-danger" type="submit" formaction="/items/{{ item.id }}/members/remove" formnovalidate
-              onclick="return confirm({{ ('Take this ' ~ ctype.member_noun ~ ' out of the section? It stays in the media library.')|tojson|forceescape }});">Remove</button>
+              onclick="return confirm({{ ('Take this ' ~ ctype.member_noun ~ ' out of the section?')|tojson|forceescape }});">Remove</button>
     </div>
     {% endif %}
   </form>

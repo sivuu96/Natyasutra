@@ -119,7 +119,9 @@ jobs:
                       "page_made_a_section", "latest_from_old_site", "programme_address_set", "leftover_hidden",
                       "person_seo_from_old_site", "programme_seo_from_old_site",
                       "gallery_order_from_old_site", "gallery_reel_link_from_old_site",
-                      "music_category_address_from_old_site", "music_category_seo_from_old_site"):
+                      "music_category_address_from_old_site", "music_category_seo_from_old_site",
+                      "people_merged", "dance_artists_from_old_site", "music_artists_from_old_site",
+                      "culture_artists_from_old_site", "veteran_gurus_from_old_site"):
               assert counts.get(key), f"the second load loaded no {key}"
           PY
           # It must refuse to run twice.

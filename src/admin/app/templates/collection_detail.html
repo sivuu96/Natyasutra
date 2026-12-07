@@ -3,8 +3,8 @@
 {% import "_item_tabs.html" as t with context %}
 {% block title %}{{ item.title }}{% endblock %}
 {% block content %}
-{% call ui.back() %}{% if collection.kind == 'video_playlist' %}<p><a href="/free{{ '?tab=' ~ area.code if area else '' }}">&larr; Free</a></p>
-{% elif free_album %}<p><a href="/free?tab=albums">&larr; Free music albums</a></p>
+{% call ui.back() %}{% if collection.kind == 'video_playlist' %}<p><a href="/free{{ '/' ~ area.code if area else '' }}">&larr; Free {{ area.short_label|lower ~ ' videos' if area else '' }}</a></p>
+{% elif free_album %}<p><a href="/free/albums">&larr; Free music albums</a></p>
 {% elif ctype.kind in ('photo_gallery', 'video_gallery') %}<p><a href="{{ ctype.path }}">&larr; {{ ctype.plural }}</a></p>
 {% else %}<p><a href="{{ ctype.path }}">&larr; All {{ ctype.plural|lower }}</a></p>{% endif %}{% endcall %}
 <div class="heading-row">
@@ -62,7 +62,7 @@
     records correct.</p>
   {% else %}
   <p><strong>Delete</strong> is for a {{ noun }} that should not exist. Nothing depends on it.
-    It disappears from the admin and the site. Its {{ 'tracks and videos' if noun == 'album' else 'videos' }} stay in the media library.</p>
+    It disappears from the admin and the site. Its {{ 'tracks and videos' if noun == 'album' else 'videos' }} are kept.</p>
   <div>{{ ui.post_button(ctype.path ~ '/' ~ item.id ~ '/delete', 'Delete this ' ~ noun, 'btn-danger',
          'Delete "' ~ item.title ~ '"? It will disappear from the admin and the site.') }}</div>
   {% endif %}
@@ -83,7 +83,7 @@
       {% if 'programme.update' in perms %}
       <td class="nowrap">{% if not loop.first %}{{ ui.post_button('/music/' ~ item.id ~ '/videos/' ~ video.id ~ '/move', '↑', 'btn', '', {'direction': 'up'}) }}{% endif %}
         {% if not loop.last %}{{ ui.post_button('/music/' ~ item.id ~ '/videos/' ~ video.id ~ '/move', '↓', 'btn', '', {'direction': 'down'}) }}{% endif %}</td>
-      <td>{{ ui.post_button('/music/' ~ item.id ~ '/videos/' ~ video.id ~ '/remove', 'Remove', 'btn-danger', 'Remove this video from the album? It stays in the media library.') }}</td>
+      <td>{{ ui.post_button('/music/' ~ item.id ~ '/videos/' ~ video.id ~ '/remove', 'Remove', 'btn-danger', 'Remove this video from the album? The video itself is kept.') }}</td>
       {% endif %}</tr>
   {% endfor %}</tbody>
 </table>

@@ -75,14 +75,15 @@
 {% endif %}
 
 {% if tab == 'gurus' %}
-<h2>Gurus</h2>
-<p class="muted">Gurus and artists who have {{ category.label }} among their art forms. Add or take it away on the person's
-  page, on its Dance forms tab.</p>
+<h2>Artists</h2>
+<p class="muted">Artists whose main art form is {{ category.label }}. Change it on the artist's page.</p>
 {% if gurus %}
-<table class="table"><tbody>{% for g in gurus %}
-  <tr><td><a href="/people/{{ g.id }}?tab=forms">{{ g.display_name }}</a></td><td>{{ g.contributor_type|capitalize }}</td></tr>
+<table class="table"><thead><tr><th>Artist</th><th>Level</th><th>Page</th></tr></thead><tbody>{% for g, level in gurus %}
+  <tr><td><a href="/people/{{ g.id }}">{{ g.display_name }}</a>{% if not g.can_be_chosen %} <span class="small muted">Can't be chosen</span>{% endif %}</td>
+    <td>{{ GURU_LEVELS[level][0] if level in GURU_LEVELS else '—' }}</td>
+    <td><span class="badge badge-{{ guru_states[g.id].state }}">{{ guru_states[g.id].label }}</span></td></tr>
 {% endfor %}</tbody></table>
-{% else %}{{ ui.empty('No gurus have this art form yet.') }}{% endif %}
+{% else %}{{ ui.empty('No artist has this as their main art form yet.') }}{% endif %}
 {% endif %}
 </section>
 <aside class="class-side">

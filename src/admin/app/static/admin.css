@@ -308,3 +308,13 @@ fieldset.seo legend { padding: 0 0.3rem; }
 /* Music categories: groups with their categories under them */
 .table tr.row-group td { background: #faf5ef; }
 .table td.indent { padding-left: 2rem; }
+
+/* Artists: kinds of artist on a person's page, and the add form */
+.kind-box { border-top: 1px solid var(--line, #e5e1da); padding-top: .75rem; }
+.kind-box:first-of-type { border-top: 0; }
+.level-help { display: grid; grid-template-columns: max-content 1fr; gap: .2rem .9rem; margin: .4rem 0 0; font-size: .85rem; color: var(--muted, #6b645b); }
+.level-help dt { font-weight: 600; }
+.level-help dd { margin: 0; }
+div.indent { padding-left: 1.6rem; }
+fieldset.stack { border: 0; padding: 0; margin: 0; }
+fieldset.stack legend { font-weight: 600; margin-bottom: .4rem; }

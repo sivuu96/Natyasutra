@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui with context %}
-{% block title %}Media library{% endblock %}
+{% block title %}Videos, tracks and pictures{% endblock %}
 {% block content %}
 <div class="heading-row">
-  <div><h1>Media library</h1><p class="lead">Every video, music track, photo and document, wherever it is used.</p></div>
-  {% if 'programme.update' in perms %}<a class="btn-primary" href="/media/new">Add by link</a>{% endif %}
+  <div><h1>Videos, tracks and pictures</h1><p class="lead">Every one, to find and check. To add one, go where it is
+    used: a class's Videos or Audio tab, an album's Tracks, a gallery section, an item's Images.</p></div>
 </div>
 <form method="get" class="filters">
   <div><label for="q">Search by title or link</label><input id="q" name="q" type="search" value="{{ q }}"></div>

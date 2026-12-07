@@ -190,7 +190,7 @@ def test_sections_workshops_and_free_each_list_their_own(db, refs):
 
     nav = client.get("/").text
     assert 'href="/classes/section/dance"' in nav and 'href="/classes/section/music"' in nav
-    assert 'href="/workshops"' in nav and 'href="/free"' in nav and ">Music<" in nav
+    assert 'href="/workshops"' in nav and 'href="/free/albums"' in nav and ">Music<" in nav
     assert 'href="/latest"' not in nav  # Latest is a tick box on each class now, not a page
 
     dance_page = client.get("/classes/section/dance").text
@@ -204,10 +204,10 @@ def test_sections_workshops_and_free_each_list_their_own(db, refs):
     assert "Navarasa Workshop" in hybrid and "Dance As An Education" not in hybrid
     assert "Navarasa" not in client.get("/workshops?type=webinar").text
 
-    free = client.get("/free?tab=music").text
+    free = client.get("/free/music").text
     assert "Carnatic Vocal" in free and "Free music albums" not in free
-    assert "Free music albums" in client.get("/free?tab=albums").text
-    assert "Carnatic Vocal" not in client.get("/free?tab=dance").text
+    assert "Free music albums" in client.get("/free/albums").text
+    assert "Carnatic Vocal" not in client.get("/free/dance").text
 
     assert client.get(f"/classes/{workshop.id}").text.count('class="current" aria-current="page">Workshops<') == 1
     assert client.get("/classes/section/yoga").status_code == 404
@@ -307,7 +307,7 @@ def test_a_section_switched_off_leaves_the_sidebar_but_its_classes_keep_it(db, r
     home = client.get("/").text
     assert "/classes/section/music" not in home and "/classes/section/dance" in home
     free = client.get("/free").text
-    assert "/free?tab=music" not in free and "/free?tab=albums" in free
+    assert "/free/music" not in free and "/free/albums" in free
     details = client.get(f"/classes/{cls.id}").text
     assert "Music classes (not shown in the sidebar)" in details
     client.post(f"/classes/{cls.id}/details", data={

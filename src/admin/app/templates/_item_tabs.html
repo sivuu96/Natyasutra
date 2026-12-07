@@ -3,7 +3,7 @@
 
 {% macro images_tab(item) -%}
 <h2>Images</h2>
-<p class="muted">The cover shows on cards and the item's page. The share image is used when someone shares the link. Images come from the media library, or from a link.</p>
+<p class="muted">The cover shows on cards and the item's page. The share image is used when someone shares the link.</p>
 {% if images %}
 <table class="table">
   <thead><tr><th>Where it shows</th><th>Image</th><th>Description</th><th></th></tr></thead>
@@ -11,10 +11,9 @@
   {% for link, media_item, media in images %}
     <tr>
       <td>{{ label(IMAGE_ROLES, link.role) }}</td>
-      <td>{% if media.external_ref %}<a href="{{ media.external_ref }}" target="_blank" rel="noopener">{{ media_item.title }}</a>{% else %}{{ media_item.title }}{% endif %}
-        <br><a class="small" href="/media/{{ media_item.id }}">Open in the library</a></td>
+      <td>{% if media.external_ref %}<a href="{{ media.external_ref }}" target="_blank" rel="noopener">{{ media_item.title }}</a>{% else %}{{ media_item.title }}{% endif %}</td>
       <td>{{ media.alt_text or '—' }}</td>
-      <td>{% if 'programme.update' in perms %}{{ ui.post_button('/items/' ~ item.id ~ '/images/remove', 'Remove', 'btn-danger', 'Remove this image from here? The file stays in the library.', {'media_id': media_item.id, 'role': link.role}) }}{% endif %}</td>
+      <td>{% if 'programme.update' in perms %}{{ ui.post_button('/items/' ~ item.id ~ '/images/remove', 'Remove', 'btn-danger', 'Remove this image from here?', {'media_id': media_item.id, 'role': link.role}) }}{% endif %}</td>
     </tr>
   {% endfor %}
   </tbody>
@@ -22,10 +21,9 @@
 {% else %}{{ ui.empty('No images yet.') }}{% endif %}
 
 {% if 'programme.update' in perms %}
-<div class="two-up">
-<form method="post" action="/items/{{ item.id }}/images/add" class="card stack">
+<form method="post" action="/items/{{ item.id }}/images/add" class="card stack narrow-form">
   {{ ui.csrf_input() }}
-  <h3>Add from a link</h3>
+  <h3>Add an image</h3>
   <label for="img-role">Where it shows</label>
   <select id="img-role" name="role">{% for k, v in IMAGE_ROLES.items() if k != 'audio' %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
   <label for="img-url">Image link (https://…)</label>
@@ -34,23 +32,6 @@
   <input id="img-alt" name="alt_text" maxlength="255" required>
   <div class="actions"><button class="btn-primary" type="submit">Add image</button></div>
 </form>
-<div class="card stack">
-  <h3>Add from the library</h3>
-  <form method="get" class="filters">
-    <input type="hidden" name="tab" value="images">
-    <div><label for="img-q">Search photos</label><input id="img-q" name="q" type="search" value="{{ image_q }}"></div>
-    <button class="btn" type="submit">Search</button>
-  </form>
-  {% for media_item, media in image_choices %}
-    <form method="post" action="/items/{{ item.id }}/images/add" class="inline-row">
-      {{ ui.csrf_input() }}<input type="hidden" name="media_id" value="{{ media_item.id }}">
-      <span class="grow">{{ media_item.title }}</span>
-      <select name="role" aria-label="Where it shows">{% for k, v in IMAGE_ROLES.items() if k != 'audio' %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
-      <button class="btn" type="submit">Add</button>
-    </form>
-  {% else %}<p class="muted">No photos match.</p>{% endfor %}
-</div>
-</div>
 {% endif %}
 {%- endmacro %}
 
@@ -75,12 +56,12 @@
   {{ ui.csrf_input() }}
   <div><label for="cr-person">Person</label>
     <select id="cr-person" name="contributor_id" required><option value="">Choose</option>
-    {% for p in all_people %}<option value="{{ p.id }}">{{ p.display_name }} ({{ label(CONTRIBUTOR_TYPES, p.contributor_type) }})</option>{% endfor %}</select></div>
+    {% for p in all_people %}{% set ks = (people_kinds or {}).get(p.id, []) %}<option value="{{ p.id }}">{{ p.display_name }}{% if ks %} ({{ ks|map(attribute='area.short_label')|join(', ') }}){% elif p.contributor_type == 'producer' %} (Producer){% endif %}</option>{% endfor %}</select></div>
   <div><label for="cr-role">Credited as</label>
     <select id="cr-role" name="role_id" required>{% for r in roles %}<option value="{{ r.id }}">{{ r.label }}</option>{% endfor %}</select></div>
   <button class="btn-primary" type="submit">Add credit</button>
 </form>
-<p class="muted">Not in the list? <a href="/people/new">Add a guru or artist</a> first.</p>
+<p class="muted">Not in the list? <a href="/people/new">Add an artist</a> first.</p>
 {% endif %}
 {%- endmacro %}
 
@@ -275,6 +256,19 @@
 
 {% if not read_only and 'programme.update' in perms %}
 <h2>Add a {{ ctype.member_noun }}</h2>
+{% if ctype.member_types %}
+<form method="post" action="/items/{{ item.id }}/members/new" class="card stack">
+  {{ ui.csrf_input() }}
+  <div class="two-up">
+    <div class="field"><label for="nm-title">Title</label><input id="nm-title" name="title" maxlength="255" required></div>
+    <div class="field"><label for="nm-url">{{ 'YouTube link' if ctype.member_types[0] == 'video' else 'Link to the ' ~ ctype.member_noun ~ ' file' }} (https://…)</label><input id="nm-url" name="url" type="url" required></div>
+  </div>
+  <p class="hint">It goes at the end, and is live with the {{ ctype.label|lower }}.</p>
+  <div class="actions"><button class="btn-primary" type="submit">Add {{ ctype.member_noun }}</button></div>
+</form>
+{% endif %}
+{% if ctype.member_types %}<details class="card"{% if member_q %} open{% endif %}>
+  <summary>Or use a {{ ctype.member_noun }} that is already in NatyaSutra</summary>{% endif %}
 <form method="get" class="filters">
   <input type="hidden" name="tab" value="members">
   <div><label for="mq">Search by title</label><input id="mq" name="q" type="search" value="{{ member_q }}"></div>
@@ -284,10 +278,11 @@
 <table class="table"><tbody>
   {% for a in addable %}
     <tr><td>{{ a.title }}</td><td>{{ kind_label(a.kind) }}</td>
-      <td>{{ ui.post_button('/items/' ~ item.id ~ '/members/add', 'Add', 'btn-primary', '', {'member_id': a.id}) }}</td></tr>
+      <td>{{ ui.post_button('/items/' ~ item.id ~ '/members/add', 'Add here', 'btn' if ctype.member_types else 'btn-primary', '', {'member_id': a.id}) }}</td></tr>
   {% endfor %}
 </tbody></table>
-{% else %}<p class="muted">Nothing matches. Add {{ ctype.member_noun }}s to the <a href="/media/new">media library</a> first.</p>{% endif %}
+{% else %}<p class="muted">Nothing matches.</p>{% endif %}
+{% if ctype.member_types %}</details>{% endif %}
 {% endif %}
 {%- endmacro %}
 

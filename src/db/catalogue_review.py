@@ -47,6 +47,17 @@
    none yet. The video gallery's Instagram reels, which the first load could not read (embed markup,
    not a link), get their reel's link (source 'instagram'). Each music category gets its old web
    address (tb_music_category.filename), description and search-engine text, where none is set yet.
+13. Artists (fifth review, 2026-12-07). Everyone is an artist, of one or more kinds, one per section:
+   Dance, Music, Beyond Dance. The two people the old site kept twice (as a guru and as a music artist:
+   SAME_PERSON) become one: credits, categories, links, bank and revenue rows move to the guru record,
+   empty profile fields are filled from the other, its "About" text moves switched off, and the other
+   record points to the kept one (merged_into_id). Then, once, while no artist has a kind: a guru is a
+   Dance artist (unless their only categories are Beyond Dance topics and hidden leftovers), a person
+   with Beyond Dance topics a Beyond Dance artist, a music artist a Music artist. Their main dance form,
+   music category or topic is set where they have exactly one (shown, in use); otherwise it is left
+   for the team. Dance artists marked senior on the old site (tb_guru_basics.sernior_artist) are
+   Veteran Gurus, the others Contemporary Gurus. Producers and the old site's "other artists"
+   (tb_other_artist: people paid for class music) are given no kind: the team chooses.
 4. Published dates. Everything live gets the date it went live on the old site (published_on, or
    added_on where that is all there is). Where the old site has no date, it stays empty and the
    admin shows "date not known": no date is invented.
@@ -224,7 +235,8 @@ def publish_people(legacy: Connection, target: Connection, counts: Counter) -> N
         for row in _rows(legacy, f"SELECT id, status, added_on FROM {table} WHERE status = 1"):
             counts["person_page_published"] += target.execute(text(
                 "UPDATE usr_contributors SET profile_status = 'published', published_from = :d "
-                "WHERE legacy_table = :t AND legacy_id = :i AND profile_status = 'draft'"),
+                "WHERE legacy_table = :t AND legacy_id = :i AND profile_status = 'draft' "
+                "AND merged_into_id IS NULL"),
                 {"d": r.legacy_datetime(row["added_on"]), "t": table, "i": int(row["id"])}).rowcount
 
 
@@ -505,6 +517,85 @@ def galleries_and_music(legacy: Connection, target: Connection, counts: Counter)
                            {"d": about, "i": row["id"]})
 
 
+# The old site kept these people twice, as a guru and as a music artist: (merged away, kept), by old table and id.
+SAME_PERSON = (
+    (("tb_music_artist", 6), ("tb_guru_basics", 31)),   # Dr Deepti Omchery Bhalla
+    (("tb_music_artist", 18), ("tb_guru_basics", 18)),  # Dr Rajashree Warrier
+)
+# Tables that point at a person, and how a merge moves them. Rows that would clash with one the kept
+# person already has (same album and role, same category, same login) stay with the record merged away.
+PERSON_TABLES = ("cnt_item_contributor", "usr_contributor_categories", "usr_contributor_links", "usr_contributor_social_links",
+                 "usr_bank_accounts", "rev_split_rule_line", "rev_revenue_line", "rev_payout")
+PROFILE_FIELDS = ("short_bio", "website", "email", "mobile", "whatsapp", "address", "profile_image_key", "banner_image_key",
+                  "share_image_key", "portfolio_key", "meta_title", "meta_description")
+
+
+def _person(target: Connection, table: str, legacy_id: int) -> int | None:
+    return target.execute(text("SELECT id FROM usr_contributors WHERE legacy_table = :t AND legacy_id = :i"),
+                          {"t": table, "i": legacy_id}).scalar()
+
+
+def merge_people(target: Connection, gone: int, kept: int, counts: Counter) -> None:
+    for table in PERSON_TABLES:
+        target.execute(text(f"UPDATE IGNORE {table} SET contributor_id = :k WHERE contributor_id = :g"), {"k": kept, "g": gone})
+    # its own "About" text moves too, switched off: the kept page already has a biography
+    target.execute(text("UPDATE usr_contributor_descriptions SET contributor_id = :k, is_active = 0 WHERE contributor_id = :g"),
+                   {"k": kept, "g": gone})
+    columns = {row[0] for row in target.execute(text("SHOW COLUMNS FROM usr_contributor_profiles"))}
+    fields = [f for f in PROFILE_FIELDS if f in columns]
+    other = target.execute(text(f"SELECT {', '.join(fields)} FROM usr_contributor_profiles WHERE contributor_id = :g"),
+                           {"g": gone}).mappings().first()
+    if other:
+        if not target.execute(text("SELECT 1 FROM usr_contributor_profiles WHERE contributor_id = :k"), {"k": kept}).first():
+            target.execute(text("INSERT INTO usr_contributor_profiles (contributor_id) VALUES (:k)"), {"k": kept})
+        for field in fields:
+            if other[field]:
+                target.execute(text(f"UPDATE usr_contributor_profiles SET {field} = :v WHERE contributor_id = :k "
+                                    f"AND ({field} IS NULL OR {field} = '')"), {"v": other[field], "k": kept})
+    target.execute(text("UPDATE usr_contributors SET merged_into_id = :k, status = 'inactive', profile_status = 'draft' "
+                        "WHERE id = :g"), {"k": kept, "g": gone})
+    counts["people_merged"] += 1
+
+
+def artist_kinds(legacy: Connection, target: Connection, counts: Counter) -> None:
+    for (gone_table, gone_id), (kept_table, kept_id) in SAME_PERSON:
+        gone, kept = _person(target, gone_table, gone_id), _person(target, kept_table, kept_id)
+        if gone and kept and not target.execute(text("SELECT merged_into_id FROM usr_contributors WHERE id = :g"),
+                                                {"g": gone}).scalar():
+            merge_people(target, gone, kept, counts)
+    if target.execute(text("SELECT 1 FROM usr_contributor_area")).first():
+        return  # kinds are set once, so the team's own choices are never undone
+    areas = {row["category_domain"]: row["id"] for row in _rows(target, "SELECT id, category_domain FROM dim_class_area")}
+    senior = {int(row["id"]) for row in _rows(legacy, "SELECT id FROM tb_guru_basics WHERE sernior_artist = 'y'")}
+    people = _rows(target, "SELECT id, contributor_type, legacy_table, legacy_id FROM usr_contributors "
+                           "WHERE merged_into_id IS NULL AND contributor_type <> 'producer' "
+                           "AND (legacy_table IS NULL OR legacy_table <> 'tb_other_artist')")
+    for person in people:
+        found: dict[str, list[int]] = defaultdict(list)
+        for row in _rows(target, "SELECT d.id, d.domain, d.is_active AS shown, cc.is_active AS used FROM usr_contributor_categories cc "
+                                 "JOIN dim_category d ON d.id = cc.category_id WHERE cc.contributor_id = :c", c=person["id"]):
+            if row["shown"] and row["used"]:
+                found[row["domain"]].append(row["id"])
+        kinds = set(found)
+        if person["contributor_type"] == "guru" and not kinds:
+            kinds.add("dance")  # a guru with no dance form yet is still a dance artist
+        if person["legacy_table"] == "tb_music_artist" and "music" not in kinds:
+            kinds.add("music")
+        for domain in sorted(kinds):
+            if domain not in areas:
+                continue
+            choices = sorted(set(found.get(domain, [])))
+            level = None
+            if domain == "dance":
+                level = "veteran" if (person["legacy_table"] == "tb_guru_basics" and person["legacy_id"] in senior) else "contemporary"
+            target.execute(text("INSERT INTO usr_contributor_area (contributor_id, area_id, main_category_id, guru_level) "
+                                "VALUES (:c, :a, :m, :l)"),
+                           {"c": person["id"], "a": areas[domain], "m": choices[0] if len(choices) == 1 else None, "l": level})
+            counts[f"{domain}_artists_from_old_site"] += 1
+            if level == "veteran":
+                counts["veteran_gurus_from_old_site"] += 1
+
+
 def free_classes_left(target: Connection) -> int:
     """Classes still priced free (a class is never free). Reported, never changed here."""
     return target.execute(text(
@@ -552,6 +643,9 @@ def apply(legacy: Connection, target: Connection) -> Counter:
     if not target.execute(text("SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() "
                                "AND table_name = 'dim_category' AND column_name = 'slug'")).first():
         raise RuntimeError("The gallery and music category columns are missing. Run db/migrate.py first (024).")
+    if not target.execute(text("SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE() "
+                               "AND table_name = 'usr_contributor_area'")).first():
+        raise RuntimeError("The artist kinds table is missing. Run db/migrate.py first (025).")
     counts: Counter = Counter()
     move_class_audio(legacy, target, counts)
     unlink_deleted_audio(target, counts)
@@ -567,4 +661,5 @@ def apply(legacy: Connection, target: Connection) -> Counter:
     art_forms_and_programmes(legacy, target, counts)
     seo_from_old_site(legacy, target, counts)
     galleries_and_music(legacy, target, counts)
+    artist_kinds(legacy, target, counts)
     return +counts  # only what changed

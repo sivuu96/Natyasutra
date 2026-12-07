@@ -2,7 +2,7 @@
 {% import "_ui.html" as ui with context %}
 {% block title %}{{ item.title }}{% endblock %}
 {% block content %}
-{% call ui.back() %}<p><a href="/media">&larr; Media library</a></p>{% endcall %}
+{% call ui.back() %}<p><a href="/media">&larr; Videos, tracks and pictures</a></p>{% endcall %}
 <h1>{{ item.title }}</h1>
 <p class="lead">{{ label(MEDIA_TYPES, media.media_type) }} · {{ label(MEDIA_SOURCES, media.source) }} · {{ ui.item_badge(item) }}
   {% if media.external_ref %} · <a href="{{ media.external_ref }}" target="_blank" rel="noopener">Open the link</a>{% endif %}</p>

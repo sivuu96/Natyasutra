@@ -110,7 +110,7 @@ FastAPI, the web framework, reads these labels at startup and builds a lookup ta
 |---|---|---|
 | `/`, `/search`, `/login`, `/login/code`, `/logout`, `/confirm` | `main.py` | Home (what needs you today), search, sign-in, confirming it's you |
 | `/classes`, `/music`, `/photo-gallery`, `/video-gallery`, `/collections`, `/products`, `/articles`, `/media`, `/items/{id}/...` | `routes/catalogue.py` | Everything that is shown or sold, with tabs for details, contents, prices, images, people, categories, sales, reviews and history |
-| `/people`, `/customers` | `routes/people.py` | Gurus and artists (profile, biography, dance forms, bank, site login) and customers (profile, orders, access, activity) |
+| `/people`, `/customers` | `routes/people.py` | Artists by kind (profile and kinds, biography, credits, bank, site login) and customers (profile, orders, access, activity) |
 | `/orders`, `/access`, `/coupons`, `/shipments`, `/carts` | `routes/sales.py` | Orders, offline sales, refunds, access, coupons, parcels |
 | `/revenue`, `/revenue/rules`, `/payouts` | `routes/money.py` | The revenue split, split rules, payouts |
 | `/reviews`, `/feedback`, `/certificates` | `routes/community.py` | Review moderation, replying to feedback |
@@ -495,9 +495,9 @@ Prefixes group the tables: `usr_` people and access, `cnt_` content, `dim_` fixe
 | File | Tables | Used by the admin app today |
 |---|---|---|
 | [db/ddl/001_auth.sql](db/ddl/001_auth.sql) | `usr_accounts`, `usr_account_roles`, `usr_login_pins`, `log_login_attempts`, `usr_contributors`, `usr_contributor_links`, `log_admin_actions` | Accounts, roles, codes, sign-in log, contributors, admin changes |
-| [db/ddl/002_content.sql](db/ddl/002_content.sql) | `dim_*` (languages, categories, levels, track types, article types, contributor roles, attribute keys, section types), `cnt_item` and its detail tables (`cnt_collection`, `cnt_media`, `cnt_article`, `cnt_membership`, sections, subtitles, media links, contributors, categories, prices, tags, attributes, stats), `log_content_changes` | All of it: Catalogue pages, Media library, Settings > Lists |
+| [db/ddl/002_content.sql](db/ddl/002_content.sql) | `dim_*` (languages, categories, levels, track types, article types, contributor roles, attribute keys, section types), `cnt_item` and its detail tables (`cnt_collection`, `cnt_media`, `cnt_article`, `cnt_membership`, sections, subtitles, media links, contributors, categories, prices, tags, attributes, stats), `log_content_changes` | All of it: Catalogue pages, Settings > Lists |
 | [db/ddl/003_seed.sql](db/ddl/003_seed.sql) | Rows for the fixed lists | Settings > Lists |
-| [db/ddl/004_people.sql](db/ddl/004_people.sql) | Customer profiles, interests, contributor profiles, biographies, social links, dance forms, bank accounts | Customers, Gurus and artists |
+| [db/ddl/004_people.sql](db/ddl/004_people.sql) | Customer profiles, interests, contributor profiles, biographies, social links, dance forms, bank accounts | Customers, Artists |
 | [db/ddl/005_access_control.sql](db/ddl/005_access_control.sql), [006](db/ddl/006_access_seed.sql), [015](db/ddl/015_admin_permissions.sql) | Permissions, policies and who holds them | Admins and policies, every permission check |
 | [db/ddl/007_commerce.sql](db/ddl/007_commerce.sql) | Products, carts, orders and their lines, payments, status history, access (`txn_entitlement`), coupons, delivery addresses, shipments | Products, Orders, Access, Coupons, Shipments, Carts |
 | [db/ddl/008_revenue.sql](db/ddl/008_revenue.sql) | Deduction heads, split rules, revenue per sale, payouts | Revenue, Split rules, Payouts |
@@ -513,6 +513,7 @@ Prefixes group the tables: `usr_` people and access, `cnt_` content, `dim_` fixe
 | [db/ddl/022_programme_addresses.sql](db/ddl/022_programme_addresses.sql) | A programme's web address (`dim_level.slug`), kept from the old site's listing pages | Programmes |
 | [db/ddl/023_third_review.sql](db/ddl/023_third_review.sql) | Culture renamed Beyond Dance; Latest loses its hand-set order (newest first by `added_at`); search-engine title, description and share picture for gurus and artists and for programmes (whose description becomes long text); the site's fixed pages and their search-engine text (`cnt_site_page`) | Beyond Dance, a class's Latest card, a guru's Profile, Programmes, Pages and SEO |
 | [db/ddl/024_dance_music_galleries.sql](db/ddl/024_dance_music_galleries.sql) | Galleries split into Photo gallery and Video gallery sections (`photo_gallery`, `video_gallery`) with their order (`cnt_collection.sort_order`); Instagram as a video source; a music category's web address, search-engine text and share picture (`dim_category`); the two gallery pages in `cnt_site_page` | Photo gallery, Video gallery, Music > Categories, Pages and SEO |
+| [db/ddl/025_artists.sql](db/ddl/025_artists.sql) | Kinds of artist (`usr_contributor_area`: one row per section an artist works in, with their main category and, for dance, their guru level); a person merged into another (`usr_contributors.merged_into_id`); what a section calls its things (`dim_class_area.item_noun`, "series" in Beyond Dance); Music's list named "Music category" | Artists, a class section's list and Add form |
 
 `cnt_item` is the one table every piece of content has a row in (a class or course, a video
 or track, an article, a product), with its kind, slug, title, status
@@ -575,9 +576,10 @@ are in `db/class_sections.py`; the second load runs them at its end, and
 **The sidebar and Home follow Dance and Music (2026-12-07).** NatyaSutra is first Dance and Music, so
 the sidebar (`perms.NAV`) leads with them: Dance (Dance classes, with Art forms and Programmes under it;
 Workshops), Music (Albums, with Categories under it; Music classes when that section is on), Beyond
-Dance, Gallery (Photo gallery, Video gallery), then Content, People, Sales, Money, Community, Insights,
+Dance (its Series), Free (each section's free videos, and Music albums), Gallery (Photo gallery, Video
+gallery), then Content, People (Artists, Customers), Sales, Money, Community, Insights,
 Site and Settings. A page's sub-pages show under it only while you are in that part, as in Shopify or
-WordPress, so the sidebar stays short as it grows. Dance, Music, Beyond Dance and Gallery are always
+WordPress, so the sidebar stays short as it grows. Dance, Music, Beyond Dance, Free and Gallery are always
 open; the other groups fold shut unless you are in them, and stay as you left them (`admin.js`). The
 link lit up is the one whose address is the longest start of the page's (`web.nav_current`). Home
 leads with what is live: Dance (classes, videos, practice audios; workshops and what is not live yet
@@ -586,7 +588,8 @@ in small type), Music (albums, tracks) and each other section (`reports.section_
 
 **Class sections are data, not code.** The sidebar lists every active row of `dim_class_area`: Dance
 classes in Dance, Music classes in Music, and any other (Beyond Dance, or one added later) as a group of
-its own. A superadmin adds a section (say, Yoga classes) in Settings > Lists > Class
+its own. Each section says what its things are called (`item_noun`): Dance has classes, Beyond Dance
+has series, and the sidebar, list, Add form and Home use that word. A superadmin adds a section (say, Yoga classes) in Settings > Lists > Class
 sections, with the kind of category its classes use, and it appears in the sidebar, in Free and in the
 class form at once. Workshops and webinars are a class's format, listed together under Workshops
 whatever their section.
@@ -597,8 +600,26 @@ Vimeo and only buyers watch them. Its only free part is its trailers: the class'
 many as it needs. So in a class a video is a trailer exactly when it is on YouTube; there is nothing
 to tick, and `cnt_membership.is_preview` is kept in step with the video's source for the site.
 Free content is free videos on YouTube, grouped in free video playlists, each in a section; a
-playlist takes only YouTube videos. Free lists a section's free videos and playlists, plus any free
-workshop or webinar; and free albums, whose current price is free.
+playlist takes only YouTube videos. Free is its own sidebar group, always open: one page per active
+section (`/free/{code}`: its free playlists, plus any free workshop or webinar) and one for free albums
+(`/free/albums`, whose current price is free). Old `/free?tab=` links redirect.
+
+**Artists.** Everyone is an artist (`app/people.py`). "Guru" is the live site's word for a dance
+artist. An artist is one or more kinds, one per section (`usr_contributor_area`): a Dance artist, a
+Music artist, a Beyond Dance artist, and a kind for any section added later. Each kind has the
+artist's main category from that section's list (their main dance form, music category or topic:
+only the main one is shown), and a dance artist has a level: Veteran Guru, Contemporary Guru or Art
+Practitioner. Producers (companies) are their own kind (`contributor_type` 'producer'; the loader's
+'guru' and 'artist' values are kept but not shown). "Can be chosen" (`status`) says whether they can be
+picked as a teacher (a class's teacher is an artist of its section's kind) or credited on new work;
+their page's Live state is apart. A record merged into another (`merged_into_id`) is not listed, and
+its address leads to the one kept. The old per-artist category list (`usr_contributor_categories`)
+stays in the database as a hint for choosing the main one.
+
+**No separate media library.** Videos, audio, tracks and pictures are added where they are used: a
+class's Videos and Audio tabs, an album's Tracks, a playlist's Videos, a gallery section, an item's
+Images (title and link; it is live with what it is in). `/media` stays as a list to find and check
+them, reached from search and Insights, not from the sidebar.
 
 **Publishing.** Saving never publishes. Every item on the site has a Publish card (`app/publishing.py`):
 Publish now, Schedule for a date and time, or Unpublish; teacher and artist pages too (their own
@@ -689,7 +710,7 @@ page's title.
 on its own sidebar page (`app/artforms.py`). An art form (Kathak, Odissi...) is a `dim_category` row
 of domain `dance` inside the top-level "Dance" row, plus its public page: the `cnt_collection` of kind
 `category` pointing at it, with its text, sections (banner text, mudra, quote), pictures and publish
-state. `/art-forms/{id}` shows both as one thing, with its classes and gurus (`usr_contributor_categories`);
+state. `/art-forms/{id}` shows both as one thing, with its classes and the artists whose main art form it is;
 the page's address under Collections redirects there, and Collections lists only topic pages
 (Ayurveda, Heritage...). A new art form gets its page at once, Not live. A programme (Beginners,
 Master Class, Padam/Javeli...) is a `dim_level` row, one per class, with the address of its old
@@ -717,7 +738,13 @@ Once, on 2026-12-07, it gives programmes their old addresses and order and hides
 (above). The third review (2026-12-07) copies the old site's search-engine text for gurus, artists and
 programmes where it is empty here. The fourth review (2026-12-07) puts the gallery sections in the old
 site's order, gives the video gallery's Instagram reels their links (the first load could not read the
-embed markup), and gives music categories their old addresses and search-engine text.
+embed markup), and gives music categories their old addresses and search-engine text. The fifth review
+(2026-12-07) merges the two people the old site kept twice (as a guru and as a music artist: Dr Deepti
+Omchery Bhalla and Dr Rajashree Warrier) into their guru record, and, once, sorts everyone into kinds:
+gurus are Dance artists (unless they only have Beyond Dance topics), people with Beyond Dance topics
+Beyond Dance artists, music artists Music artists; the main category is set where they had exactly one,
+and the old site's senior artists are Veteran Gurus, the other dance artists Contemporary Gurus.
+Producers and the old "other artists" (people paid for class music) are left for the team.
 
 The rules behind both loads are in `studio/docs/content-model.md`, section 6.
 

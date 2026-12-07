@@ -10,7 +10,7 @@
   <div>
     <h1>{{ item.title }}</h1>
     <p class="lead">{{ ui.item_badge(item) }} &nbsp; {{ price_summary }}{% if teacher %} · {{ teacher.display_name }}{% endif %}
-      · {{ area.short_label if area else 'No section' }} {{ format_labels[collection.format]|lower }}{% if collection.delivery_mode %}, {{ mode_labels[collection.delivery_mode]|lower }}{% endif %}
+      · {{ area.short_label if area else 'No section' }} {{ area.item_noun if (area and collection.format == 'class') else format_labels[collection.format]|lower }}{% if collection.delivery_mode %}, {{ mode_labels[collection.delivery_mode]|lower }}{% endif %}
       {% if is_free %}<span class="badge badge-ready">Free</span>{% endif %}</p>
   </div>
 </div>
@@ -48,6 +48,7 @@
     <div class="field"><label for="teacher_id">Teacher</label>
       <select id="teacher_id" name="teacher_id"><option value="">Not chosen yet</option>
         {% for p in options.teachers %}<option value="{{ p.id }}" {% if teacher and teacher.id == p.id %}selected{% endif %}>{{ p.display_name }}</option>{% endfor %}
+        {% if teacher and teacher.id not in options.teachers|map(attribute='id')|list %}<option value="{{ teacher.id }}" selected>{{ teacher.display_name }} (can't be chosen now)</option>{% endif %}
       </select></div>
     <div class="field"><label for="level_id">Programme</label>
       <select id="level_id" name="level_id"><option value="">Not chosen yet</option>
@@ -140,7 +141,7 @@
           <input name="title" value="{{ v.item.title }}" maxlength="255" aria-label="Video title">
           <button class="btn" type="submit">Save</button>
         </form>
-        <a class="small" href="/media/{{ v.item.id }}">Open in the library</a>
+        <a class="small" href="/media/{{ v.item.id }}">Its details</a>
       </td>
       <td>{% if v.is_trailer %}<span class="badge badge-ready">Trailer</span> <span class="muted small">YouTube, free</span>
           {% elif v.source == 'vimeo' %}Lesson <span class="muted small">Vimeo, paid</span>
@@ -222,7 +223,7 @@
       <td class="nowrap">{% if 'programme.update' in perms %}
         {% if not loop.first %}{{ ui.post_button('/classes/' ~ item.id ~ '/audio/' ~ a.id ~ '/move', '↑', 'btn', '', {'direction': 'up'}) }}{% endif %}
         {% if not loop.last %}{{ ui.post_button('/classes/' ~ item.id ~ '/audio/' ~ a.id ~ '/move', '↓', 'btn', '', {'direction': 'down'}) }}{% endif %}{% endif %}</td>
-      <td>{% if 'programme.update' in perms %}{{ ui.post_button('/classes/' ~ item.id ~ '/audio/' ~ a.id ~ '/remove', 'Remove from class', 'btn-danger', 'Remove this audio from the class? The file stays in the library.') }}{% endif %}</td>
+      <td>{% if 'programme.update' in perms %}{{ ui.post_button('/classes/' ~ item.id ~ '/audio/' ~ a.id ~ '/remove', 'Remove', 'btn-danger', 'Remove this audio from here? The file itself is kept.') }}{% endif %}</td>
     </tr>
   {% endfor %}
   </tbody>
@@ -243,21 +244,31 @@
 </form>
 
 <h2>Add audio</h2>
-<form method="get" action="/classes/{{ item.id }}" class="filters">
-  <input type="hidden" name="tab" value="audio">
-  <div><label for="aq">Search for an audio file by title</label><input id="aq" name="q" type="search" value="{{ audio_q }}"></div>
-  <button class="btn" type="submit">Search</button>
+<form method="post" action="/classes/{{ item.id }}/audio/new" class="card stack">
+  {{ ui.csrf_input() }}
+  <div class="two-up">
+    <div class="field"><label for="na-title">Title</label><input id="na-title" name="title" maxlength="255" required placeholder="Alarippu practice"></div>
+    <div class="field"><label for="na-url">Link to the audio file (https://…)</label><input id="na-url" name="url" type="url" required></div>
+  </div>
+  <p class="hint">It goes at the end, and is live with the {{ area.item_noun if area else 'class' }}.</p>
+  <div class="actions"><button class="btn-primary" type="submit">Add audio</button></div>
 </form>
-{% if addable_audio %}
-<table class="table"><tbody>
-  {% for a in addable_audio %}
-    <tr><td>{{ a.title }}</td>
-      <td>{{ ui.post_button('/classes/' ~ item.id ~ '/audio/add', 'Add to this class', 'btn-primary', '', {'audio_id': a.id}) }}</td></tr>
-  {% endfor %}
-</tbody></table>
-{% else %}
-<p class="muted">No audio matches. Try another search, or <a href="/media/new">add an audio file to the library</a>.</p>
-{% endif %}
+<details class="card">
+  <summary>Or use audio that is already in NatyaSutra</summary>
+  <form method="get" action="/classes/{{ item.id }}" class="filters">
+    <input type="hidden" name="tab" value="audio">
+    <div><label for="aq">Search by title</label><input id="aq" name="q" type="search" value="{{ audio_q }}"></div>
+    <button class="btn" type="submit">Search</button>
+  </form>
+  {% if addable_audio %}
+  <table class="table"><tbody>
+    {% for a in addable_audio %}
+      <tr><td>{{ a.title }}</td>
+        <td>{{ ui.post_button('/classes/' ~ item.id ~ '/audio/add', 'Add here', 'btn', '', {'audio_id': a.id}) }}</td></tr>
+    {% endfor %}
+  </tbody></table>
+  {% else %}<p class="muted">No audio matches.</p>{% endif %}
+</details>
 {% endif %}
 {% endif %}
 

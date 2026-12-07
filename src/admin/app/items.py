@@ -445,14 +445,6 @@ def remove_image(db: Session, item: Item, actor: Account, media_id: int, role: s
     db.commit()
 
 
-def image_choices(db: Session, q: str = "", limit: int = 30) -> list[tuple[Item, Media]]:
-    stmt = (select(Item, Media).join(Media, Media.item_id == Item.id)
-            .where(Media.media_type == "photo", Item.deleted_at.is_(None)))
-    if q.strip():
-        stmt = stmt.where(Item.title.like(f"%{q.strip()}%"))
-    return [tuple(r) for r in db.execute(stmt.order_by(Item.id.desc()).limit(limit)).all()]
-
-
 # ---------- credits ----------
 
 def credits(db: Session, item_id: int) -> list[tuple[ItemContributor, Contributor, DimRole]]:
@@ -470,7 +462,7 @@ def roles(db: Session) -> list[DimRole]:
 
 
 def contributors(db: Session, types: tuple[str, ...] | None = None) -> list[Contributor]:
-    stmt = select(Contributor).where(Contributor.status == "active")
+    stmt = select(Contributor).where(Contributor.status == "active", Contributor.merged_into_id.is_(None))
     if types:
         stmt = stmt.where(Contributor.contributor_type.in_(types))
     return list(db.execute(stmt.order_by(Contributor.display_name)).scalars())
@@ -598,6 +590,36 @@ def add_member(db: Session, collection: Item, actor: Account, item_id: int,
     db.flush()
     log_change(db, collection, actor, {"members": (None, member.title)})
     db.commit()
+
+
+def new_member(db: Session, collection: Item, actor: Account, title: str | None, url: str | None) -> Item:
+    """A new track or video made right here, from its title and link (there is no separate media library).
+    It follows its album or playlist: live with it when that is live, otherwise Not live until it is published."""
+    from app.catalogue import YOUTUBE
+    from app.publishing import india_now
+    ckind = collection_kind(db, collection.id)
+    ctype = COLLECTION_TYPES.get(ckind)
+    if ctype is None or not ctype.member_types:
+        raise ValidationError("Choose something from the list instead.")
+    title = require_text(title, "Title", 255)
+    url = (url or "").strip()
+    media_type = ctype.member_types[0]
+    if media_type == "video":
+        if not YOUTUBE.match(url):
+            raise ValidationError("Give the video's YouTube link (https://www.youtube.com/...). Free videos are on YouTube.")
+        source = "youtube"
+    else:
+        if not url.startswith("https://"):
+            raise ValidationError("Give the link to the file. It must start with https://.")
+        source = "external"
+    live = collection.status == "published"
+    member = create_item(db, actor, "media", title, status="published" if live else "draft")
+    member.published_from = india_now() if live else None
+    db.add(Media(item_id=member.id, media_type=media_type, source=source, external_ref=url[:500]))
+    db.flush()
+    log_change(db, member, actor, {"title": (None, member.title), "link": (None, url)}, action="create")
+    add_member(db, collection, actor, member.id, ctype.member_types)
+    return member
 
 
 def _membership(db: Session, collection_id: int, item_id: int) -> Membership:

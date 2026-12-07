@@ -94,7 +94,7 @@ def sidebar(client, path):
 def test_the_sidebar_groups_dance_music_and_gallery_and_opens_the_part_you_are_in(db, refs, admin, client):
     home = sidebar(client, "/")
     groups = re.findall(r'<summary class="nav-group">([^<]+)</summary>', home)
-    assert groups[:3] == ["Dance", "Music", "Gallery"]
+    assert groups[:4] == ["Dance", "Music", "Free", "Gallery"]
     assert 'href="/photo-gallery"' in home and 'href="/video-gallery"' in home
     assert 'href="/art-forms"' not in home and 'href="/music/categories"' not in home  # shut until you are in them
 
@@ -118,7 +118,7 @@ def test_another_class_section_gets_a_group_of_its_own(db, refs, admin, client):
     db.commit()
     nav = sidebar(client, "/")
     groups = re.findall(r'<summary class="nav-group">([^<]+)</summary>', nav)
-    assert groups[:4] == ["Dance", "Music", "Beyond Dance", "Gallery"]
+    assert groups[:5] == ["Dance", "Music", "Beyond Dance", "Free", "Gallery"]
     assert re.search(r'data-group="Beyond Dance"\s+open data-main', nav)  # a main part: always open
     assert 'href="/classes/section/culture"' in nav
     db.get(DimClassArea, refs["music"]).is_active = False

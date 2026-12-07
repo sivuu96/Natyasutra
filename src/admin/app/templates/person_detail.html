@@ -2,15 +2,44 @@
 {% import "_ui.html" as ui with context %}
 {% block title %}{{ person.display_name }}{% endblock %}
 {% block content %}
-{% call ui.back() %}<p><a href="/people">&larr; Gurus and artists</a></p>{% endcall %}
+{% call ui.back() %}<p><a href="/people">&larr; Artists</a></p>{% endcall %}
 <h1>{{ person.display_name }}</h1>
-<p class="lead">{{ label(CONTRIBUTOR_TYPES, person.contributor_type) }} · {{ 'Active' if person.status == 'active' else 'Inactive' }} · Page: <span class="badge badge-{{ publishing.state }}">{{ publishing.label }}</span>{% if forms %} · {{ forms|map(attribute=1)|map(attribute='label')|join(', ') }}{% endif %}</p>
+<p class="lead">{% if person.contributor_type == PRODUCER %}Producer{% else %}{% for k in kinds %}{{ kind_label(k.area) }}{% if k.main %} ({{ k.main.label }}){% endif %}{% if k.level_label %}, {{ k.level_label }}{% endif %}{{ ' · ' if not loop.last }}{% else %}No kind yet{% endfor %}{% endif %}
+  · Page: <span class="badge badge-{{ publishing.state }}">{{ publishing.label }}</span>{% if not person.can_be_chosen %} · <span class="muted">Can't be chosen</span>{% endif %}</p>
+{% if merged_from %}<p class="muted">The old site also had {{ merged_from|length }} other record{{ 's' if merged_from|length != 1 }} for this person ({{ merged_from|map(attribute='display_name')|join(', ') }}). They were merged into this one: their credits are here, and their old addresses lead here.</p>{% endif %}
 {% if tab == 'profile' %}<div class="class-layout"><section class="class-main">{% endif %}
 {% set shown = tabs|reject('equalto', 'bank')|list if not ('payout.view' in perms or 'bank_details.update' in perms) else tabs %}
 {{ ui.tabs(base, shown, tab, {'work': credited|length, 'bank': banks|length}) }}
 {% set editable = 'contributor.update' in perms %}
 
 {% if tab == 'profile' %}
+{% if person.contributor_type != PRODUCER %}
+{% set have = {} %}{% for k in kinds %}{% set _ = have.update({k.area.code: k}) %}{% endfor %}
+<form method="post" action="/people/{{ person.id }}/kinds" class="stack card" id="kinds">
+  {{ ui.csrf_input() }}
+  <h2>What kind of artist</h2>
+  <p class="hint">Tick every kind they are. For each, choose only their main art form: the one they are known for.</p>
+  {% for a in all_kinds %}{% set k = have.get(a.code) %}
+  <div class="kind-box">
+    <label class="check"><input type="checkbox" name="kind_{{ a.code }}" value="1" {% if k %}checked{% endif %} {% if not editable %}disabled{% endif %}> <strong>{{ kind_label(a) }}</strong></label>
+    <div class="two-up">
+      <div class="field"><label for="main-{{ a.code }}">Main {{ a.category_label|lower }}</label>
+        <select id="main-{{ a.code }}" name="main_{{ a.code }}" {% if not editable %}disabled{% endif %}><option value="">Not chosen yet</option>
+        {% for cid, name in main_choices.get(a.category_domain, []) %}<option value="{{ cid }}" {% if k and k.main and k.main.id == cid %}selected{% endif %}>{{ name }}</option>{% endfor %}
+        {% if k and k.main and not k.main.is_active %}<option value="{{ k.main.id }}" selected>{{ k.main.label }} (hidden)</option>{% endif %}</select>
+        {% if old_categories.get(a.category_domain) and not (k and k.main) %}<p class="hint">On the old site: {{ old_categories[a.category_domain]|join(', ') }}.</p>{% endif %}</div>
+      {% if a.code == LEVEL_AREA %}
+      <div class="field"><label for="level-{{ a.code }}">Level</label>
+        <select id="level-{{ a.code }}" name="level_{{ a.code }}" {% if not editable %}disabled{% endif %}><option value="">Not chosen yet</option>
+        {% for code, pair in GURU_LEVELS.items() %}<option value="{{ code }}" {% if k and k.level == code %}selected{% endif %}>{{ pair[0] }}</option>{% endfor %}</select></div>
+      {% endif %}
+    </div>
+    {% if a.code == LEVEL_AREA %}<dl class="level-help">{% for code, pair in GURU_LEVELS.items() %}<dt>{{ pair[0] }}</dt><dd>{{ pair[1] }}</dd>{% endfor %}</dl>{% endif %}
+  </div>
+  {% endfor %}
+  {% if editable %}<div class="actions"><button class="btn-primary" type="submit">Save</button></div>{% endif %}
+</form>
+{% endif %}
 <form method="post" action="/people/{{ person.id }}/profile" class="stack card">
   {{ ui.csrf_input() }}
   <div class="two-up">{{ ui.fields(fields, values) }}</div>
@@ -21,7 +50,7 @@
   {{ ui.seo_fields(profile_values.get('meta_title'), profile_values.get('meta_description'), profile_values.get('share_image_key') or '') }}
   {% if editable %}<div class="actions"><button class="btn-primary" type="submit">Save</button> {{ ui.save_back() }}</div>{% endif %}
 </form>
-<p class="muted">Active means they can be credited on classes and albums. Whether their page is on the site is set on the right.</p>
+<p class="muted">"Can be chosen" means they can be picked as a teacher or credited on new work. Whether their page is on the site (Live) is set on the right.</p>
 </section>
 <aside class="class-side">{{ ui.publish_card('/people/' ~ person.id ~ '/publish', '/people/' ~ person.id, publishing, [], [], 'their page', india_now, 'contributor.update', false) }}</aside>
 </div>
@@ -59,23 +88,6 @@
   <div><label for="st">Where</label><select id="st" name="social_type">{% for k, v in SOCIAL_TYPES.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
   <div><label for="su">Link</label><input id="su" name="url" type="url" required placeholder="https://"></div>
   <button class="btn-primary" type="submit">Add link</button>
-</form>
-{% endif %}
-{% endif %}
-
-{% if tab == 'forms' %}
-<h2>Dance forms</h2>
-{% if forms %}<table class="table"><thead><tr><th>Dance form</th><th>Profile video</th><th></th></tr></thead><tbody>
-  {% for link, cat in forms %}<tr><td>{{ cat.label }}</td><td>{% if link.profile_video_url %}<a href="{{ link.profile_video_url }}" target="_blank" rel="noopener">Watch</a>{% else %}—{% endif %}</td>
-    <td>{% if editable %}{{ ui.post_button('/people/' ~ person.id ~ '/forms/' ~ cat.id ~ '/remove', 'Remove', 'btn-danger') }}{% endif %}</td></tr>{% endfor %}
-</tbody></table>{% else %}<p class="muted">No dance forms listed.</p>{% endif %}
-{% if editable %}
-<form method="post" action="/people/{{ person.id }}/forms/add" class="card filters">
-  {{ ui.csrf_input() }}
-  <div><label for="fc">Dance form</label><select id="fc" name="category_id" required><option value="">Choose</option>
-    {% for c in dance_forms %}<option value="{{ c.id }}">{{ c.label }}</option>{% endfor %}</select></div>
-  <div><label for="fv">Profile video link (optional)</label><input id="fv" name="video_url" type="url" placeholder="https://"></div>
-  <button class="btn-primary" type="submit">Add</button>
 </form>
 {% endif %}
 {% endif %}

@@ -1,12 +1,25 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui with context %}
-{% block title %}Add a person{% endblock %}
+{% block title %}Add an artist{% endblock %}
 {% block content %}
-{% call ui.back() %}<p><a href="/people">&larr; Gurus and artists</a></p>{% endcall %}
-<h1>Add a guru, artist or producer</h1>
+{% call ui.back() %}<p><a href="/people">&larr; Artists</a></p>{% endcall %}
+<h1>Add an artist</h1>
 <form method="post" action="/people/new" class="stack card narrow-form">
   {{ ui.csrf_input() }}
-  {{ ui.fields(fields, values) }}
+  <label for="display_name">Name as shown on the site</label>
+  <input id="display_name" name="display_name" maxlength="255" required value="{{ values.get('display_name', '') }}">
+  <fieldset class="stack">
+    <legend>What they are</legend>
+    <label class="check"><input type="radio" name="what" value="artist" {% if not values.get('producer') %}checked{% endif %}> An artist</label>
+    <div class="indent stack">
+      <p class="hint">Tick every kind they are. A dancer who also sings is a Dance artist and a Music artist.</p>
+      {% for a in kinds %}
+      <label class="check"><input type="checkbox" name="kind" value="{{ a.code }}" {% if a.code in values.get('kinds', []) %}checked{% endif %}> {{ kind_label(a) }}</label>
+      {% endfor %}
+    </div>
+    <label class="check"><input type="radio" name="what" value="producer" {% if values.get('producer') %}checked{% endif %}> A producer (a company, such as Invis Multimedia)</label>
+  </fieldset>
   <div class="actions"><button class="btn-primary" type="submit">Add</button></div>
 </form>
+<p class="hint">Next, on their page, you choose their main art form{% if kinds|selectattr('code', 'equalto', 'dance')|list %} and, for a dance artist, their level{% endif %}.</p>
 {% endblock %}

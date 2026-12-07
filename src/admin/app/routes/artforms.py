@@ -7,7 +7,7 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
 from app import artforms as svc
-from app import items
+from app import items, people, publishing
 from app.content import ValidationError
 from app.db import get_db
 from app.models import Account
@@ -17,7 +17,7 @@ from app.web import FormData, flash, not_found, page, posted, redirect, require,
 router = APIRouter()
 VIEW, EDIT = "programme.view", "programme.update"
 ART_FORM_TABS = {"details": "Details and page text", "images": "Pictures", "classes": "Classes and workshops",
-                 "gurus": "Gurus", "history": "History"}
+                 "gurus": "Artists", "history": "History"}
 
 
 def _safe_back(raw: str | None) -> str | None:
@@ -76,6 +76,8 @@ def art_form_detail(request: Request, category_id: int, tab: str = "details", q:
         ctx["classes"] = svc.classes_of(db, category.id)
     if tab == "gurus":
         ctx["gurus"] = svc.gurus_of(db, category.id)
+        ctx["GURU_LEVELS"] = people.GURU_LEVELS
+        ctx["guru_states"] = {g.id: publishing.of_person(g) for g, _ in ctx["gurus"]}
     return page(request, "art_form.html", me=me, category=category, item=page_item, tab=tab, tabs=ART_FORM_TABS,
                 base=f"/art-forms/{category.id}", **ctx)
 

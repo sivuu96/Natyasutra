@@ -88,7 +88,29 @@ class Contributor(Base):
     status: Mapped[str] = mapped_column(String(20), default="active")
     profile_status: Mapped[str] = mapped_column(String(10), default="draft")
     published_from: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # set when this record was merged into another (the old site kept some people twice)
+    merged_into_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("usr_contributors.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+    @property
+    def can_be_chosen(self) -> bool:
+        """Whether they can be picked as a teacher or credited on new work (status active)."""
+        return self.status == "active"
+
+    @can_be_chosen.setter
+    def can_be_chosen(self, value: bool) -> None:
+        self.status = "active" if value else "inactive"
+
+
+class ContributorArea(Base):
+    """One kind an artist is: a Dance artist, a Music artist, a Beyond Dance artist (one per section).
+    main_category_id is their main dance form, music category or topic; guru_level is for dance only."""
+    __tablename__ = "usr_contributor_area"
+
+    contributor_id: Mapped[int] = mapped_column(BigId, ForeignKey("usr_contributors.id"), primary_key=True)
+    area_id: Mapped[int] = mapped_column(SmallId, ForeignKey("dim_class_area.id"), primary_key=True)
+    main_category_id: Mapped[int | None] = mapped_column(SmallId, ForeignKey("dim_category.id"), nullable=True)
+    guru_level: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
 
 class ContributorLink(Base):
@@ -154,6 +176,8 @@ class DimClassArea(Base):
     short_label: Mapped[str] = mapped_column(String(40))
     category_domain: Mapped[str] = mapped_column(String(30))
     category_label: Mapped[str] = mapped_column(String(40), default="Category")
+    item_noun: Mapped[str] = mapped_column(String(40), default="class")  # Beyond Dance: "series"
+    item_noun_plural: Mapped[str] = mapped_column(String(40), default="classes")
     audio_download_after_days: Mapped[int] = mapped_column(SmallInteger, default=14)
     sort_order: Mapped[int] = mapped_column(SmallInteger, default=0)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)

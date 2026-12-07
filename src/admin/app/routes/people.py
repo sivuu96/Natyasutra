@@ -1,8 +1,8 @@
-"""People pages: gurus, artists and producers (contributors), and customers."""
+"""People pages: artists and producers (contributors), and customers."""
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
@@ -16,39 +16,53 @@ from app.security import BankKeyMissing, bank_key_available
 from app.web import FormData, can, flash, int_or_none, not_found, page, paginate, posted, redirect, require, run
 
 router = APIRouter()
-PERSON_TABS = ("profile", "biography", "forms", "work", "bank", "login")
+PERSON_TABS = ("profile", "biography", "work", "bank", "login")
 CUSTOMER_TABS = ("profile", "orders", "access", "activity", "signins")
 
 
 # ---------- contributors ----------
 
 @router.get("/people", response_class=HTMLResponse)
-def people_list(request: Request, q: str = "", type: str = "", status: str = "", form: str = "", p: str = "1",
-                me: Account = Depends(require("programme.view")), db: Session = Depends(get_db)):
-    paged = paginate(db, svc.contributors_query(q, type, status, int_or_none(form)), p)
+def people_list(request: Request, q: str = "", kind: str = "", page_state: str = Query("", alias="page"), form: str = "",
+                p: str = "1", type: str = "", me: Account = Depends(require("programme.view")),
+                db: Session = Depends(get_db)):
+    kinds = svc.kinds(db)
+    if not kind and type in ("guru", "artist", "producer"):  # an old link
+        kind = {"guru": "dance", "artist": "music"}.get(type, svc.PRODUCER)
+    area = next((a for a in kinds if a.code == kind), None)
+    paged = paginate(db, svc.contributors_query(q, kind, page_state, int_or_none(form)), p)
     ids = [c.id for c in paged.rows]
-    return page(request, "people.html", me=me, paged=paged, people=paged.rows, q=q, type=type, status=status,
-                form=form, credits=svc.credit_counts(db, ids), forms=svc.forms_for(db, ids),
-                dance_forms=items.categories(db, "dance"), TYPES=svc.CONTRIBUTOR_TYPES)
+    choices = svc.category_choices(db)
+    return page(request, "people.html", me=me, paged=paged, people=paged.rows, q=q, kind=kind, page_state=page_state,
+                form=form, area=area, kinds=kinds, counts=svc.kind_counts(db), credits=svc.credit_counts(db, ids),
+                kinds_of=svc.kinds_of(db, ids), states={c.id: publishing.of_person(c) for c in paged.rows},
+                main_choices=(choices.get(area.category_domain, []) if area else []),
+                kind_label=svc.kind_label, PRODUCER=svc.PRODUCER, NOT_SORTED=svc.NOT_SORTED)
+
+
+def _new_page(request, db, me, values):
+    return page(request, "person_new.html", me=me, kinds=svc.kinds(db), values=values, kind_label=svc.kind_label)
 
 
 @router.get("/people/new", response_class=HTMLResponse)
-def person_new_form(request: Request, me: Account = Depends(require("contributor.update"))):
-    return page(request, "person_new.html", me=me, fields=svc.contributor_fields(),
-                values={"contributor_type": "guru", "status": "active"})
+def person_new_form(request: Request, kind: str = "", me: Account = Depends(require("contributor.update")),
+                    db: Session = Depends(get_db)):
+    return _new_page(request, db, me, {"kinds": [kind] if kind else [], "producer": kind == svc.PRODUCER})
 
 
 @router.post("/people/new")
 def person_new(request: Request, form: FormData = Depends(posted), me: Account = Depends(require("contributor.update")),
                db: Session = Depends(get_db)):
+    chosen, producer = form.getlist("kind"), form.get("what") == svc.PRODUCER
     try:
-        person = svc.create_contributor(db, me, parse(svc.contributor_fields(), form))
+        person = svc.create_contributor(db, me, form.get("display_name"), [] if producer else chosen, producer)
     except ValidationError as exc:
         db.rollback()
         flash(request, str(exc), "error")
-        return page(request, "person_new.html", me=me, fields=svc.contributor_fields(),
-                    values={key: form.get(key) for key in form.keys() if key != "csrf_token"})
-    flash(request, "Added. Fill in their profile next.")
+        return _new_page(request, db, me, {"display_name": form.get("display_name") or "", "kinds": chosen,
+                                           "producer": producer})
+    flash(request, "Added. Choose their main art form and fill in their profile next." if not producer
+          else "Added. Fill in their profile next.")
     return redirect(f"/people/{person.id}")
 
 
@@ -63,6 +77,8 @@ def _person(db, person_id) -> Contributor:
 def person_detail(request: Request, person_id: int, tab: str = "profile",
                   me: Account = Depends(require("programme.view")), db: Session = Depends(get_db)):
     person = _person(db, person_id)
+    if person.merged_into_id:  # the old site kept them twice; this record was merged into the other
+        return redirect(f"/people/{person.merged_into_id}" + (f"?tab={tab}" if tab != "profile" else ""))
     tab = tab if tab in PERSON_TABS else "profile"
     if tab == "bank" and not can(request, "payout.view") and not can(request, "bank_details.update"):
         tab = "profile"
@@ -71,7 +87,8 @@ def person_detail(request: Request, person_id: int, tab: str = "profile",
                 publishing=publishing.of_person(person), india_now=publishing.india_now(),
                 fields=svc.contributor_fields(), values=values_from(person, svc.contributor_fields()),
                 profile_fields=svc.profile_fields(), profile_values=values_from(detail["profile"], svc.profile_fields()),
-                dance_forms=items.categories(db, "dance"), SOCIAL_TYPES=svc.SOCIAL_TYPES,
+                all_kinds=svc.kinds(db), main_choices=svc.category_choices(db), GURU_LEVELS=svc.GURU_LEVELS,
+                LEVEL_AREA=svc.LEVEL_AREA, PRODUCER=svc.PRODUCER, kind_label=svc.kind_label, SOCIAL_TYPES=svc.SOCIAL_TYPES,
                 bank_ready=bank_key_available(), roles={r.id: r.label for r in items.roles(db)}, **detail)
 
 
@@ -127,19 +144,10 @@ def link_remove(request: Request, person_id: int, link_id: int, form: FormData =
                           "Link removed.")
 
 
-@router.post("/people/{person_id}/forms/add")
-def form_add(request: Request, person_id: int, form: FormData = Depends(posted),
-             me: Account = Depends(require("contributor.update")), db: Session = Depends(get_db)):
-    return _person_action(request, db, person_id, "forms", lambda p: svc.add_form(
-        db, me, p, int_or_none(form.get("category_id")), (form.get("video_url") or "").strip() or None),
-        "Dance form added.")
-
-
-@router.post("/people/{person_id}/forms/{category_id}/remove")
-def form_remove(request: Request, person_id: int, category_id: int, form: FormData = Depends(posted),
-                me: Account = Depends(require("contributor.update")), db: Session = Depends(get_db)):
-    return _person_action(request, db, person_id, "forms", lambda p: svc.remove_form(db, me, p, category_id),
-                          "Dance form removed.")
+@router.post("/people/{person_id}/kinds")
+def person_kinds(request: Request, person_id: int, form: FormData = Depends(posted),
+                 me: Account = Depends(require("contributor.update")), db: Session = Depends(get_db)):
+    return _person_action(request, db, person_id, "profile", lambda p: svc.save_kinds(db, me, p, form), "Saved.")
 
 
 @router.post("/people/{person_id}/login")

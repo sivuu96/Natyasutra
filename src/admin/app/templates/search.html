@@ -12,8 +12,8 @@
 {% else %}
 {% if found.classes %}<h2>Classes</h2><table class="table"><tbody>{% for c, teacher in found.classes %}<tr><td><a href="/classes/{{ c.id }}">{{ c.title }}</a></td><td>{{ teacher or 'No teacher yet' }}</td><td>{{ ui.item_badge(c) }}</td></tr>{% endfor %}</tbody></table>{% endif %}
 {% if found['items'] %}<h2>Music, products, articles and collections</h2><table class="table"><tbody>{% for it in found['items'] %}<tr><td><a href="{{ urls[it.id] }}">{{ it.title }}</a></td><td>{{ kind_label(it.kind) }}</td><td>{{ ui.item_badge(it) }}</td></tr>{% endfor %}</tbody></table>{% endif %}
-{% if media %}<p class="muted">Videos, tracks and images with "{{ q }}" in their title: {{ media }}. <a href="/media?q={{ q|urlencode }}">See them in the media library</a>.</p>{% endif %}
-{% if found.people %}<h2>Gurus and artists</h2><ul class="plain-list">{% for p in found.people %}<li><a href="/people/{{ p.id }}">{{ p.display_name }}</a></li>{% endfor %}</ul>{% endif %}
+{% if media %}<p class="muted">Videos, tracks and images with "{{ q }}" in their title: {{ media }}. <a href="/media?q={{ q|urlencode }}">See them</a>.</p>{% endif %}
+{% if found.people %}<h2>Artists</h2><ul class="plain-list">{% for p in found.people %}<li><a href="/people/{{ p.id }}">{{ p.display_name }}</a></li>{% endfor %}</ul>{% endif %}
 {% if found.customers %}<h2>Customers</h2><ul class="plain-list">{% for a, prof in found.customers %}<li><a href="/customers/{{ a.id }}">{{ a.email }}</a>{% if prof and prof.full_name %} · {{ prof.full_name }}{% endif %}</li>{% endfor %}</ul>{% endif %}
 {% if found.orders %}<h2>Orders</h2><ul class="plain-list">{% for o in found.orders %}<li><a href="/orders/{{ o.id }}">{{ o.order_number }}</a> · {{ label(ORDER_STATUS, o.status) }}</li>{% endfor %}</ul>{% endif %}
 {% endif %}

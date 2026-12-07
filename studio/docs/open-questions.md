@@ -218,6 +218,23 @@ Not fixed on purpose: fixing it changes which names a load matches, so it should
 the production load. *Asking:* fix it (and re-run the class-teachers repair on dev to see the difference)?
 *Affects:* `db/legacy_rules.py`, `db/migrate_legacy_rest.py`, `db/repair_class_teachers.py`.
 
+### E. Artists to check after the fifth review (2026-12-08)
+
+The repair (`db/catalogue_review.py`, step 13) sorted everyone into kinds of artist and merged the two people the
+old site kept twice. What it left for the team, in the admin under People > Artists:
+
+| What | Who | What to do |
+|---|---|---|
+| No main art form chosen: the old site listed more than one | A. Jayadevan (Flute Recital, Violin Recital); Dr Deepti Omchery Bhalla, music (Classical: Vocal, Composer); Dr Rajashree Warrier, music (Classical: Vocal, Language: Vocal); Invis, music (Instrumental, Folk); Invis, Beyond Dance (Ayurveda, Heritage, Music Video) | Open each and choose the main one. The old list shows as a hint under the box. |
+| No main art form: none on the old site | Margi Damu (music); the test records "test guru 28-12-2022", "tes test", "Loop test 10" (dance) | Choose one, or untick "Can be chosen" for the test records. |
+| No kind yet: the old site's "other artists" (`tb_other_artist`, people paid for class music, all drafts, no credits) | Ajithkumar, Neena, Mayavarma.A.A, Kannan K P, Kottakkal Madhu, Sivaprasad Nandakumar | Tick their kind. Mayavarma.A.A looks like Maya Varma and Kottakkal Madhu like the music artist of the same name: say if they should be merged (not done: not approved). |
+| Three records named "Invis" (one Dance and Beyond Dance, two music drafts that can't be chosen) | Invis | Say whether they are one, or the house producer Invis Multimedia. |
+| Merged records' own "About" text | Dr Deepti Omchery Bhalla, Dr Rajashree Warrier | Moved to the kept record's Biography tab, switched off. Show it or leave it. |
+| Levels | Every dance artist: Kalamandalam Gopi, Madhavi Mudgal and Bragha Bessell are Veteran Gurus (the old site's senior artists); everyone else is a Contemporary Guru | Change any who are Art Practitioners, or Veteran Gurus the old site didn't mark. |
+
+*Affects:* artists' pages and the teacher lists of classes (a class's teacher is an artist of its section's kind
+who can be chosen).
+
 ## Across all phases
 
 1. **Real order history.** The legacy dump has no rows in `tb_purchase_new`, `tb_purchase_items` or

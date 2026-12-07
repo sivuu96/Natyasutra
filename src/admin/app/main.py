@@ -65,11 +65,12 @@ def home(request: Request, me: Account = Depends(current_admin), db: Session = D
     recent = content.recent_changes(db, limit=10) if "programme.view" in perms else []
     pillars = None
     if "programme.view" in perms:  # NatyaSutra is first Dance and Music (2026-12-07)
-        areas = dict(request.state.class_areas)
+        areas = {a[0]: a[1] for a in request.state.class_areas}
+        nouns = {a[0]: a[2] for a in request.state.class_areas}
         pillars = {"dance": reports.section_numbers(db, "dance") if "dance" in areas else None,
                    "music": reports.music_numbers(db),
                    "music_classes": reports.section_numbers(db, "music") if "music" in areas else None,
-                   "others": [(code, label, reports.section_numbers(db, code)) for code, label in areas.items()
+                   "others": [(code, label, reports.section_numbers(db, code), nouns[code]) for code, label in areas.items()
                               if code not in ("dance", "music")]}
     return page(request, "dashboard.html", me=me, todo=reports.todo(db, perms, me.id), pillars=pillars,
                 month=reports.month_sales(db) if "report.view" in perms else None,
@@ -87,7 +88,8 @@ def search(request: Request, q: str = "", me: Account = Depends(current_admin), 
             catalogue_found = catalogue_svc.search(db, q)
             found["classes"], found["items"], media = (catalogue_found["classes"], catalogue_found["others"],
                                                        catalogue_found["media"])
-            found["people"] = list(db.execute(select(Contributor).where(Contributor.display_name.like(like))
+            found["people"] = list(db.execute(select(Contributor).where(Contributor.display_name.like(like),
+                                                                         Contributor.merged_into_id.is_(None))
                                               .order_by(Contributor.display_name).limit(20)).scalars())
         if can(request, "customer.view"):
             customers = select(AccountRole.account_id).where(AccountRole.role == "customer")

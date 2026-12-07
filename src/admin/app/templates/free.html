@@ -1,19 +1,15 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui with context %}
-{% block title %}Free {{ tab.short_label|lower if tab else "music albums" }}{% if removed %}, removed{% endif %}{% endblock %}
+{% block title %}Free {{ tab.short_label|lower ~ ' videos' if tab else "music albums" }}{% if removed %}, removed{% endif %}{% endblock %}
 {% block content %}
-<h1>Free</h1>
-<p class="lead">What visitors can watch or listen to without paying. Free videos are on YouTube, grouped in free video
-  playlists. No class is free: a Vimeo video is paid, and is watched by buying its class.</p>
+<h1>Free {{ tab.short_label|lower ~ ' videos' if tab else "music albums" }}</h1>
+<p class="lead">{% if tab %}Free videos are on YouTube, grouped in free video playlists. No {{ tab.item_noun }} is free: a Vimeo
+  video is paid, and is watched by buying its {{ tab.item_noun }}.{% else %}Music albums anyone can listen to without paying.{% endif %}</p>
 
-<nav class="segmented" aria-label="Show">
-  {% for a in sections %}<a href="/free?tab={{ a.code }}" class="{{ 'current' if tab and tab.id == a.id }}">{{ a.short_label }}</a>{% endfor %}
-  <a href="/free?tab=albums" class="{{ 'current' if not tab }}">Music albums</a>
-</nav>
-{% set here = '/free?tab=' ~ (tab.code if tab else 'albums') %}
+{% set here = '/free/' ~ (tab.code if tab else 'albums') %}
 <nav class="segmented" aria-label="Which ones">
   <a href="{{ here }}" class="{{ 'current' if not removed }}">Live and not live</a>
-  <a href="{{ here }}&amp;status=archived" class="{{ 'current' if removed }}">Removed{% if removed_count %} <span class="count count-plain">{{ removed_count }}</span>{% endif %}</a>
+  <a href="{{ here }}?status=archived" class="{{ 'current' if removed }}">Removed{% if removed_count %} <span class="count count-plain">{{ removed_count }}</span>{% endif %}</a>
 </nav>
 {% if removed %}<p class="muted">Removed from the site, and kept. Open one and publish it again to bring it back, or delete it.</p>{% endif %}
 

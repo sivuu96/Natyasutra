@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 from app import items, richtext
 from app.content import ValidationError, require_text
 from app.models import (
-    Account, Collection, Contributor, ContributorCategory, DimCategory, DimLevel, Item, ItemCategory,
+    Account, Collection, Contributor, ContributorArea, DimCategory, DimLevel, Item, ItemCategory,
 )
 from app.web import audit
 
@@ -107,10 +107,10 @@ def art_forms(db: Session, hidden: bool = False) -> list[ArtFormRow]:
         .order_by(DimCategory.sort_order, DimCategory.label)).scalars())
     ids = [c.id for c in cats]
     counts = _class_counts(db, ids)
-    gurus = dict(db.execute(select(ContributorCategory.category_id, func.count())
-                            .where(ContributorCategory.category_id.in_(ids or [0]),
-                                   ContributorCategory.is_active.is_(True))
-                            .group_by(ContributorCategory.category_id)).all())
+    gurus = dict(db.execute(select(ContributorArea.main_category_id, func.count())
+                            .join(Contributor, Contributor.id == ContributorArea.contributor_id)
+                            .where(ContributorArea.main_category_id.in_(ids or [0]), Contributor.merged_into_id.is_(None))
+                            .group_by(ContributorArea.main_category_id)).all())
     pages = {cid: item for item, cid in db.execute(
         select(Item, Collection.category_id).join(Collection, Collection.item_id == Item.id)
         .where(Collection.kind == "category", Collection.category_id.in_(ids or [0]), Item.deleted_at.is_(None)))}
@@ -226,11 +226,13 @@ def classes_of(db: Session, category_id: int) -> list[tuple[Item, Collection, Di
         .order_by(Item.status == "archived", Item.status != "published", Item.title)).all())
 
 
-def gurus_of(db: Session, category_id: int) -> list[Contributor]:
-    return list(db.execute(
-        select(Contributor).join(ContributorCategory, ContributorCategory.contributor_id == Contributor.id)
-        .where(ContributorCategory.category_id == category_id, ContributorCategory.is_active.is_(True))
-        .order_by(Contributor.display_name)).scalars())
+def gurus_of(db: Session, category_id: int) -> list[tuple[Contributor, str | None]]:
+    """The artists whose main art form this is, with their level (Veteran Guru...)."""
+    return [tuple(r) for r in db.execute(
+        select(Contributor, ContributorArea.guru_level)
+        .join(ContributorArea, ContributorArea.contributor_id == Contributor.id)
+        .where(ContributorArea.main_category_id == category_id, Contributor.merged_into_id.is_(None))
+        .order_by(Contributor.display_name)).all()]
 
 
 # ---------- programmes ----------

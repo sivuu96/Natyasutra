@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import articles as articles_svc
-from app import catalogue, community, content, galleries, items, latest, pricing, publishing
+from app import catalogue, community, content, galleries, items, latest, people, pricing, publishing
 from app import classes as classes_svc
 from app.content import STATUS_LABELS, ValidationError
 from app.db import get_db
@@ -35,9 +35,11 @@ def typed(form) -> dict:
 def tab_context(db: Session, item: Item, tab: str, q: str = "") -> dict:
     ctx: dict = {}
     if tab == "images":
-        ctx.update(images=items.images(db, item.id), image_choices=items.image_choices(db, q), image_q=q)
+        ctx.update(images=items.images(db, item.id))
     elif tab == "people":
-        ctx.update(credits=items.credits(db, item.id), roles=items.roles(db), all_people=items.contributors(db))
+        people_list = items.contributors(db)
+        ctx.update(credits=items.credits(db, item.id), roles=items.roles(db), all_people=people_list,
+                   people_kinds=people.kinds_of(db, [c.id for c in people_list]))
     elif tab == "categories":
         ctx.update(item_categories=items.item_categories(db, item.id), all_categories=items.categories(db))
     elif tab == "more":
@@ -268,6 +270,7 @@ def members_change(request: Request, item_id: int, action: str, form: FormData =
     member_id = int_or_none(form.get("member_id")) or 0
     actions = {
         "add": (lambda: items.add_member(db, item, me, member_id, ctype.member_types), "Added."),
+        "new": (lambda: items.new_member(db, item, me, form.get("title"), form.get("url")), "Added at the end."),
         "remove": (lambda: items.remove_member(db, item, me, member_id), "Removed. The item itself is kept."),
         "move": (lambda: items.move_member(db, item, me, member_id, form.get("direction") or ""), None),
         "preview": (lambda: items.toggle_preview(db, item, me, member_id), None),
@@ -332,6 +335,7 @@ def _class_list(request: Request, db: Session, me: Account, *, heading: str, lea
     if workshops:
         new_query["format"] = "workshop"
     new_link = "/classes/new" + ("?" + "&".join(f"{k}={v}" for k, v in new_query.items()) if new_query else "")
+    noun, nouns = (area.item_noun, area.item_noun_plural) if area is not None else ("class", "classes")
     return page(request, "classes_list.html", me=me, rows=paged.rows, paged=paged, heading=heading, lead=lead,
                 base=base, area=area, workshops=workshops, q=q, status=status, attention=attention == "1",
                 needs_attention=(0 if workshops else len(rows) if attention == "1"
@@ -340,10 +344,10 @@ def _class_list(request: Request, db: Session, me: Account, *, heading: str, lea
                 latest=latest == "1",
                 type=type, sections=classes_svc.areas(db), category_groups=groups,
                 totals=_tab_totals(db, area_id, formats, len(rows), attention == "1", status),
-                teachers=items.contributors(db, ("guru",)), new_link=new_link,
-                new_label="Add a workshop" if workshops else "Add a class",
+                teachers=people.teachers(db, area_id or None), new_link=new_link,
+                new_label="Add a workshop" if workshops else f"Add a {noun}",
                 empty_text=("No workshops match. Try a different search, or add one." if workshops else
-                            "No classes match. Try a different search, or add a new class."))
+                            f"No {nouns} match. Try a different search, or add a new {noun}."))
 
 
 def _tab_totals(db: Session, area_id, formats, shown: int, attention: bool, status: str) -> dict:
@@ -374,8 +378,8 @@ def classes_section(request: Request, code: str, q: str = "", status: str = "", 
         raise not_found("section")
     return _class_list(request, db, me, heading=area.label, base=f"/classes/section/{code}", area=area,
                        formats=("class",),
-                       lead="Each class has its details, videos, prices, images and people. Open a class to work "
-                            "on it. Workshops and webinars are under Workshops.",
+                       lead=f"Each {area.item_noun} has its details, videos, prices, images and people. Open a "
+                            f"{area.item_noun} to work on it. Workshops and webinars are under Workshops.",
                        q=q, status=status, attention=attention, category=category, teacher=teacher, free=free, p=p,
                        latest=latest)
 
@@ -412,19 +416,29 @@ def _tick_latest(db: Session, me: Account, item, form) -> None:
         latest.set_shown(db, me, item, True)
 
 
-@router.get("/free", response_class=HTMLResponse)
-def free_list(request: Request, tab: str = "", status: str = "", me: Account = Depends(require(VIEW)),
+@router.get("/free")
+def free_redirect(tab: str = "", status: str = "", db: Session = Depends(get_db)):
+    """Free used to be one page with tabs (/free?tab=dance); each part now has its own address."""
+    sections = classes_svc.areas(db)
+    code = tab if tab == "albums" or any(a.code == tab for a in sections) else (sections[0].code if sections else "albums")
+    return redirect(f"/free/{code}" + ("?status=archived" if status == "archived" else ""))
+
+
+@router.get("/free/{tab}", response_class=HTMLResponse)
+def free_list(request: Request, tab: str, status: str = "", me: Account = Depends(require(VIEW)),
               db: Session = Depends(get_db)):
-    """Free content. A section's tab lists its free video playlists (each opens to its videos) and any
-    free workshop or webinar; the albums tab lists the free music albums, which are listed only here.
-    status=archived lists the removed ones instead."""
+    """Free content, its own part of the sidebar (fifth review). /free/<section> lists the section's free
+    video playlists (each opens to its videos) and any free workshop or webinar; /free/albums lists the free
+    music albums, which are listed only here. status=archived lists the removed ones instead."""
     removed = status == "archived"
     sections = classes_svc.areas(db)
-    if tab == "albums" or not sections:
+    if tab != "albums" and not any(a.code == tab for a in sections):
+        raise not_found("page")
+    if tab == "albums":
         albums = items.free_albums(db, removed)
         return page(request, "free.html", me=me, sections=sections, tab=None, albums=albums, removed=removed,
                     album_urls=items.item_urls(db, albums), removed_count=len(items.free_albums(db, True)))
-    current = next((a for a in sections if a.code == tab), sections[0])
+    current = next(a for a in sections if a.code == tab)
     playlists = items.free_playlists(db, current.id, removed)
     others = classes_svc.list_classes(db, "archived" if removed else "", area_id=current.id, free_only=True)
     removed_count = (len(items.free_playlists(db, current.id, True))
@@ -437,7 +451,9 @@ def free_list(request: Request, tab: str = "", status: str = "", me: Account = D
 def class_new_form(request: Request, area: str = "", format: str = "class", category: str = "",
                    me: Account = Depends(require(EDIT)), db: Session = Depends(get_db), title: str = "",
                    values: dict | None = None):
-    return page(request, "class_new.html", me=me, sections=classes_svc.areas(db), area=area,
+    sections = classes_svc.areas(db)
+    noun = next((a.item_noun for a in sections if a.code == area), "class")
+    return page(request, "class_new.html", me=me, sections=sections, area=area, noun=noun,
                 format=format if format in classes_svc.FORMAT_LABELS else "class", title=title, values=values or {},
                 category=db.get(classes_svc.DimCategory, int_or_none(category) or 0))
 
@@ -547,6 +563,13 @@ def class_add_audio(request: Request, item_id: int, form: FormData = Depends(pos
                          lambda item: classes_svc.add_audio(db, item, audio_id or 0, me), "Audio added.")
 
 
+@router.post("/classes/{item_id}/audio/new")
+def class_new_audio(request: Request, item_id: int, form: FormData = Depends(posted),
+                    me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
+    return _class_action(request, db, item_id, "audio", lambda item: classes_svc.new_audio(
+        db, item, me, form.get("title"), form.get("url")), "Audio added at the end.")
+
+
 @router.post("/classes/{item_id}/audio/{audio_id}/move")
 def class_move_audio(request: Request, item_id: int, audio_id: int, form: FormData = Depends(posted),
                      me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
@@ -558,7 +581,7 @@ def class_move_audio(request: Request, item_id: int, audio_id: int, form: FormDa
 def class_remove_audio(request: Request, item_id: int, audio_id: int, form: FormData = Depends(posted),
                        me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
     return _class_action(request, db, item_id, "audio", lambda item: classes_svc.remove_audio(db, item, audio_id, me),
-                         "Audio removed from the class. The file is kept in the library.")
+                         "Audio removed. The file itself is kept.")
 
 
 @router.post("/classes/{item_id}/audio/rule")
@@ -572,7 +595,7 @@ def class_audio_rule(request: Request, item_id: int, form: FormData = Depends(po
 def class_new_video(request: Request, item_id: int, form: FormData = Depends(posted),
                     me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
     return _class_action(request, db, item_id, "videos", lambda item: classes_svc.new_video(
-        db, item, me, form.get("title"), form.get("url")), "Video added at the end of the class.")
+        db, item, me, form.get("title"), form.get("url")), "Video added at the end.")
 
 
 @router.post("/classes/{item_id}/videos/copy")
@@ -585,7 +608,7 @@ def class_copy_video(request: Request, item_id: int, form: FormData = Depends(po
         raise not_found("class")
     return run(request, db, f"/classes/{item_id}?tab=videos" + (f"&from_class={source}" if source else ""),
                lambda: classes_svc.copy_video(db, item, me, int_or_none(form.get("video_id")) or 0),
-               "Copied. The copy is this class's own video, at the end of the class.")
+               "Copied. The copy is its own video, at the end.")
 
 
 @router.post("/classes/{item_id}/videos/{video_id}/move")
@@ -599,7 +622,7 @@ def class_move_video(request: Request, item_id: int, video_id: int, form: FormDa
 def class_remove_video(request: Request, item_id: int, video_id: int, form: FormData = Depends(posted),
                        me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
     return _class_action(request, db, item_id, "videos", lambda item: classes_svc.remove_video(db, item, video_id, me),
-                         "Video removed from this class. The video itself is kept.")
+                         "Video removed from here. The video itself is kept.")
 
 
 @router.post("/classes/{item_id}/videos/{video_id}/rename")
@@ -864,7 +887,7 @@ def _playlist(db: Session, item_id: int) -> Item:
 
 def _free_back(db: Session, item: Item) -> str:
     area = db.get(classes_svc.DimClassArea, db.get(Collection, item.id).area_id or 0)
-    return f"/free?tab={area.code}" if area else "/free"
+    return f"/free/{area.code}" if area else "/free"
 
 
 @router.post("/playlists/{item_id}/remove")
@@ -887,7 +910,7 @@ def playlist_delete(request: Request, item_id: int, form: FormData = Depends(pos
         db.rollback()
         flash(request, str(exc), "error")
         return redirect(f"/playlists/{item_id}?tab=details")
-    flash(request, f"“{title}” has been deleted. Its videos stay in the media library.")
+    flash(request, f"“{title}” has been deleted. Its videos are kept.")
     return redirect(back)
 
 
@@ -986,14 +1009,14 @@ def album_delete(request: Request, item_id: int, form: FormData = Depends(posted
     if items.collection_kind(db, item.id) != "album":
         raise not_found("album")
     title = item.title
-    back = go_back(request, "/free?tab=albums" if any(a.id == item.id for a in items.free_albums(db, None)) else "/music")
+    back = go_back(request, "/free/albums" if any(a.id == item.id for a in items.free_albums(db, None)) else "/music")
     try:
         items.delete_item(db, item, me)
     except ValidationError as exc:
         db.rollback()
         flash(request, str(exc), "error")
         return redirect(f"/music/{item_id}?tab=details")
-    flash(request, f"“{title}” has been deleted. Its tracks stay in the media library.")
+    flash(request, f"“{title}” has been deleted. Its tracks are kept.")
     return redirect(back)
 
 

@@ -349,6 +349,7 @@ def class_categories(db: Session) -> list[tuple[DimClassArea, list[DimCategory]]
 
 def class_options(db: Session, keep_area_id: int | None = None) -> dict:
     """keep_area_id: the class's own section, offered even if it is switched off, so saving keeps it."""
+    from app import people  # people imports app.web, which imports this module
     sections = areas(db)
     if keep_area_id and all(a.id != keep_area_id for a in sections):
         own = db.get(DimClassArea, keep_area_id)
@@ -356,9 +357,7 @@ def class_options(db: Session, keep_area_id: int | None = None) -> dict:
     return {
         "areas": sections,
         "grouped_categories": class_categories(db),
-        "teachers": list(db.execute(select(Contributor).where(
-            Contributor.contributor_type == "guru", Contributor.status == "active")
-            .order_by(Contributor.display_name)).scalars()),
+        "teachers": people.teachers(db, keep_area_id),  # artists of the class's section who can be chosen
         "levels": list(db.execute(select(DimLevel).where(DimLevel.is_active.is_(True))
                                   .order_by(DimLevel.sort_order, DimLevel.label)).scalars()),
         "categories": list(db.execute(select(DimCategory).where(
@@ -751,6 +750,25 @@ def add_audio(db: Session, class_item: Item, audio_id: int, actor: Account) -> N
     db.flush()
     log_change(db, class_item, actor, {"audio": (None, audio.title)})
     db.commit()
+
+
+def new_audio(db: Session, class_item: Item, actor: Account, title: str | None, url: str | None) -> Item:
+    """New practice audio made right here, from its title and the link to the file (no separate library).
+    Live with the class when the class is live."""
+    from app.items import create_item
+    from app.content import require_text
+    title = require_text(title, "Title", 255)
+    url = (url or "").strip()
+    if not url.startswith("https://"):
+        raise ValidationError("Give the link to the audio file. It must start with https://.")
+    status, since = _video_status(db, class_item)
+    audio = create_item(db, actor, "media", title, status=status)
+    audio.published_from = since
+    db.add(Media(item_id=audio.id, media_type="audio", source="external", external_ref=url[:500]))
+    db.flush()
+    log_change(db, audio, actor, {"title": (None, audio.title), "link": (None, url)}, action="create")
+    add_audio(db, class_item, audio.id, actor)
+    return audio
 
 
 def _audio_links(db: Session, class_id: int) -> list[ItemMedia]:

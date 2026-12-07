@@ -141,20 +141,20 @@ def test_add_a_class_from_an_art_form_starts_with_that_art_form(db, refs, admin,
 def test_free_has_a_removed_list_and_playlists_can_be_removed_and_deleted(db, refs, admin, client):
     from app import items
     playlist = items.create_collection(db, admin, "video_playlist", "Adavus on YouTube", area_id=refs["dance"])
-    assert "Adavus on YouTube" in client.get("/free?tab=dance").text
-    open_from(client, "/free?tab=dance", "/")
-    page = open_from(client, f"/playlists/{playlist.id}", "/free?tab=dance").text
-    assert back_link(page) == ("/free?tab=dance", "Free dance") and "Delete this playlist" in page
+    assert "Adavus on YouTube" in client.get("/free/dance").text
+    open_from(client, "/free/dance", "/")
+    page = open_from(client, f"/playlists/{playlist.id}", "/free/dance").text
+    assert back_link(page) == ("/free/dance", "Free dance videos") and "Delete this playlist" in page
     here = {"referer": f"http://testserver/playlists/{playlist.id}"}
     client.post(f"/playlists/{playlist.id}/remove", data={"csrf_token": csrf(page)}, headers=here)
-    assert "Adavus on YouTube" not in client.get("/free?tab=dance").text
-    removed = client.get("/free?tab=dance&status=archived").text
+    assert "Adavus on YouTube" not in client.get("/free/dance").text
+    removed = client.get("/free/dance?status=archived").text
     assert "Adavus on YouTube" in removed and "Removed free dance video playlists" in removed
     response = client.post(f"/playlists/{playlist.id}/delete", data={"csrf_token": csrf(page)}, headers=here,
                            follow_redirects=False)
-    assert response.headers["location"] == "/free?tab=dance"
-    assert "has been deleted" in client.get("/free?tab=dance").text  # the message, shown once
-    assert "Adavus on YouTube" not in client.get("/free?tab=dance&status=archived").text
+    assert response.headers["location"] == "/free/dance"
+    assert "has been deleted" in client.get("/free/dance").text  # the message, shown once
+    assert "Adavus on YouTube" not in client.get("/free/dance?status=archived").text
 
 
 def test_a_removed_free_album_is_under_free_removed_not_music(db, refs, admin, client):
@@ -164,8 +164,8 @@ def test_a_removed_free_album_is_under_free_removed_not_music(db, refs, admin, c
     db.add(Price(item_id=album.id, price_kind="fresh", access_model="free", is_active=True))
     db.get(Item, album.id).status = "archived"
     db.commit()
-    assert "Free Ragas" in client.get("/free?tab=albums&status=archived").text
-    assert "Free Ragas" not in client.get("/free?tab=albums").text
+    assert "Free Ragas" in client.get("/free/albums?status=archived").text
+    assert "Free Ragas" not in client.get("/free/albums").text
     assert "Free Ragas" not in client.get("/music?status=archived").text
 
 

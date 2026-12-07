@@ -78,6 +78,7 @@ def main(base: str, log_path: str, email: str) -> None:
           "the old /content address redirects to /classes")
     for path in ("/classes", "/articles", "/people", "/admins", "/search?q=ka", "/music", "/music/categories",
                  "/photo-gallery", "/video-gallery", "/art-forms", "/programmes",
+                 "/people?kind=dance", "/people?kind=music", "/people?kind=producer", "/free/albums",
                  "/collections", "/products", "/media", "/media?unused=1", "/customers", "/orders", "/orders/new",
                  "/access", "/coupons", "/shipments", "/carts", "/revenue", "/revenue/rules", "/payouts", "/reviews",
                  "/feedback", "/certificates", "/insights/sales", "/insights/sales?period=this_year",

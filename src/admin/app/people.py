@@ -1,7 +1,15 @@
-"""Gurus, artists and producers (contributors), and customers.
+"""Artists and producers (contributors), and customers.
+
+Artists (fifth review, 2026-12-07): everyone is an artist. "Guru" is only the word the live site uses
+for dance artists. An artist is one or more kinds, one per section of the catalogue (dim_class_area):
+a Dance artist, a Music artist, a Beyond Dance artist, and a kind for any section added later. For each
+kind they have one main category from that section's list (their main dance form, music category or
+topic), and a dance artist has a level: Veteran Guru, Contemporary Guru or Art Practitioner.
+Producers (a company such as Invis Multimedia) are their own kind. "Can be chosen" (status) says
+whether they can be picked for new work; whether their page is on the site is its Live state.
 
 Contributors:
-- Profile, biography sections, social links, the dance forms each teaches, and bank accounts.
+- Profile, biography sections, social links, kinds, and bank accounts.
 - Contact details are private: shown in the admin, never on the site.
 - Bank account numbers are encrypted (security.encrypt_account_number). Lists show the last four
   digits. Seeing the full number needs bank_details.reveal and a recent confirmation, and is logged.
@@ -17,24 +25,154 @@ from __future__ import annotations
 import re
 from datetime import datetime
 
-from sqlalchemy import func, or_, select
+from dataclasses import dataclass
+
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app import richtext
 from app.content import ValidationError
 from app.forms import Field
 from app.models import (
-    Account, AccountInterest, AccountRole, BankAccount, CertificateDownload, Contributor, ContributorCategory,
-    ContributorDescription, ContributorLink, ContributorProfile, ContributorSocialLink, DimCategory, DimCountry,
+    Account, AccountInterest, AccountRole, BankAccount, CertificateDownload, Contributor, ContributorArea, ContributorCategory,
+    ContributorDescription, ContributorLink, ContributorProfile, ContributorSocialLink, DimCategory, DimClassArea, DimCountry,
     DimMaritalStatus, DimState, Entitlement, Feedback, Item, ItemContributor, LearnerProfile, LoginAttempt, Order,
     Profile, RatingReview,
 )
 from app.security import decrypt_account_number, encrypt_account_number
 from app.web import audit
 
-CONTRIBUTOR_TYPES = {"guru": "Guru", "artist": "Artist", "producer": "Producer"}
+CONTRIBUTOR_TYPES = {"guru": "Guru", "artist": "Artist", "producer": "Producer"}  # the loader's record type
 SOCIAL_TYPES = {"youtube": "YouTube", "instagram": "Instagram", "facebook": "Facebook", "x": "X (Twitter)",
                 "linkedin": "LinkedIn", "website": "Website", "other": "Other"}
+LEVEL_AREA = "dance"  # only dance artists have a level
+GURU_LEVELS = {
+    "veteran": ("Veteran Guru", "Respected masters with years of experience, known for their valuable contributions, "
+                                "deep knowledge, and guidance."),
+    "contemporary": ("Contemporary Guru", "Active artists of today who continue to perform and share their creativity "
+                                          "and evolving interpretations."),
+    "practitioner": ("Art Practitioner", "Committed individuals who teach, practice, and support the art, helping to "
+                                         "pass on knowledge to the next generation."),
+}
+PRODUCER = "producer"
+NOT_SORTED = "none"
+
+
+# ---------- kinds of artist ----------
+
+def kinds(db: Session) -> list[DimClassArea]:
+    """One kind of artist per section, switched off or not: Music has artists though its classes are off."""
+    return list(db.execute(select(DimClassArea).order_by(DimClassArea.sort_order, DimClassArea.id)).scalars())
+
+
+def kind_label(area: DimClassArea, plural: bool = False) -> str:
+    return f"{area.short_label} artist{'s' if plural else ''}"
+
+
+@dataclass
+class KindRow:
+    area: DimClassArea
+    main: DimCategory | None
+    level: str | None
+
+    @property
+    def level_label(self) -> str:
+        return GURU_LEVELS[self.level][0] if self.level in GURU_LEVELS else ""
+
+
+def kinds_of(db: Session, ids: list[int]) -> dict[int, list[KindRow]]:
+    result: dict[int, list[KindRow]] = {}
+    for link, area, main in db.execute(
+            select(ContributorArea, DimClassArea, DimCategory)
+            .join(DimClassArea, DimClassArea.id == ContributorArea.area_id)
+            .outerjoin(DimCategory, DimCategory.id == ContributorArea.main_category_id)
+            .where(ContributorArea.contributor_id.in_(ids or [0]))
+            .order_by(DimClassArea.sort_order, DimClassArea.id)).all():
+        result.setdefault(link.contributor_id, []).append(KindRow(area, main, link.guru_level))
+    return result
+
+
+def old_categories(db: Session, person_id: int) -> dict[str, list[str]]:
+    """What the old site listed for them, per list (dance, music, culture): a hint for choosing the main one."""
+    parents = {c.id: c for c in db.execute(select(DimCategory)).scalars()}
+    result: dict[str, list[str]] = {}
+    for c in db.execute(select(DimCategory).join(ContributorCategory, ContributorCategory.category_id == DimCategory.id)
+                        .where(ContributorCategory.contributor_id == person_id,
+                               ContributorCategory.is_active.is_(True), DimCategory.is_active.is_(True))
+                        .order_by(DimCategory.label)).scalars():
+        name = category_name(c, parents)
+        if name not in result.setdefault(c.domain, []):
+            result[c.domain].append(name)
+    return result
+
+
+def category_name(c: DimCategory, parents: dict[int, DimCategory]) -> str:
+    """A category with its group where the list is grouped (Carnatic: Vocal), so two "Vocal"s differ.
+    Dance forms sit inside the one "Dance" row, so they show alone."""
+    parent = parents.get(c.parent_id) if c.parent_id else None
+    return f"{parent.label}: {c.label}" if parent is not None and parent.parent_id is None and c.domain != "dance" else c.label
+
+
+def category_choices(db: Session) -> dict[str, list[tuple[int, str]]]:
+    """Each section's list, for the main category: what can be chosen, as (id, name), groups left out."""
+    rows = list(db.execute(select(DimCategory).where(DimCategory.is_active.is_(True))).scalars())
+    parents = {c.id: c for c in db.execute(select(DimCategory)).scalars()}
+    groups = {c.parent_id for c in rows if c.parent_id}
+    result: dict[str, list[tuple[int, str]]] = {}
+    for c in rows:
+        if c.id in groups and c.domain != "dance":
+            continue  # a group (Carnatic) is not a category of its own
+        if c.domain == "dance" and c.parent_id is None:
+            continue  # the "Dance" row that holds the dance forms
+        result.setdefault(c.domain, []).append((c.id, category_name(c, parents)))
+    for choices in result.values():
+        choices.sort(key=lambda pair: pair[1].lower())
+    return result
+
+
+def save_kinds(db: Session, actor: Account, person: Contributor, form) -> None:
+    if person.contributor_type == PRODUCER:
+        raise ValidationError("A producer has no kind of artist.")
+    current = {k.area_id: k for k in db.execute(select(ContributorArea).where(
+        ContributorArea.contributor_id == person.id)).scalars()}
+    wanted: dict[int, tuple[int | None, str | None]] = {}
+    for area in kinds(db):
+        if form.get(f"kind_{area.code}") not in ("1", "on"):
+            continue
+        main_id = _int(form.get(f"main_{area.code}"))
+        if main_id is not None:
+            main = db.get(DimCategory, main_id)
+            if main is None or main.domain != area.category_domain:
+                raise ValidationError(f"Choose their main {area.category_label.lower()} from the list.")
+            if not main.is_active and (area.id not in current or current[area.id].main_category_id != main_id):
+                raise ValidationError(f"{main.label} is hidden, so it can't be chosen. Choose another.")
+        level = (form.get(f"level_{area.code}") or None) if area.code == LEVEL_AREA else None
+        if level is not None and level not in GURU_LEVELS:
+            raise ValidationError("Choose their level from the list.")
+        wanted[area.id] = (main_id, level)
+    if not wanted:
+        raise ValidationError("Tick at least one kind of artist.")
+    before = {a: (c.main_category_id, c.guru_level) for a, c in current.items()}
+    for area_id, link in current.items():
+        if area_id not in wanted:
+            db.delete(link)
+    for area_id, (main_id, level) in wanted.items():
+        link = current.get(area_id)
+        if link is None:
+            db.add(ContributorArea(contributor_id=person.id, area_id=area_id, main_category_id=main_id, guru_level=level))
+        else:
+            link.main_category_id, link.guru_level = main_id, level
+    if before != wanted:
+        audit(db, actor, "contributor.kinds", "contributor", person.id,
+              before={str(k): list(v) for k, v in before.items()}, after={str(k): list(v) for k, v in wanted.items()})
+    db.commit()
+
+
+def _int(value) -> int | None:
+    try:
+        return int(value) if value not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
 
 
 # ---------- contributors ----------
@@ -42,9 +180,8 @@ SOCIAL_TYPES = {"youtube": "YouTube", "instagram": "Instagram", "facebook": "Fac
 def contributor_fields() -> list[Field]:
     return [
         Field("display_name", "Name as shown on the site", required=True, max=255),
-        Field("contributor_type", "What they are", "choice", required=True, choices=CONTRIBUTOR_TYPES),
-        Field("status", "Status", "choice", required=True, choices={"active": "Active", "inactive": "Inactive"},
-              help="Inactive people can't be chosen for new classes."),
+        Field("can_be_chosen", "Can be chosen", "bool",
+              help="Untick to stop them being picked as a teacher or credited on new work. Their page is set apart, on the right."),
     ]
 
 
@@ -64,34 +201,61 @@ def profile_fields() -> list[Field]:
     ]
 
 
-def contributors_query(q: str = "", ctype: str = "", status: str = "", category_id: int | None = None):
-    stmt = select(Contributor)
+def _live(now):
+    return and_(Contributor.profile_status == "published",
+                or_(Contributor.published_from.is_(None), Contributor.published_from <= now))
+
+
+def contributors_query(q: str = "", kind: str = "", page: str = "", category_id: int | None = None,
+                       now: datetime | None = None):
+    """kind: a section's code, 'producer', or 'none' (an artist with no kind yet). page: 'live' or 'not_live'."""
+    from app.publishing import india_now
+    stmt = select(Contributor).where(Contributor.merged_into_id.is_(None))
     if q.strip():
         stmt = stmt.where(Contributor.display_name.like(f"%{q.strip()}%"))
-    if ctype in CONTRIBUTOR_TYPES:
-        stmt = stmt.where(Contributor.contributor_type == ctype)
-    if status in ("active", "inactive"):
-        stmt = stmt.where(Contributor.status == status)
+    has_kind = select(ContributorArea.contributor_id).join(DimClassArea, DimClassArea.id == ContributorArea.area_id)
+    if kind == PRODUCER:
+        stmt = stmt.where(Contributor.contributor_type == PRODUCER)
+    elif kind == NOT_SORTED:
+        stmt = stmt.where(Contributor.contributor_type != PRODUCER, Contributor.id.not_in(has_kind))
+    elif kind:
+        stmt = stmt.where(Contributor.id.in_(has_kind.where(DimClassArea.code == kind)))
+    if page == "live":
+        stmt = stmt.where(_live(now or india_now()))
+    elif page == "not_live":
+        stmt = stmt.where(~_live(now or india_now()))
     if category_id:
-        stmt = stmt.where(Contributor.id.in_(select(ContributorCategory.contributor_id)
-                                             .where(ContributorCategory.category_id == category_id)))
+        stmt = stmt.where(Contributor.id.in_(select(ContributorArea.contributor_id)
+                                             .where(ContributorArea.main_category_id == category_id)))
     return stmt.order_by(Contributor.display_name)
+
+
+def kind_counts(db: Session) -> dict[str, int]:
+    counts = {code: n for code, n in db.execute(
+        select(DimClassArea.code, func.count(ContributorArea.contributor_id))
+        .join(ContributorArea, ContributorArea.area_id == DimClassArea.id)
+        .join(Contributor, Contributor.id == ContributorArea.contributor_id)
+        .where(Contributor.merged_into_id.is_(None)).group_by(DimClassArea.code)).all()}
+    for name in (PRODUCER, NOT_SORTED):
+        counts[name] = db.execute(select(func.count()).select_from(contributors_query(kind=name).subquery())).scalar()
+    counts[""] = db.execute(select(func.count()).select_from(contributors_query().subquery())).scalar()
+    return counts
+
+
+def teachers(db: Session, area_id: int | None = None) -> list[Contributor]:
+    """Artists who can be chosen as a class's teacher: of the class's section's kind (any section's if not given)."""
+    kind = select(ContributorArea.contributor_id)
+    if area_id:
+        kind = kind.where(ContributorArea.area_id == area_id)
+    return list(db.execute(select(Contributor).where(Contributor.status == "active", Contributor.merged_into_id.is_(None),
+                                                     Contributor.id.in_(kind))
+                           .order_by(Contributor.display_name)).scalars())
 
 
 def credit_counts(db: Session, ids: list[int]) -> dict[int, int]:
     return dict(db.execute(select(ItemContributor.contributor_id, func.count(func.distinct(ItemContributor.item_id)))
                            .where(ItemContributor.contributor_id.in_(ids or [0]))
                            .group_by(ItemContributor.contributor_id)).all())
-
-
-def forms_for(db: Session, ids: list[int]) -> dict[int, list[str]]:
-    result: dict[int, list[str]] = {}
-    for cid, label in db.execute(select(ContributorCategory.contributor_id, DimCategory.label)
-                                 .join(DimCategory, DimCategory.id == ContributorCategory.category_id)
-                                 .where(ContributorCategory.contributor_id.in_(ids or [0]),
-                                        ContributorCategory.is_active.is_(True))):
-        result.setdefault(cid, []).append(label)
-    return result
 
 
 def get_contributor(db: Session, contributor_id: int) -> Contributor:
@@ -101,16 +265,29 @@ def get_contributor(db: Session, contributor_id: int) -> Contributor:
     return person
 
 
-def create_contributor(db: Session, actor: Account, data: dict) -> Contributor:
-    duplicate = db.execute(select(Contributor).where(Contributor.display_name == data["display_name"],
-                                                     Contributor.contributor_type == data["contributor_type"])).first()
+def create_contributor(db: Session, actor: Account, name: str, kind_codes: list[str], producer: bool = False) -> Contributor:
+    name = (name or "").strip()[:255]
+    if not name:
+        raise ValidationError("Enter their name as shown on the site.")
+    areas = {a.code: a for a in kinds(db)}
+    chosen = [areas[c] for c in kind_codes if c in areas]
+    if producer and chosen:
+        raise ValidationError("A producer is a company, not a kind of artist. Choose one or the other.")
+    if not producer and not chosen:
+        raise ValidationError("Tick at least one kind of artist, or choose Producer.")
+    duplicate = db.execute(select(Contributor).where(Contributor.display_name == name,
+                                                     Contributor.merged_into_id.is_(None))).first()
     if duplicate:
-        raise ValidationError("Someone with that name and type already exists. Open them from the list instead.")
-    person = Contributor(display_name=data["display_name"], contributor_type=data["contributor_type"],
-                         status=data.get("status") or "active", created_at=datetime.utcnow())
+        raise ValidationError("Someone with that name already exists. Open them from the list instead, "
+                              "and tick another kind there if they are one.")
+    ctype = PRODUCER if producer else ("guru" if any(a.code == LEVEL_AREA for a in chosen) else "artist")
+    person = Contributor(display_name=name, contributor_type=ctype, status="active", created_at=datetime.utcnow())
     db.add(person)
     db.flush()
-    audit(db, actor, "contributor.create", "contributor", person.id, after=data)
+    for area in chosen:
+        db.add(ContributorArea(contributor_id=person.id, area_id=area.id))
+    audit(db, actor, "contributor.create", "contributor", person.id,
+          after={"display_name": name, "kinds": [a.code for a in chosen], "producer": producer})
     db.commit()
     return person
 
@@ -135,9 +312,9 @@ def contributor_detail(db: Session, person: Contributor) -> dict:
             ContributorDescription.contributor_id == person.id).order_by(ContributorDescription.id)).scalars()),
         "links": list(db.execute(select(ContributorSocialLink).where(
             ContributorSocialLink.contributor_id == person.id).order_by(ContributorSocialLink.id)).scalars()),
-        "forms": [tuple(r) for r in db.execute(
-            select(ContributorCategory, DimCategory).join(DimCategory, DimCategory.id == ContributorCategory.category_id)
-            .where(ContributorCategory.contributor_id == person.id).order_by(DimCategory.label)).all()],
+        "kinds": kinds_of(db, [person.id]).get(person.id, []),
+        "old_categories": old_categories(db, person.id),
+        "merged_from": list(db.execute(select(Contributor).where(Contributor.merged_into_id == person.id)).scalars()),
         "credited": credited,
         "credited_urls": items.item_urls(db, [c[0] for c in credited]),
         "banks": list(db.execute(select(BankAccount).where(BankAccount.contributor_id == person.id)
@@ -202,29 +379,6 @@ def remove_link(db: Session, actor: Account, person: Contributor, link_id: int) 
         raise ValidationError("That link is not on this person.")
     db.delete(link)
     audit(db, actor, "contributor.remove_link", "contributor", person.id, before={"url": link.url})
-    db.commit()
-
-
-def add_form(db: Session, actor: Account, person: Contributor, category_id: int | None, video_url: str | None) -> None:
-    category = db.get(DimCategory, category_id) if category_id else None
-    if category is None:
-        raise ValidationError("Choose a dance form.")
-    if db.get(ContributorCategory, (person.id, category.id)) is not None:
-        raise ValidationError("That dance form is already listed.")
-    if video_url and not video_url.startswith("https://"):
-        raise ValidationError("The video link must start with https://.")
-    db.add(ContributorCategory(contributor_id=person.id, category_id=category.id,
-                               profile_video_url=(video_url or None), is_active=True))
-    audit(db, actor, "contributor.add_dance_form", "contributor", person.id, after={"dance_form": category.label})
-    db.commit()
-
-
-def remove_form(db: Session, actor: Account, person: Contributor, category_id: int) -> None:
-    link = db.get(ContributorCategory, (person.id, category_id))
-    if link is None:
-        raise ValidationError("That dance form is not listed.")
-    db.delete(link)
-    audit(db, actor, "contributor.remove_dance_form", "contributor", person.id, before={"category_id": category_id})
     db.commit()
 
 
