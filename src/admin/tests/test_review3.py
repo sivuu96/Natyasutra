@@ -53,7 +53,8 @@ def test_a_class_section_lists_the_published_date_instead_of_the_price(db, refs,
     assert "14 Mar 2025" in page and "Not live" in page
     db.get(Collection, draft.id).format = "workshop"
     db.commit()
-    assert "<th>Price</th>" in client.get("/workshops").text  # workshops keep their price: they can be free
+    workshops = client.get("/workshops").text  # sixth review: workshop, dates, teacher, status only
+    assert re.findall(r"<th>([^<]*)</th>", workshops) == ["Workshop", "Dates", "Teacher", "Status"]
 
 
 # ---------- 3. Latest is a tick box ----------
@@ -119,7 +120,8 @@ def test_latest_is_on_each_page_and_a_list_filter_not_a_page(db, refs, admin, cl
     page = client.get(f"/classes/{cls.id}").text
     assert "Not on the site yet: it is not live" in page
     listed = client.get("/classes/section/dance?latest=1").text
-    assert "Kathak Basics" in listed and 'title="Ticked: Show in Latest">Latest</span>' in listed
+    assert "Kathak Basics" in listed  # found by the "In Latest" filter; no Latest tag on the row (sixth review)
+    assert 'title="Ticked: Show in Latest"' not in listed
     other = dance_class(db, admin, refs, "Bharatanatyam Basics")
     assert "Bharatanatyam Basics" not in client.get("/classes/section/dance?latest=1").text
     assert other.id

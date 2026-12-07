@@ -4,7 +4,7 @@
 {% block content %}
 {% call ui.back() %}<p><a href="/people">&larr; Artists</a></p>{% endcall %}
 <h1>{{ person.display_name }}</h1>
-<p class="lead">{% if person.contributor_type == PRODUCER %}Producer{% else %}{% for k in kinds %}{{ kind_label(k.area) }}{% if k.main %} ({{ k.main.label }}){% endif %}{% if k.level_label %}, {{ k.level_label }}{% endif %}{{ ' · ' if not loop.last }}{% else %}No kind yet{% endfor %}{% endif %}
+<p class="lead">{% if person.contributor_type == PRODUCER %}Producer{% else %}{% for k in kinds %}{{ artist_kind(k.area) }}{% if k.main %} ({{ k.main.label }}){% endif %}{% if k.level_label %}, {{ k.level_label }}{% endif %}{{ ' · ' if not loop.last }}{% else %}No kind yet{% endfor %}{% endif %}
   · Page: <span class="badge badge-{{ publishing.state }}">{{ publishing.label }}</span>{% if not person.can_be_chosen %} · <span class="muted">Can't be chosen</span>{% endif %}</p>
 {% if merged_from %}<p class="muted">The old site also had {{ merged_from|length }} other record{{ 's' if merged_from|length != 1 }} for this person ({{ merged_from|map(attribute='display_name')|join(', ') }}). They were merged into this one: their credits are here, and their old addresses lead here.</p>{% endif %}
 {% if tab == 'profile' %}<div class="class-layout"><section class="class-main">{% endif %}
@@ -21,7 +21,7 @@
   <p class="hint">Tick every kind they are. For each, choose only their main art form: the one they are known for.</p>
   {% for a in all_kinds %}{% set k = have.get(a.code) %}
   <div class="kind-box">
-    <label class="check"><input type="checkbox" name="kind_{{ a.code }}" value="1" {% if k %}checked{% endif %} {% if not editable %}disabled{% endif %}> <strong>{{ kind_label(a) }}</strong></label>
+    <label class="check"><input type="checkbox" name="kind_{{ a.code }}" value="1" {% if k %}checked{% endif %} {% if not editable %}disabled{% endif %}> <strong>{{ artist_kind(a) }}</strong></label>
     <div class="two-up">
       <div class="field"><label for="main-{{ a.code }}">Main {{ a.category_label|lower }}</label>
         <select id="main-{{ a.code }}" name="main_{{ a.code }}" {% if not editable %}disabled{% endif %}><option value="">Not chosen yet</option>

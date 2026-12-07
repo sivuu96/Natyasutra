@@ -11,7 +11,7 @@
 {%- endmacro %}
 <nav class="tabs" aria-label="Which artists">
   {{ tab_link('', 'All') }}
-  {% for a in kinds %}{{ tab_link(a.code, kind_label(a, true)) }}{% endfor %}
+  {% for a in kinds %}{{ tab_link(a.code, artist_kind(a, true)) }}{% endfor %}
   {{ tab_link(PRODUCER, 'Producers') }}
   {% if counts.get(NOT_SORTED, 0) or kind == NOT_SORTED %}{{ tab_link(NOT_SORTED, 'No kind yet') }}{% endif %}
 </nav>

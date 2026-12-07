@@ -248,3 +248,31 @@ def test_audio_tracks_and_videos_are_added_where_they_are_used(db, refs, admin, 
     items.new_member(db, playlist, admin, "Adavu 1", "https://www.youtube.com/watch?v=abc")
     images = client.get(f"/music/{album.id}?tab=images").text
     assert "Add an image" in images and "library" not in images
+
+
+def test_every_tab_of_an_artists_page_opens(db, refs, admin, client):
+    """The Work tab names each credit's kind ("Class"): the artist-kind helper must not hide that."""
+    from app.models import ItemContributor
+    person = artist(db, "M. R. Hari", (refs["dance"], refs["kathak"], "contemporary"))
+    cls = make_class(db, admin, "Miyawaki Afforestation")
+    db.add(ItemContributor(item_id=cls.id, contributor_id=person.id, role_id=refs["primary"], display_order=0))
+    db.commit()
+    for tab in ("profile", "biography", "work", "bank", "login"):
+        response = client.get(f"/people/{person.id}?tab={tab}")
+        assert response.status_code == 200, tab
+    assert "Miyawaki Afforestation" in client.get(f"/people/{person.id}?tab=work").text
+
+
+def test_the_lists_credited_on_number_matches_the_artists_tab(db, refs, admin, client):
+    """Something deleted (an old duplicate class) is left out of both, so the two numbers agree."""
+    from datetime import datetime
+
+    from app.models import ItemContributor
+    person = artist(db, "Smitha Rajan", (refs["dance"], refs["kathak"], "contemporary"))
+    kept, gone = make_class(db, admin, "Mohiniyattam Basics"), make_class(db, admin, "Old Duplicate")
+    for item in (kept, gone):
+        db.add(ItemContributor(item_id=item.id, contributor_id=person.id, role_id=refs["primary"], display_order=0))
+    db.get(Item, gone.id).deleted_at = datetime.utcnow()
+    db.commit()
+    assert people.credit_counts(db, [person.id]) == {person.id: 1}
+    assert "Old Duplicate" not in client.get(f"/people/{person.id}?tab=work").text

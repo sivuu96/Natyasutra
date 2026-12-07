@@ -14,7 +14,7 @@
     <div class="indent stack">
       <p class="hint">Tick every kind they are. A dancer who also sings is a Dance artist and a Music artist.</p>
       {% for a in kinds %}
-      <label class="check"><input type="checkbox" name="kind" value="{{ a.code }}" {% if a.code in values.get('kinds', []) %}checked{% endif %}> {{ kind_label(a) }}</label>
+      <label class="check"><input type="checkbox" name="kind" value="{{ a.code }}" {% if a.code in values.get('kinds', []) %}checked{% endif %}> {{ artist_kind(a) }}</label>
       {% endfor %}
     </div>
     <label class="check"><input type="radio" name="what" value="producer" {% if values.get('producer') %}checked{% endif %}> A producer (a company, such as Invis Multimedia)</label>

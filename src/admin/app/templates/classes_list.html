@@ -69,23 +69,20 @@
 {% if rows %}
 <table class="table">
   <thead><tr><th>{{ 'Workshop' if workshops else (area.item_noun|capitalize if area else 'Class') }}</th>
-    {% if workshops %}<th>Type</th><th>Attend</th><th>Dates</th>{% endif %}
-    {% if not area %}<th>Section</th>{% endif %}
-    <th>{{ area.category_label if area else 'Category' }}</th><th>Teacher</th><th>{{ 'Price' if workshops else 'Published' }}</th>{% if not workshops %}<th>Videos</th>{% endif %}<th>Status</th>{% if not workshops %}<th>Ready?</th>{% endif %}</tr></thead>
+    {% if workshops %}<th>Dates</th>{% endif %}
+    {% if not workshops and not area %}<th>Section</th>{% endif %}
+    {% if not workshops %}<th>{{ area.category_label if area else 'Category' }}</th>{% endif %}<th>Teacher</th>{% if not workshops %}<th>Published</th>{% endif %}{% if not workshops %}<th>Videos</th>{% endif %}<th>Status</th>{% if not workshops %}<th>Ready?</th>{% endif %}</tr></thead>
   <tbody>
   {% for r in rows %}
     <tr>
-      <td><a href="/classes/{{ r.item.id }}"><strong>{{ r.item.title }}</strong></a>{% if r.in_latest %} <span class="badge" title="Ticked: Show in Latest">Latest</span>{% endif %}</td>
+      <td><a href="/classes/{{ r.item.id }}"><strong>{{ r.item.title }}</strong></a></td>
       {% if workshops %}
-      <td>{{ FORMAT_LABELS[r.collection.format] }}</td>
-      <td>{{ MODE_LABELS[r.collection.delivery_mode] if r.collection.delivery_mode else '—' }}</td>
       <td>{% if r.collection.starts_at %}{{ r.collection.starts_at|day }}{% if r.collection.ends_at and r.collection.ends_at.date() != r.collection.starts_at.date() %} to {{ r.collection.ends_at|day }}{% endif %}{% else %}—{% endif %}</td>
       {% endif %}
-      {% if not area %}<td>{{ r.area or '—' }}</td>{% endif %}
-      <td>{{ r.category or '—' }}</td>
+      {% if not workshops and not area %}<td>{{ r.area or '—' }}</td>{% endif %}
+      {% if not workshops %}<td>{{ r.category or '—' }}</td>{% endif %}
       <td>{{ r.teacher or '—' }}</td>
-      {% if workshops %}<td>{% if r.free %}<span class="badge badge-ready">Free</span>{% else %}{{ r.price }}{% endif %}</td>
-      {% else %}<td class="nowrap">{% if r.item.status == 'published' and r.item.published_from %}{{ r.item.published_from|day }}{% elif r.item.status == 'published' %}<span class="muted">Date not known</span>{% else %}<span class="muted">Not live</span>{% endif %}</td>{% endif %}
+      {% if not workshops %}<td class="nowrap">{% if r.item.status == 'published' and r.item.published_from %}{{ r.item.published_from|day }}{% elif r.item.status == 'published' %}<span class="muted">Date not known</span>{% else %}<span class="muted">Not live</span>{% endif %}</td>{% endif %}
       {% if not workshops %}<td>{{ r.video_count }}</td>{% endif %}
       <td>{{ ui.item_badge(r.item) }}</td>
       {% if not workshops %}<td>{% if r.ready %}<span class="badge badge-ready">Ready</span>{% else %}<span class="muted">Missing: {{ r.missing|join(', ')|lower }}</span>{% endif %}</td>{% endif %}

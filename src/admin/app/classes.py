@@ -239,7 +239,6 @@ class ClassRow:
     collection: Collection | None = None
     area: str | None = None
     free: bool = False
-    in_latest: bool = False
 
 
 def list_classes(db: Session, q: str = "", status: str = "", attention_only: bool = False,
@@ -295,7 +294,6 @@ def list_classes(db: Session, q: str = "", status: str = "", attention_only: boo
     collections = {c.item_id: c for c in db.execute(select(Collection).where(Collection.item_id.in_(ids))).scalars()}
     area_labels = {a.id: a.short_label for a in areas(db, active_only=False)}
     free = set(db.execute(free_items().where(Price.item_id.in_(ids))).scalars())
-    in_latest = set(db.execute(select(Latest.item_id).where(Latest.item_id.in_(ids))).scalars())
     rows = []
     for item in items:
         f = facts[item.id]
@@ -304,7 +302,7 @@ def list_classes(db: Session, q: str = "", status: str = "", attention_only: boo
         row = ClassRow(item=item, teacher=f.teacher, price=f.price, video_count=f.videos,
                        ready=not missing, missing=missing, category=categories.get(item.id),
                        collection=collection, area=area_labels.get(collection.area_id) if collection else None,
-                       free=item.id in free, in_latest=item.id in in_latest)
+                       free=item.id in free)
         if attention_only and (row.ready or item.status == "archived"):
             continue
         rows.append(row)

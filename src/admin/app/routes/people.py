@@ -37,11 +37,11 @@ def people_list(request: Request, q: str = "", kind: str = "", page_state: str =
                 form=form, area=area, kinds=kinds, counts=svc.kind_counts(db), credits=svc.credit_counts(db, ids),
                 kinds_of=svc.kinds_of(db, ids), states={c.id: publishing.of_person(c) for c in paged.rows},
                 main_choices=(choices.get(area.category_domain, []) if area else []),
-                kind_label=svc.kind_label, PRODUCER=svc.PRODUCER, NOT_SORTED=svc.NOT_SORTED)
+                artist_kind=svc.kind_label, PRODUCER=svc.PRODUCER, NOT_SORTED=svc.NOT_SORTED)
 
 
 def _new_page(request, db, me, values):
-    return page(request, "person_new.html", me=me, kinds=svc.kinds(db), values=values, kind_label=svc.kind_label)
+    return page(request, "person_new.html", me=me, kinds=svc.kinds(db), values=values, artist_kind=svc.kind_label)
 
 
 @router.get("/people/new", response_class=HTMLResponse)
@@ -88,7 +88,7 @@ def person_detail(request: Request, person_id: int, tab: str = "profile",
                 fields=svc.contributor_fields(), values=values_from(person, svc.contributor_fields()),
                 profile_fields=svc.profile_fields(), profile_values=values_from(detail["profile"], svc.profile_fields()),
                 all_kinds=svc.kinds(db), main_choices=svc.category_choices(db), GURU_LEVELS=svc.GURU_LEVELS,
-                LEVEL_AREA=svc.LEVEL_AREA, PRODUCER=svc.PRODUCER, kind_label=svc.kind_label, SOCIAL_TYPES=svc.SOCIAL_TYPES,
+                LEVEL_AREA=svc.LEVEL_AREA, PRODUCER=svc.PRODUCER, artist_kind=svc.kind_label, SOCIAL_TYPES=svc.SOCIAL_TYPES,
                 bank_ready=bank_key_available(), roles={r.id: r.label for r in items.roles(db)}, **detail)
 
 

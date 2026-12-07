@@ -253,8 +253,10 @@ def teachers(db: Session, area_id: int | None = None) -> list[Contributor]:
 
 
 def credit_counts(db: Session, ids: list[int]) -> dict[int, int]:
+    """What each is credited on, as their Credited on tab counts it: deleted things left out."""
     return dict(db.execute(select(ItemContributor.contributor_id, func.count(func.distinct(ItemContributor.item_id)))
-                           .where(ItemContributor.contributor_id.in_(ids or [0]))
+                           .join(Item, Item.id == ItemContributor.item_id)
+                           .where(ItemContributor.contributor_id.in_(ids or [0]), Item.deleted_at.is_(None))
                            .group_by(ItemContributor.contributor_id)).all())
 
 
