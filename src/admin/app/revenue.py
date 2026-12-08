@@ -1,7 +1,10 @@
 """How the money from a sale is split, and how contributors are paid.
 
-The split (as read from the legacy data, open question 21):
-  1. Heads with stage 'off_the_top' (gateway charge, GST, marketing) are a percentage of the sale.
+The split, as the old site worked it out (open question 21, checked on its 3,880 splits: 98.8% match
+this exactly; the rest had their settings changed after the sale):
+  1. Heads with stage 'off_the_top' (gateway charge, GST, marketing) come off one after another, in the
+     heads' order: each is a percentage of what the ones before it left. So a ₹6,000 sale with 5.5%
+     gateway, 18% GST and 20% marketing gives 330, then 1,021 (18% of 5,670), then 930 (20% of 4,649).
   2. What is left is shared: heads with stage 'share' (the guru's share, the admin's share) are a
      percentage of what is left.
   3. Heads with stage 'from_share' (TDS) are a percentage of a payee's share, and are kept back from
@@ -16,7 +19,16 @@ Revenue page, so finance can add a rule and work them out later.
 Payouts:
   - A payout settles a contributor's unpaid payee lines, net of what was kept back (TDS), in one currency.
     A revenue line can be in one payout only (the database enforces this).
-  - A project fee is a payout with no sale behind it, pointing at the project.
+  - A project fee is a payout with no sale behind it, pointing at the project. A workshop fee (the old
+    site's payouts marked Workshop) is the same, for a workshop; neither counts against what sales owe.
+  - Gurus are paid once a year, for a financial year (April to March). A payout can be for one year's
+    sales, and then says so (period_from, period_to).
+  - What a person is owed is a running balance: what their shares earned, less what share-of-sales
+    payouts paid or are about to pay. The old site's payments were matched to the oldest sales they
+    could cover, but some paid more than that, so the balance, not the list of unmatched sales, is
+    what is owed.
+  - A person's shares count from their shares_from day, if one is set (Guru Dr Pali Chandra: from 1 April
+    2022, as agreed). Shares before it are kept as history and are not owed.
   - The person who requests a payout can't approve it (the database refuses that too). Paying needs
     approval first. Cancelling a payout frees its lines to be paid again.
 """
@@ -27,7 +39,7 @@ from collections import defaultdict
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.content import ValidationError
@@ -80,12 +92,11 @@ def split(gross: Decimal, lines: list[tuple[SplitRuleLine, DeductionHead, Contri
     off = [(l, h) for l, h, _ in lines if h.stage == "off_the_top"]
     shares = [(l, h) for l, h, _ in lines if h.stage == "share"]
     kept = [(l, h) for l, h, _ in lines if h.stage == "from_share"]
-    taken = Decimal("0")
-    for line, head in off:
-        amount = r2(gross * Decimal(line.percent) / 100)
-        taken += amount
+    left = gross
+    for line, head in off:  # one after another, each from what is left
+        amount = r2(left * Decimal(line.percent) / 100)
+        left -= amount
         result.append({"line": line, "head": head, "contributor_id": line.contributor_id, "amount": amount})
-    left = gross - taken
     payee_shares = []
     for line, head in shares:
         amount = r2(left * Decimal(line.percent) / 100)
@@ -104,10 +115,10 @@ def split(gross: Decimal, lines: list[tuple[SplitRuleLine, DeductionHead, Contri
 def check_rule(lines: list[tuple[SplitRuleLine, DeductionHead, Contributor | None]]) -> list[str]:
     """Problems a finance person should see before the rule is used."""
     problems = []
-    off = sum(Decimal(l.percent) for l, h, _ in lines if h.stage == "off_the_top")
     shares = sum(Decimal(l.percent) for l, h, _ in lines if h.stage == "share")
-    if off >= 100:
-        problems.append(f"The amounts taken off the top add up to {off}%, which leaves nothing to share.")
+    for line, head, _ in lines:
+        if head.stage == "off_the_top" and Decimal(line.percent) >= 100:
+            problems.append(f"“{head.title}” takes {line.percent}% off the top, which leaves nothing to share.")
     if shares > 100:
         problems.append(f"The shares add up to {shares}%, more than everything that is left.")
     elif lines and shares < 100:
@@ -269,9 +280,28 @@ def entries_query(contributor_id: int | None = None, item_id: int | None = None,
 # ---------- what each contributor is owed ----------
 
 def _live_lines(*columns):
+    """A person's lines on live (not reversed) entries, from the day their shares count. The platform's
+    own production credit (in-house) is never owed: its share stays with the platform."""
     return (select(*columns).join(RevenueEntry, RevenueEntry.id == RevenueLine.entry_id)
             .join(DeductionHead, DeductionHead.id == RevenueLine.head_id)
-            .where(RevenueEntry.status == "calculated", RevenueLine.contributor_id.is_not(None)))
+            .join(Contributor, Contributor.id == RevenueLine.contributor_id)
+            .where(RevenueEntry.status == "calculated", Contributor.is_in_house.is_(False),
+                   or_(Contributor.shares_from.is_(None), RevenueEntry.created_at >= Contributor.shares_from)))
+
+
+# ---------- financial years (April to March) ----------
+
+def fy_start(day: date | datetime) -> int:
+    """The year a financial year starts in: 2024 for April 2024 to March 2025."""
+    return day.year if day.month >= 4 else day.year - 1
+
+
+def fy_range(year: int) -> tuple[date, date]:
+    return date(year, 4, 1), date(year + 1, 3, 31)
+
+
+def fy_label(year: int) -> str:
+    return f"{year}–{str(year + 1)[-2:]}"
 
 
 PAYEE = and_(DeductionHead.is_payee_line.is_(True), DeductionHead.stage != "from_share")
@@ -313,49 +343,66 @@ def payee_lines(db: Session, contributor_id: int | None = None) -> list[dict]:
 
 
 def balances(db: Session) -> list[dict]:
-    """Per contributor and currency: earned, in a payout waiting, paid, and still owed.
+    """Per person and currency, a running balance: earned (their shares, less what was kept back),
+    in a payout waiting (requested or approved), paid, and owed = earned - waiting - paid.
 
-    Added up by the database, so it stays quick however many sales there are. It matches payee_lines:
-    shares count by their own payout, and what was kept back counts against the person's first share
-    in that sale."""
+    Only share-of-sales payouts count; project and workshop fees are paid apart from sales. Added up by
+    the database, so it stays quick however many sales there are."""
     first_share = (_live_lines(RevenueLine.entry_id, RevenueLine.contributor_id,
                                func.min(RevenueLine.id).label("line_id"))
                    .where(PAYEE).group_by(RevenueLine.entry_id, RevenueLine.contributor_id).subquery())
-    shares = (_live_lines(RevenueLine.contributor_id, RevenueEntry.currency, Payout.status,
-                          func.sum(RevenueLine.amount))
-              .where(PAYEE)
-              .outerjoin(PayoutLine, PayoutLine.revenue_line_id == RevenueLine.id)
-              .outerjoin(Payout, Payout.id == PayoutLine.payout_id)
-              .group_by(RevenueLine.contributor_id, RevenueEntry.currency, Payout.status))
-    kept = (_live_lines(RevenueLine.contributor_id, RevenueEntry.currency, Payout.status,
-                        -func.sum(RevenueLine.amount))
+    shares = (_live_lines(RevenueLine.contributor_id, RevenueEntry.currency, func.sum(RevenueLine.amount))
+              .where(PAYEE).group_by(RevenueLine.contributor_id, RevenueEntry.currency))
+    # what was kept back counts against the person's share in the same sale, as in payee_lines
+    kept = (_live_lines(RevenueLine.contributor_id, RevenueEntry.currency, -func.sum(RevenueLine.amount))
             .where(KEPT)
             .join(first_share, and_(first_share.c.entry_id == RevenueLine.entry_id,
                                     first_share.c.contributor_id == RevenueLine.contributor_id))
-            .outerjoin(PayoutLine, PayoutLine.revenue_line_id == first_share.c.line_id)
-            .outerjoin(Payout, Payout.id == PayoutLine.payout_id)
-            .group_by(RevenueLine.contributor_id, RevenueEntry.currency, Payout.status))
+            .group_by(RevenueLine.contributor_id, RevenueEntry.currency))
+    payouts = (select(Payout.contributor_id, Payout.currency,
+                      func.sum(case((Payout.status == "paid", Payout.amount), else_=0)),
+                      func.sum(case((Payout.status.in_(("requested", "approved")), Payout.amount), else_=0)))
+               .where(Payout.kind == "sales_share").group_by(Payout.contributor_id, Payout.currency))
     totals: dict[tuple[int, str], dict] = {}
-    for contributor_id, currency, status, amount in [*db.execute(shares).all(), *db.execute(kept).all()]:
-        key = (contributor_id, currency)
-        row = totals.setdefault(key, {"contributor_id": key[0], "currency": key[1], "earned": Decimal("0"),
-                                      "waiting": Decimal("0"), "paid": Decimal("0"), "owed": Decimal("0")})
-        amount = Decimal(amount or 0)
-        row["earned"] += amount
-        bucket = {"paid": "paid", "requested": "waiting", "approved": "waiting"}.get(status, "owed")
-        row[bucket] += amount
+
+    def row(contributor_id: int, currency: str) -> dict:
+        return totals.setdefault((contributor_id, currency), {
+            "contributor_id": contributor_id, "currency": currency, "earned": Decimal("0"),
+            "waiting": Decimal("0"), "paid": Decimal("0"), "owed": Decimal("0")})
+
+    for contributor_id, currency, amount in [*db.execute(shares).all(), *db.execute(kept).all()]:
+        row(contributor_id, currency)["earned"] += Decimal(amount or 0)
+    for contributor_id, currency, paid, waiting in db.execute(payouts).all():
+        if not paid and not waiting:  # only cancelled payouts
+            continue
+        entry = row(contributor_id, currency)
+        entry["paid"] += Decimal(paid or 0)
+        entry["waiting"] += Decimal(waiting or 0)
+    for key, entry in list(totals.items()):
+        entry["owed"] = entry["earned"] - entry["waiting"] - entry["paid"]
+        if not (entry["earned"] or entry["waiting"] or entry["paid"]):  # credited on a split at 0%
+            del totals[key]
     names = dict(db.execute(select(Contributor.id, Contributor.display_name)
                             .where(Contributor.id.in_([k[0] for k in totals] or [0]))).all())
     rows = sorted(totals.values(), key=lambda r: (-r["owed"], names.get(r["contributor_id"], "")))
-    for row in rows:
-        row["name"] = names.get(row["contributor_id"], "?")
+    for entry in rows:
+        entry["name"] = names.get(entry["contributor_id"], "?")
     return rows
 
 
-def unpaid_shares(db: Session, contributor_id: int, currency: str | None = None) -> list[dict]:
+def balance(db: Session, contributor_id: int, currency: str) -> dict | None:
+    return next((b for b in balances(db) if b["contributor_id"] == contributor_id and b["currency"] == currency),
+                None)
+
+
+def unpaid_shares(db: Session, contributor_id: int, currency: str | None = None,
+                  year: int | None = None) -> list[dict]:
+    """A person's shares not in a payout yet; with year, only sales in that financial year."""
     shares = [s for s in payee_lines(db, contributor_id) if s["payout_status"] in (None, "cancelled")]
     if currency:
         shares = [s for s in shares if s["currency"] == currency]
+    if year is not None:
+        shares = [s for s in shares if fy_start(s["entry"].created_at) == year]
     if shares:
         details = {r[0]: (r[1], r[2]) for r in db.execute(
             select(RevenueEntry.id, Order, Item).join(OrderItem, OrderItem.id == RevenueEntry.order_item_id)
@@ -364,6 +411,23 @@ def unpaid_shares(db: Session, contributor_id: int, currency: str | None = None)
         for share in shares:
             share["order"], share["item"] = details.get(share["entry"].id, (None, None))
     return sorted(shares, key=lambda s: s["entry"].created_at)
+
+
+def unpaid_years(db: Session, contributor_id: int, currency: str) -> list[tuple[int, Decimal]]:
+    """The financial years with shares not in a payout yet, newest first, with what they add up to."""
+    years: dict[int, Decimal] = defaultdict(Decimal)
+    for share in unpaid_shares(db, contributor_id, currency):
+        years[fy_start(share["entry"].created_at)] += share["net"]
+    return sorted(years.items(), reverse=True)
+
+
+def set_shares_from(db: Session, actor: Account, person: Contributor, day: date | None) -> None:
+    """The day from which the person's shares of sales count as earned; None for all of them."""
+    before = person.shares_from
+    person.shares_from = day
+    audit(db, actor, "contributor.shares_from", "contributor", person.id,
+          before={"shares_from": before}, after={"shares_from": day})
+    db.commit()
 
 
 # ---------- payouts ----------
@@ -375,10 +439,13 @@ def default_bank(db: Session, contributor_id: int) -> BankAccount | None:
 
 
 def request_payout(db: Session, actor: Account, contributor_id: int, currency: str, line_ids: list[int],
-                   remarks: str | None) -> Payout:
+                   remarks: str | None, year: int | None = None) -> Payout:
+    person = db.get(Contributor, contributor_id)
+    if person is not None and person.is_in_house:
+        raise ValidationError("This is the platform's own production credit (in-house); it is never paid.")
     if not line_ids:
         raise ValidationError("Tick the sales this payout is for.")
-    shares = {s["line"].id: s for s in unpaid_shares(db, contributor_id, currency)}
+    shares = {s["line"].id: s for s in unpaid_shares(db, contributor_id, currency, year)}
     chosen = [shares[i] for i in line_ids if i in shares]
     if len(chosen) != len(set(line_ids)):
         raise ValidationError("Some of those sales are already in another payout, or are not this person's. "
@@ -387,7 +454,9 @@ def request_payout(db: Session, actor: Account, contributor_id: int, currency: s
     if amount <= 0:
         raise ValidationError("Those sales add up to nothing to pay.")
     bank = default_bank(db, contributor_id)
+    period = fy_range(year) if year is not None else (None, None)
     payout = Payout(contributor_id=contributor_id, bank_account_id=bank.id if bank else None, kind="sales_share",
+                    period_from=period[0], period_to=period[1],
                     amount=amount, currency=currency, status="requested", requested_by=actor.id,
                     remarks=(remarks or "").strip()[:500] or None, created_at=datetime.utcnow())
     db.add(payout)
@@ -396,7 +465,8 @@ def request_payout(db: Session, actor: Account, contributor_id: int, currency: s
         # a cancelled payout's lines are deleted on cancel, so the unique key is free again
         db.add(PayoutLine(payout_id=payout.id, revenue_line_id=share["line"].id, amount=share["net"]))
     audit(db, actor, "payout.request", "payout", payout.id,
-          after={"contributor_id": contributor_id, "amount": amount, "currency": currency, "sales": len(chosen)})
+          after={"contributor_id": contributor_id, "amount": amount, "currency": currency, "sales": len(chosen),
+                 "year": fy_label(year) if year is not None else None})
     db.commit()
     return payout
 

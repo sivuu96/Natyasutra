@@ -4,7 +4,8 @@
 {% block content %}
 {% call ui.back() %}<p><a href="/payouts">&larr; Payouts</a></p>{% endcall %}
 <h1>Payout to {{ person.display_name }}: {{ cur(payout.amount, payout.currency, 2) }}</h1>
-<p class="lead">{{ label(PAYOUT_STATUS, payout.status) }} · {{ 'Project fee' ~ (' for ' ~ project.title if project else '') if payout.kind == 'project_fee' else 'Share of sales' }}</p>
+<p class="lead">{{ label(PAYOUT_STATUS, payout.status) }} · {{ label(PAYOUT_KINDS, payout.kind) }}{{ ' for ' ~ project.title if project else '' }}{% if payout.period_from %} · sales from {{ payout.period_from|day }} to {{ payout.period_to|day }}{% endif %}</p>
+{% if payout.legacy_id %}<p class="muted">Paid through the old site{% if payout.kind == 'sales_share' %}. The sales listed are the oldest ones this payment could cover; the guru's balance, not this list, is what counts{% endif %}.</p>{% endif %}
 <div class="class-layout">
 <section class="class-main">
 <dl class="facts">
@@ -16,7 +17,7 @@
 </dl>
 <h2>What it pays for</h2>
 <table class="table"><thead><tr><th>Sale</th><th>Item</th><th>Amount</th></tr></thead><tbody>
-  {% for pl, rl, entry, oi, o, it in lines %}<tr><td>{% if o %}<a href="/orders/{{ o.id }}">{{ o.order_number }}</a>{% else %}Project fee{% endif %}</td><td>{{ it.title if it else (project.title if project else '') }}</td><td>{{ cur(pl.amount, payout.currency, 2) }}</td></tr>
+  {% for pl, rl, entry, oi, o, it in lines %}<tr><td>{% if o %}<a href="/orders/{{ o.id }}">{{ o.order_number }}</a>{% else %}{{ label(PAYOUT_KINDS, payout.kind) }}{% endif %}</td><td>{{ it.title if it else (project.title if project else '') }}</td><td>{{ cur(pl.amount, payout.currency, 2) }}</td></tr>
   {% else %}<tr><td colspan="3" class="muted">No lines (a cancelled payout frees its sales).</td></tr>{% endfor %}
 </tbody></table>
 </section>

@@ -10,7 +10,9 @@
    the class lists, and their free price is switched off: a YouTube video is free by its source.
    Workshops and webinars can still be free.
 3. Neela Varnam (tb_programme 6), a draft dance class marked free whose free version is on YouTube,
-   is deleted (soft: deleted_at), if nothing was ever sold.
+   is deleted (soft: deleted_at), if nothing was ever sold. The full export shows it was (65 paid
+   orders), so it is kept, and db/migrate_legacy_sales.py marks it removed with the other classes
+   customers bought that the old site's cleanup took away.
 6. Class trailers. Paid is a property of the class: its lessons are on Vimeo. Its only free part is
    its trailers, on YouTube, and a class can have several. The old site marked a class's trailer
    videos (tb_programme_video.is_trailor) and kept their YouTube link in tb_video's trailer field,
@@ -191,7 +193,14 @@ def free_classes_to_playlists(target: Connection, counts: Counter) -> None:
         "WHERE c.kind = 'video_playlist' AND p.is_active = 1")).rowcount
 
 
-def delete_neela_varnam(target: Connection, counts: Counter) -> None:
+def _sold_on_old_site(legacy: Connection, legacy_id: int) -> bool:
+    """Whether the old site's orders hold this class. The full export (2026-12-08) has them; the
+    first did not, and its tb_purchase_items is empty."""
+    return bool(legacy.execute(text("SELECT COUNT(*) FROM tb_purchase_items WHERE item_type = '1' AND item_id = :i"),
+                               {"i": legacy_id}).scalar())
+
+
+def delete_neela_varnam(legacy: Connection, target: Connection, counts: Counter) -> None:
     item = target.execute(text("SELECT id FROM cnt_item WHERE legacy_table = 'tb_programme' AND legacy_id = :i "
                                "AND deleted_at IS NULL"), {"i": NEELA_VARNAM}).scalar()
     if item is None:
@@ -199,7 +208,7 @@ def delete_neela_varnam(target: Connection, counts: Counter) -> None:
     used = sum(target.execute(text(sql), {"i": item}).scalar() for sql in (
         "SELECT COUNT(*) FROM txn_order_item WHERE item_id = :i",
         "SELECT COUNT(*) FROM txn_entitlement WHERE item_id = :i"))
-    if used:
+    if used or _sold_on_old_site(legacy, NEELA_VARNAM):
         counts["neela_varnam_kept_it_was_sold"] += 1
         return
     target.execute(text("UPDATE cnt_item SET status = 'archived', deleted_at = CURRENT_TIMESTAMP WHERE id = :i"),
@@ -650,7 +659,7 @@ def apply(legacy: Connection, target: Connection) -> Counter:
     move_class_audio(legacy, target, counts)
     unlink_deleted_audio(target, counts)
     free_classes_to_playlists(target, counts)
-    delete_neela_varnam(target, counts)
+    delete_neela_varnam(legacy, target, counts)
     live_dates(legacy, target, counts)
     publish_people(legacy, target, counts)
     trailer_links(target, counts)

@@ -152,6 +152,8 @@ def publish_person(db: Session, person: Contributor, form, now: datetime | None 
         person.profile_status, person.published_from = "draft", None
         db.commit()
         return "Their page is taken off the site."
+    if person.is_in_house:
+        raise ValidationError("This is the platform's own production credit (in-house), so it has no page on the site.")
     person.profile_status, person.published_from = "published", go_live
     db.commit()
     if action == "schedule":

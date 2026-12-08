@@ -258,6 +258,10 @@ TEST_PROJECT_IDS = {1}                # "Test Project"
 TEST_COUPON_IDS = {1}                 # "test coupon"
 TEST_GURU_IDS = {29, 30}              # "test guru 28-12-2022", "tes test"
 
+# "Invis": the platform's own production credit (guru and music artist 20), kept as an in-house
+# producer, never owed money and off the site's artists list (business answer, 2026-12-08).
+IN_HOUSE_CONTRIBUTORS = {("tb_guru_basics", 20), ("tb_music_artist", 20)}
+
 
 def url_source(url: str | None) -> tuple[str, str | None]:
     """Return (source, external_ref) for a plain URL or for embed markup, escaped or not."""
@@ -429,3 +433,72 @@ def split_problem(off_the_top: float, shares: float) -> str | None:
     if round(shares, 3) != 100:
         return f"the shares add up to {shares:g}%, not 100%"
     return None
+
+
+# ---- The old site's business history (the full export of 2026-12-08) ----
+
+# Staff test accounts, left out with everything they did (business answer, 2026-12-08): the 40
+# accounts on the company's own domain and two typos of it. Their 16 paid orders come to Rs 329.
+INTERNAL_EMAIL_DOMAINS = ("invis.in", "invis1.in", "invis.innn")
+
+
+def is_internal_email(email: str | None) -> bool:
+    domain = (email or "").strip().lower().rpartition("@")[2]
+    return domain in INTERNAL_EMAIL_DOMAINS
+
+
+def student_aliases(students: list[dict]) -> dict[int, int]:
+    """Map every tb_student id to the id of the record its account is made from.
+
+    The old site let one email register more than once. The business decided they become one
+    account, with the orders, access and reviews of both (2026-12-08). The record added last is
+    kept, so the account has the newest profile. Every other id points at it; a kept id points at
+    itself. Needs each row's id, email and added_on."""
+    groups: dict[str, list[dict]] = {}
+    for row in students:
+        email = (row.get("email") or "").strip().lower()
+        groups.setdefault(email or f"#{row['id']}", []).append(row)
+    aliases: dict[int, int] = {}
+    for rows_ in groups.values():
+        kept = max(rows_, key=lambda r: (legacy_datetime(r.get("added_on")) or datetime.min, int(r["id"])))
+        for row in rows_:
+            aliases[int(row["id"])] = int(kept["id"])
+    return aliases
+
+
+# tb_purchase_new.transaction_status. 1 initiated, 2 sent to the gateway, 3 paid, 4 failed, 6 refunded,
+# and 5, which the old site does not explain (sent to the gateway, never paid; the business is
+# checking it). A checkout that was never paid is an abandoned checkout, as on most shops: kept,
+# closed, and off the main Orders list (business answer, 2026-12-08).
+ORDER_STATUS = {"1": "abandoned", "2": "abandoned", "3": "paid", "4": "failed", "5": "abandoned", "6": "refunded"}
+
+
+def order_status(code) -> str | None:
+    return ORDER_STATUS.get(str(code))
+
+
+def order_gateway(code, exact) -> str:
+    """Which gateway took the payment. payment_gateway is pm (PayUmoney, then Razorpay in rupees),
+    pp (PayPal, then Razorpay in dollars) or BT (bank transfer); exact_payment_gateway, kept from
+    2023, is 1 PayUmoney, 2 PayPal, 3 Razorpay, 4 bank transfer. Empty is a free registration."""
+    exact_name = {"1": "payumoney", "2": "paypal", "3": "razorpay", "4": "bank_transfer"}.get(str(exact))
+    if exact_name:
+        return exact_name
+    return {"pm": "payumoney", "pp": "paypal", "bt": "bank_transfer"}.get(str(code or "").strip().lower(), "free")
+
+
+def order_currency(code) -> str:
+    """The old site wrote every order as rupees (currency_type 1). A foreign customer (pp) paid in dollars:
+    the PayPal log matches the dollar total of every PayPal order, and the business confirmed that the
+    ones paid through Razorpay were in dollars too (2026-12-08). Everyone else paid in rupees."""
+    return "USD" if str(code or "").strip().lower() == "pp" else "INR"
+
+
+# tb_purchase_items.item_type: what the line bought, and the legacy table it comes from.
+PURCHASE_ITEM_TABLES = {"1": "tb_programme", "2": "tb_video", "4": "tb_music_album", "5": "tb_product"}
+
+# tb_revenue_generate.amount_from: 's' is a sale's split; 'i' a payment made to a guru (with the bank
+# account and the bank's reference). return_type: 0 lesson, 1 webinar, 2 workshop. A payment for a
+# workshop is a fee, apart from the share of online sales (business answer, 2026-12-08).
+def payout_kind(return_type) -> str:
+    return "workshop_fee" if str(return_type) == "2" else "sales_share"

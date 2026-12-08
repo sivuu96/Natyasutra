@@ -64,54 +64,67 @@ def insert(conn: Connection, sql: str, **params) -> int:
 # --------------------------------------------------------------------------
 
 def migrate_accounts(legacy: Connection, target: Connection, rep: Report) -> int:
-    """tb_admin becomes the superadmin. tb_student becomes customers, without passwords."""
-    superadmin_id = None
-    for admin in rows(legacy, "SELECT id, email, user_type, status FROM tb_admin"):
+    """tb_admin and tb_student become accounts. Return the account that stands for the old site's admin.
+
+    The old site's admin logins are kept as records, with no role, so nobody signs in with them: the
+    staff who sign in are the ones in SEED_ADMINS (business answer, 2026-12-08). The old superadmin's
+    account is the one loaded content is attributed to.
+
+    Students become customers, without passwords. Staff test accounts (legacy_rules.INTERNAL_EMAIL_DOMAINS)
+    are left out. One email registered twice becomes one account (legacy_rules.student_aliases)."""
+    old_admin_id = None
+    for admin in rows(legacy, "SELECT id, email, user_type, status FROM tb_admin ORDER BY id"):
         email = (admin["email"] or "").strip().lower()
         if not email:
-            rep.exclude("tb_admin", admin["id"], "no email, cannot sign in by PIN")
+            rep.exclude("tb_admin", admin["id"], "no email")
             continue
-        status = "active" if str(admin["status"]) == "1" else "suspended"
         account_id = insert(
             target,
             "INSERT INTO usr_accounts (email, status, legacy_source, legacy_id) "
-            "VALUES (:email, :status, 'tb_admin', :legacy_id)",
-            email=email, status=status, legacy_id=admin["id"],
+            "VALUES (:email, 'suspended', 'tb_admin', :legacy_id)",
+            email=email, legacy_id=admin["id"],
         )
-        role = "superadmin" if str(admin["user_type"]) == "1" else "admin"
-        target.execute(
-            text("INSERT INTO usr_account_roles (account_id, role) VALUES (:a, :r)"),
-            {"a": account_id, "r": role},
-        )
-        rep.counts["accounts_admin"] += 1
-        if role == "admin":
-            rep.flag("tb_admin", admin["id"], "user_type is not superadmin; check the role")
-        if superadmin_id is None and role == "superadmin":
-            superadmin_id = account_id
+        rep.counts["accounts_old_admin"] += 1
+        if old_admin_id is None and str(admin["user_type"]) == "1":
+            old_admin_id = account_id
+    if old_admin_id is None:
+        raise RuntimeError("No superadmin found in tb_admin. Stop and check the source.")
 
-    for student in rows(legacy, "SELECT id, email, status FROM tb_student"):
+    students = rows(legacy, "SELECT id, email, status, added_on FROM tb_student ORDER BY id")
+    aliases = r.student_aliases(students)
+    for student in students:
         email = (student["email"] or "").strip().lower()
         if not email:
             rep.exclude("tb_student", student["id"], "no email")
             continue
+        if r.is_internal_email(email):
+            rep.exclude("tb_student", student["id"], "staff test account (business answer, 2026-12-08)")
+            continue
+        if aliases[int(student["id"])] != int(student["id"]):
+            rep.flag("tb_student", student["id"], f"same email as student {aliases[int(student['id'])]}: "
+                                                  "merged into that account")
+            rep.counts["accounts_customer_merged"] += 1
+            continue
         # Status meanings for students are not confirmed, so every migrated customer
         # starts as pending. They verify by email before they can sign in.
-        account_id = insert(
-            target,
-            "INSERT INTO usr_accounts (email, status, legacy_source, legacy_id) "
-            "VALUES (:email, 'pending', 'tb_student', :legacy_id)",
-            email=email, legacy_id=student["id"],
-        )
+        account_id = target.execute(text("SELECT id FROM usr_accounts WHERE email = :e"), {"e": email}).scalar()
+        if account_id is None:
+            account_id = insert(
+                target,
+                "INSERT INTO usr_accounts (email, status, legacy_source, legacy_id) "
+                "VALUES (:email, 'pending', 'tb_student', :legacy_id)",
+                email=email, legacy_id=student["id"],
+            )
+        else:
+            rep.flag("tb_student", student["id"], "email already has an account (an old admin login): "
+                                                  "the customer role is added to it")
         target.execute(
             text("INSERT INTO usr_account_roles (account_id, role) VALUES (:a, 'customer')"),
             {"a": account_id},
         )
         rep.counts["accounts_customer"] += 1
-        rep.flag("tb_student", student["id"],
-                 "legacy password is not migrated. The account must set a new one")
-    if superadmin_id is None:
-        raise RuntimeError("No superadmin found in tb_admin. Stop and check the source.")
-    return superadmin_id
+    rep.flag("tb_student", None, "legacy passwords are not migrated. Every customer must set a new one")
+    return old_admin_id
 
 
 # Staff who sign in to the admin by emailed PIN, added in addition to the legacy admin.

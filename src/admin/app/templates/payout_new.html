@@ -4,12 +4,22 @@
 {% block content %}
 {% call ui.back() %}<p><a href="/payouts">&larr; Payouts</a></p>{% endcall %}
 <h1>Request a payout to {{ person.display_name }}</h1>
-<p class="lead">In {{ 'dollars' if currency == 'USD' else 'rupees' }}. Tick the sales to pay. Amounts are their share after TDS.</p>
+<p class="lead">In {{ 'dollars' if currency == 'USD' else 'rupees' }}. Gurus are paid once a year, for a financial year (April to March). Tick the sales to pay. Amounts are their share after TDS.</p>
+{% if balance %}<p>Earned {{ cur(balance.earned, currency, 2) }}, paid {{ cur(balance.paid, currency, 2) }}{% if balance.waiting %}, waiting {{ cur(balance.waiting, currency, 2) }}{% endif %}: <strong>owed {{ cur(balance.owed, currency, 2) }}</strong>.</p>
+{% if unpaid_total > balance.owed %}<p class="notice notice-error">The sales below that are not in a payout add up to {{ cur(unpaid_total, currency, 2) }}, {{ cur(unpaid_total - balance.owed, currency, 2) }} more than is owed: earlier payments (on the old site) paid more than the sales they were matched to. Take that into account before paying.</p>{% endif %}{% endif %}
+{% if years %}<form method="get" class="filters">
+  <input type="hidden" name="person" value="{{ person.id }}"><input type="hidden" name="currency" value="{{ currency }}">
+  <div><label for="year">Sales in</label><select id="year" name="year">
+    {% for y, total in years %}<option value="{{ y }}" {% if year == y %}selected{% endif %}>Financial year {{ fy_label(y) }} ({{ cur(total, currency, 2) }})</option>{% endfor %}
+    <option value="all" {% if year is none %}selected{% endif %}>Every year not paid</option></select></div>
+  <button class="btn" type="submit">Show</button>
+</form>{% endif %}
 {% if bank %}<p>Will be paid to {{ bank.holder_name }}, •••• {{ bank.account_last4 }}{% if bank.ifsc %} ({{ bank.ifsc }}){% endif %}{% if not bank.is_verified %} {{ ui.badge('Not checked yet', 'draft') }}{% endif %}.</p>
 {% else %}<p class="notice notice-error">{{ person.display_name }} has no bank account on file. <a href="/people/{{ person.id }}?tab=bank">Add one</a> before paying.</p>{% endif %}
 {% if shares %}
 <form method="post" action="/payouts/new" class="stack">
   {{ ui.csrf_input() }}<input type="hidden" name="contributor_id" value="{{ person.id }}"><input type="hidden" name="currency" value="{{ currency }}">
+  {% if year is not none %}<input type="hidden" name="year" value="{{ year }}"><p>For financial year {{ fy_label(year) }}: {{ fy_range(year)[0]|day }} to {{ fy_range(year)[1]|day }}.</p>{% endif %}
   <table class="table"><thead><tr><th><span class="sr-only">Pay</span></th><th>Sale</th><th>Item</th><th>Share</th><th>TDS kept</th><th>To pay</th></tr></thead><tbody>
     {% for s in shares %}<tr><td><input type="checkbox" name="line_id" value="{{ s.line.id }}" checked aria-label="Pay this"></td>
       <td>{% if s.order %}<a href="/orders/{{ s.order.id }}">{{ s.order.order_number }}</a> <span class="muted small">{{ s.order.created_at|day }}</span>{% endif %}</td>

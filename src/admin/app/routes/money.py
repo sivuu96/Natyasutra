@@ -163,14 +163,23 @@ def payouts_list(request: Request, status: str = "requested", person: str = "", 
 
 
 @router.get("/payouts/new", response_class=HTMLResponse)
-def payout_new_form(request: Request, person: str = "", currency: str = "INR",
+def payout_new_form(request: Request, person: str = "", currency: str = "INR", year: str = "",
                     me: Account = Depends(require("payout.request")), db: Session = Depends(get_db)):
     contributor = db.get(Contributor, int_or_none(person) or 0)
     if contributor is None:
         raise not_found("person")
     currency = currency if currency in CURRENCIES else "INR"
-    return page(request, "payout_new.html", me=me, person=contributor, currency=currency,
-                shares=revenue.unpaid_shares(db, contributor.id, currency), bank=revenue.default_bank(db, contributor.id))
+    years = revenue.unpaid_years(db, contributor.id, currency)
+    # a financial year by default: the oldest one not paid yet
+    chosen = int_or_none(year) if year != "all" else None
+    if year == "" and years:
+        chosen = years[-1][0]
+    shares = revenue.unpaid_shares(db, contributor.id, currency, chosen)
+    return page(request, "payout_new.html", me=me, person=contributor, currency=currency, shares=shares,
+                years=years, year=chosen, fy_label=revenue.fy_label, fy_range=revenue.fy_range,
+                balance=revenue.balance(db, contributor.id, currency),
+                unpaid_total=sum((s["net"] for s in revenue.unpaid_shares(db, contributor.id, currency)), Decimal("0")),
+                bank=revenue.default_bank(db, contributor.id))
 
 
 @router.post("/payouts/new")
@@ -179,12 +188,14 @@ def payout_new(request: Request, form: FormData = Depends(posted), me: Account =
     person = int_or_none(form.get("contributor_id")) or 0
     currency = form.get("currency") if form.get("currency") in CURRENCIES else "INR"
     try:
+        year = int_or_none(form.get("year"))
         payout = revenue.request_payout(db, me, person, currency,
-                                        [int(v) for v in form.getlist("line_id") if v.isdigit()], form.get("remarks"))
+                                        [int(v) for v in form.getlist("line_id") if v.isdigit()], form.get("remarks"),
+                                        year)
     except ValidationError as exc:
         db.rollback()
         flash(request, str(exc), "error")
-        return redirect(f"/payouts/new?person={person}&currency={currency}")
+        return redirect(f"/payouts/new?person={person}&currency={currency}&year={form.get('year') or 'all'}")
     flash(request, "Payout requested. Someone else with approval rights must approve it.")
     return redirect(f"/payouts/{payout.id}")
 

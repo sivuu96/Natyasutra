@@ -75,6 +75,19 @@ class Context:
     states: dict[int, int] = field(default_factory=dict)
     marital: dict[int, int] = field(default_factory=dict)
     media_by_key: dict[str, int] = field(default_factory=dict)
+    internal_students: set[int] = field(default_factory=set)   # staff test accounts, left out
+    student_aliases: dict[int, int] = field(default_factory=dict)  # tb_student id -> the record kept
+
+    def student(self, legacy_id) -> int | None:
+        """The account of a tb_student id, also for a record merged into another (same email)."""
+        legacy_id = _int(legacy_id)
+        return self.students.get(self.student_aliases.get(legacy_id, legacy_id)) if legacy_id else None
+
+    def why_no_student(self, legacy_id) -> str:
+        legacy_id = _int(legacy_id) or 0
+        if self.student_aliases.get(legacy_id, legacy_id) in self.internal_students or legacy_id in self.internal_students:
+            return "a staff test account, left out (business answer, 2026-12-08)"
+        return "the student is not in the export"
 
     def item(self, table: str, legacy_id) -> int | None:
         return self.items.get((table, _int(legacy_id)))
@@ -121,10 +134,14 @@ def load_context(target: Connection) -> Context:
     def pairs(sql: str) -> dict:
         return {(t, int(i)): new for t, i, new in target.execute(text(sql)) if i is not None}
 
+    # Loaded content is attributed to the old site's superadmin login (kept as a record, with no role:
+    # migrate_legacy.migrate_accounts); a database loaded before that rule has it as a superadmin.
     superadmin = target.execute(text(
-        "SELECT a.id FROM usr_accounts a JOIN usr_account_roles ar ON ar.account_id = a.id "
-        "WHERE ar.role = 'superadmin' AND ar.revoked_at IS NULL "
-        "ORDER BY a.legacy_source = 'tb_admin' DESC, a.id LIMIT 1")).scalar()
+        "SELECT id FROM usr_accounts WHERE legacy_source = 'tb_admin' ORDER BY legacy_id LIMIT 1")).scalar()
+    if superadmin is None:
+        superadmin = target.execute(text(
+            "SELECT a.id FROM usr_accounts a JOIN usr_account_roles ar ON ar.account_id = a.id "
+            "WHERE ar.role = 'superadmin' AND ar.revoked_at IS NULL ORDER BY a.id LIMIT 1")).scalar()
     if superadmin is None:
         raise RuntimeError("No superadmin. Run migrate_legacy.py first.")
     slugs: dict[str, set[str]] = defaultdict(set)
@@ -147,6 +164,13 @@ def load_context(target: Connection) -> Context:
         states={int(i): s for i, s in target.execute(text(
             "SELECT legacy_id, id FROM dim_states WHERE legacy_id IS NOT NULL"))},
     )
+
+
+def attach_students(legacy: Connection, ctx: Context) -> None:
+    """Which tb_student ids share an account, and which are staff test accounts (legacy_rules)."""
+    students = rows(legacy, "SELECT id, email, added_on FROM tb_student")
+    ctx.student_aliases = r.student_aliases(students)
+    ctx.internal_students = {int(s["id"]) for s in students if r.is_internal_email(s["email"])}
 
 
 def already_loaded(target: Connection) -> list[str]:
@@ -568,28 +592,35 @@ def migrate_music(legacy: Connection, target: Connection, ctx: Context, rep: Rep
     rep.flag("tb_music", None, f"{len(audio_files)} class audio files are still on the old server (storage keys "
                                "legacy/audio/...). Copy them to the new file store; confirm their folder there")
 
-    # Listening history. Rows with a user would be playlists, but those users are not in the dump.
-    events, missing_users = [], 0
+    # Listening history (tb_music_list): what was played, by a visitor's session and, when signed in, by
+    # the customer. The old site had no saved playlists (tb_music_playlist_master is empty, every row's
+    # playlist_master_id is 0): a signed-in row is the same history, with its customer.
+    events, left_out = [], defaultdict(int)
     for row in rows(legacy, "SELECT * FROM tb_music_list ORDER BY id"):
         when = r.legacy_datetime(row["added_on"])
+        account = None
         if _int(row["user_id"]):
-            missing_users += 1
-            continue
+            account = ctx.student(row["user_id"])
+            if account is None:
+                left_out[ctx.why_no_student(row["user_id"])] += 1
+                continue
         if when is None:
             rep.exclude("tb_music_list", row["id"], "no date")
             continue
-        events.append({"t": ctx.item("tb_music_track", row["track_id"]), "s": _text(row["session_id"], 64),
+        events.append({"a": account, "t": ctx.item("tb_music_track", row["track_id"]), "s": _text(row["session_id"], 64),
                        "w": when, "p": json.dumps({"legacy_type": _int(row["type"]),
                                                    "album_item_id": ctx.item("tb_music_album", row["album_id"])}),
                        "li": int(row["id"])})
     if events:
         target.execute(text(
-            "INSERT INTO eng_events (event_type, subject_type, subject_id, session_ref, occurred_at, payload, "
-            "legacy_table, legacy_id) VALUES ('legacy_music_list', 'cnt_item', :t, :s, :w, :p, 'tb_music_list', :li)"),
+            "INSERT INTO eng_events (account_id, event_type, subject_type, subject_id, session_ref, occurred_at, "
+            "payload, legacy_table, legacy_id) VALUES (:a, 'legacy_music_list', 'cnt_item', :t, :s, :w, :p, "
+            "'tb_music_list', :li)"),
             events)
     rep.counts["music_listening_event"] = len(events)
-    if missing_users:
-        rep.exclude("tb_music_list", None, f"{missing_users} playlist rows belong to students who are not in the dump")
+    rep.counts["music_listening_event_of_a_customer"] = sum(1 for e in events if e["a"])
+    for why, n in left_out.items():
+        rep.exclude("tb_music_list", None, f"{n} rows not loaded: {why}")
 
 
 # --------------------------------------------------------------------------
@@ -743,8 +774,6 @@ def migrate_coupons(legacy: Connection, target: Connection, ctx: Context, rep: R
         if str(c["valid_for"]) == "6" and ctx.item("tb_collection", c["collection_id"]):
             target.execute(text("INSERT IGNORE INTO txn_coupon_item (coupon_id, item_id) VALUES (:c, :i)"),
                            {"c": coupons[cid], "i": ctx.item("tb_collection", c["collection_id"])})
-        if str(c["coupon_for"]) == "1":
-            rep.flag("tb_coupon", cid, "assigned to chosen students, who are not in the dump. Assign it again")
         rep.counts["coupon"] += 1
     for link in rows(legacy, "SELECT * FROM tb_coupon_link ORDER BY id"):
         coupon = coupons.get(_int(link["coupon_id"]))
@@ -755,9 +784,17 @@ def migrate_coupons(legacy: Connection, target: Connection, ctx: Context, rep: R
         target.execute(text("INSERT IGNORE INTO txn_coupon_item (coupon_id, item_id, legacy_id) VALUES (:c, :i, :li)"),
                        {"c": coupon, "i": item, "li": int(link["id"])})
         rep.counts["coupon_item"] += 1
-    links = rows(legacy, "SELECT COUNT(*) AS n FROM tb_coupon_student_link")[0]["n"]
-    if links:
-        rep.exclude("tb_coupon_student_link", None, f"{links} links to students who are not in the dump")
+    # Coupons given to chosen customers. tb_coupon_student_link.status: 1 given, 2 used.
+    for link in rows(legacy, "SELECT * FROM tb_coupon_student_link ORDER BY id"):
+        coupon, account = coupons.get(_int(link["coupon_id"])), ctx.student(link["student_id"])
+        if coupon is None or account is None:
+            rep.exclude("tb_coupon_student_link", link["id"],
+                        "coupon not loaded" if coupon is None else ctx.why_no_student(link["student_id"]))
+            continue
+        target.execute(text(
+            "INSERT IGNORE INTO txn_coupon_account (coupon_id, account_id, status, legacy_id) VALUES (:c, :a, :s, :li)"),
+            {"c": coupon, "a": account, "s": "used" if str(link["status"]) == "2" else "given", "li": int(link["id"])})
+        rep.counts["coupon_given"] += 1
 
 
 # --------------------------------------------------------------------------
@@ -889,15 +926,14 @@ def old_site_account(target: Connection) -> int:
 # --------------------------------------------------------------------------
 
 def migrate_engagement(legacy: Connection, target: Connection, ctx: Context, rep: Report) -> None:
-    missing_students = 0
     for v in rows(legacy, "SELECT * FROM tb_rating_review ORDER BY id"):
         table = {"1": "tb_programme", "5": "tb_product", "2": "tb_video"}.get(str(v["item_type"]))
         if table is None:
             rep.exclude("tb_rating_review", v["id"], "no item type (test row)")
             continue
-        item, account = ctx.item(table, v["item_id"]), ctx.students.get(_int(v["student_id"]) or -1)
+        item, account = ctx.item(table, v["item_id"]), ctx.student(v["student_id"])
         if account is None:
-            missing_students += 1
+            rep.exclude("tb_rating_review", v["id"], ctx.why_no_student(v["student_id"]))
             continue
         if item is None:
             rep.exclude("tb_rating_review", v["id"], f"{table} {v['item_id']} not loaded")
@@ -914,8 +950,6 @@ def migrate_engagement(legacy: Connection, target: Connection, ctx: Context, rep
              "da": (r.legacy_datetime(v["deleted_on"]) or r.legacy_datetime(v["review_date_time"]))
              if str(v["status"]) == "2" else None})
         rep.counts["review"] += 1
-    if missing_students:
-        rep.exclude("tb_rating_review", None, f"{missing_students} reviews by students who are not in the dump")
 
     feedback: dict[int, int] = {}
     for f in rows(legacy, "SELECT * FROM tb_feedback ORDER BY id"):
@@ -948,13 +982,11 @@ def migrate_engagement(legacy: Connection, target: Connection, ctx: Context, rep
 
 
 def note_what_the_dump_lacks(legacy: Connection, rep: Report) -> None:
+    """Tables this load does not take. Orders, payments, revenue, payouts, bank details, certificates and
+    deliveries are the third load's (db/migrate_legacy_sales.py)."""
     for table, why in [
-        ("tb_certificate_download", "the students and purchases they point at are not in the dump"),
-        ("tb_cart", "abandoned 2019 carts with no account"),
-        ("tb_delivery_address", "the students they belong to are not in the dump"),
-        ("tb_delivery_details", "linked to purchases, which the dump does not have"),
-        ("tb_shipping_details", "linked to purchases, which the dump does not have"),
-        ("tb_product_delivery", "linked to purchases, which the dump does not have"),
+        ("tb_cart", "carts: what was bought is in the orders, and an old cart can't be resumed "
+                    "(business answer, 2026-12-08)"),
         ("student_login_attempt_failed", "failed password sign-ins on the old site. The new sign-in log has no "
                                          "outcome for a wrong password, and the rows are mostly IP addresses, which "
                                          "the privacy rule does not keep"),
@@ -1013,7 +1045,7 @@ def migrate_reference(legacy: Connection, target: Connection, ctx: Context, rep:
 
 def migrate_students(legacy: Connection, target: Connection, ctx: Context, rep: Report) -> None:
     for s in rows(legacy, "SELECT * FROM tb_student ORDER BY id"):
-        account = ctx.students.get(int(s["id"]))
+        account = ctx.students.get(int(s["id"]))  # only the record kept has its own account
         if account is None:
             continue
         code = _text(s["countrycode"], 8)
@@ -1031,7 +1063,7 @@ def migrate_students(legacy: Connection, target: Connection, ctx: Context, rep: 
         rep.counts["customer_profile"] += 1
     for table, kind in (("tb_student_interested_categories", "interest"), ("tb_student_topic_categories", "topic")):
         for link in rows(legacy, f"SELECT * FROM {table} ORDER BY id"):
-            account = ctx.students.get(_int(link["student_id"]) or -1)
+            account = ctx.student(link["student_id"])
             source = "tb_music_category" if link["type"] == "m" else "tb_category"
             category = ctx.category(source, link["category_id"])
             if account is None or category is None or str(link["status"]) != "1":
@@ -1212,6 +1244,7 @@ def run(legacy_url: str, target_url: str) -> Report:
             raise RuntimeError(f"This load has already run ({', '.join(done)} are present). "
                                "Restore the database from before it to run it again.")
         ctx = load_context(target)
+        attach_students(legacy, ctx)
         migrate_reference(legacy, target, ctx, rep)
         migrate_people(legacy, target, ctx, rep)
         migrate_students(legacy, target, ctx, rep)

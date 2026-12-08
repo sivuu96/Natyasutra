@@ -90,6 +90,10 @@ class Contributor(Base):
     published_from: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     # set when this record was merged into another (the old site kept some people twice)
     merged_into_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("usr_contributors.id"), nullable=True)
+    # their share of sales counts as earned from this day (the old site's revenue_from); earlier shares are history
+    shares_from: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # the platform itself, credited as producer of its own work: never owed a share, not on the site's artists list
+    is_in_house: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
     @property
@@ -897,6 +901,9 @@ class Payout(Base):
     bank_account_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("usr_bank_accounts.id"), nullable=True)
     kind: Mapped[str] = mapped_column(String(20), default="sales_share")
     project_item_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("cnt_item.id"), nullable=True)
+    # the sales it covers, for a yearly payment (a financial year, April to March)
+    period_from: Mapped[date | None] = mapped_column(Date, nullable=True)
+    period_to: Mapped[date | None] = mapped_column(Date, nullable=True)
     amount = money(scale=12)
     currency: Mapped[str] = mapped_column(String(3), default="INR")
     status: Mapped[str] = mapped_column(String(12), default="requested")
@@ -906,7 +913,18 @@ class Payout(Base):
     paid_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     payment_reference: Mapped[str | None] = mapped_column(String(100), nullable=True)
     remarks: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    legacy_id: Mapped[int | None] = mapped_column(BigId, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class Setting(Base):
+    """A setting that is one value for the whole site, such as how long an unpaid checkout stays open."""
+    __tablename__ = "cfg_setting"
+
+    code: Mapped[str] = mapped_column(String(60), primary_key=True)
+    int_value: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    updated_by: Mapped[int | None] = mapped_column(BigId, ForeignKey("usr_accounts.id"), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
 
 class PayoutLine(Base):

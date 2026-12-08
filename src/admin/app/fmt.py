@@ -57,7 +57,9 @@ ORDER_STATUS = {
     "failed": "Payment failed",
     "refunded": "Refunded",
     "cancelled": "Cancelled",
+    "abandoned": "Abandoned checkout",
 }
+PAYOUT_KINDS = {"sales_share": "Share of sales", "project_fee": "Project fee", "workshop_fee": "Workshop fee"}
 PAYMENT_STATUS = {"pending": "Pending", "completed": "Completed", "failed": "Failed", "refunded": "Refunded"}
 ENTITLEMENT_STATUS = {"active": "Active", "expired": "Ended", "revoked": "Taken away"}
 ACCOUNT_STATUS = {"pending": "Not verified yet", "active": "Active", "suspended": "Suspended", "closed": "Closed"}
@@ -99,7 +101,7 @@ def mask_email(email: str | None) -> str:
 FILTERS = {"inr": inr, "usd": usd, "when": when, "day": day, "iso": iso}
 GLOBALS = {
     "cur": cur, "label": label, "mask_email": mask_email,
-    "ORDER_STATUS": ORDER_STATUS, "PAYMENT_STATUS": PAYMENT_STATUS, "ENTITLEMENT_STATUS": ENTITLEMENT_STATUS,
+    "ORDER_STATUS": ORDER_STATUS, "PAYOUT_KINDS": PAYOUT_KINDS, "PAYMENT_STATUS": PAYMENT_STATUS, "ENTITLEMENT_STATUS": ENTITLEMENT_STATUS,
     "ACCOUNT_STATUS": ACCOUNT_STATUS, "COUPON_STATUS": COUPON_STATUS, "SHIPMENT_STATUS": SHIPMENT_STATUS,
     "PAYOUT_STATUS": PAYOUT_STATUS, "REVIEW_STATUS": REVIEW_STATUS, "FEEDBACK_STATUS": FEEDBACK_STATUS,
     "CART_STATUS": CART_STATUS, "CONTRIBUTOR_TYPES": CONTRIBUTOR_TYPES, "MEDIA_TYPES": MEDIA_TYPES,

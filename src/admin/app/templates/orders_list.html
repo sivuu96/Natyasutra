@@ -6,10 +6,14 @@
   <div><h1>Orders</h1><p class="lead">Every order from the site, and sales recorded here.</p></div>
   {% if 'order.update' in perms %}<a class="btn-primary" href="/orders/new">Record a sale</a>{% endif %}
 </div>
-{% if stuck %}<p class="notice notice-error">{{ stuck }} orders are at the payment page. <a href="/orders?status=at_gateway">See them</a>: check with the gateway, then mark them paid or cancel them.</p>{% endif %}
+{% if stale %}<div class="notice notice-error"><p>{{ stale }} checkout{{ 's' if stale != 1 }} started more than {{ hours }} hour{{ 's' if hours != 1 }} ago {{ 'were' if stale != 1 else 'was' }} never paid. <a href="/orders?status=unpaid">See them</a>. If a customer says they paid, check with the gateway first.</p>
+  {% if 'order.update' in perms %}<form method="post" action="/orders/close-abandoned">{{ ui.csrf_input() }}<button class="btn" type="submit">Close them as abandoned</button></form>{% endif %}
+  <p class="hint">The time limit is in <a href="/settings/lists">Settings</a>.</p></div>{% endif %}
 <form method="get" class="filters">
   <div><label for="q">Order number or email</label><input id="q" name="q" type="search" value="{{ q }}"></div>
-  <div><label for="status">Status</label><select id="status" name="status"><option value="">Any</option>
+  <div><label for="status">Status</label><select id="status" name="status"><option value="">Paid and refunded</option>
+    <option value="any" {% if status == 'any' %}selected{% endif %}>Any</option>
+    <option value="unpaid" {% if status == 'unpaid' %}selected{% endif %}>Not paid</option>
     {% for k, v in ORDER_STATUS.items() %}<option value="{{ k }}" {% if status == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
   <div><label for="currency">Paid in</label><select id="currency" name="currency"><option value="">Either</option>
     {% for k, v in CURRENCIES.items() %}<option value="{{ k }}" {% if currency == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>

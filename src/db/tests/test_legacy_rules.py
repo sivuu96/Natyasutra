@@ -202,3 +202,38 @@ def test_a_plain_legacy_date_is_midnight_and_a_typed_time_is_read():
     assert r.legacy_clock("10:00 am") == time(10, 0)
     assert r.legacy_clock("19:30") == time(19, 30)
     assert r.legacy_clock("") is None and r.legacy_clock("evening") is None
+
+
+# ---------- the full export's business history (2026-12-08) ----------
+
+def test_staff_test_accounts_are_internal():
+    for email in ("someone@invis.in", "A@INVIS1.IN", "x@invis.innn"):
+        assert r.is_internal_email(email)
+    for email in ("meera@example.org", "someone@invis.co", None, ""):
+        assert not r.is_internal_email(email)
+
+
+def test_one_email_registered_twice_becomes_the_newest_record():
+    aliases = r.student_aliases([
+        {"id": 1, "email": "Meera@x.org", "added_on": "2020-01-01 10:00:00"},
+        {"id": 2, "email": "meera@x.org ", "added_on": "2021-01-01 10:00:00"},
+        {"id": 3, "email": "", "added_on": None},
+        {"id": 4, "email": "", "added_on": None},
+    ])
+    assert aliases == {1: 2, 2: 2, 3: 3, 4: 4}
+
+
+def test_order_status_gateway_and_currency():
+    assert [r.order_status(c) for c in (1, 2, 3, 4, 5, 6)] == [
+        "abandoned", "abandoned", "paid", "failed", "abandoned", "refunded"]
+    assert r.order_status(9) is None
+    assert r.order_gateway("pm", None) == "payumoney"
+    assert r.order_gateway("pp", 3) == "razorpay"
+    assert r.order_gateway("BT", None) == "bank_transfer"
+    assert r.order_gateway("", None) == "free"
+    assert r.order_currency("pp") == "USD" and r.order_currency("pm") == "INR"
+
+
+def test_a_workshop_payment_is_a_fee():
+    assert r.payout_kind(2) == "workshop_fee"
+    assert r.payout_kind("0") == r.payout_kind(1) == "sales_share"

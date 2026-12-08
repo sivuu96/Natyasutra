@@ -20,6 +20,7 @@ from decimal import Decimal
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
+from app import sales as sales_svc
 from app.models import (
     Account, Collection, Contributor, Coupon, DeductionHead, DimCategory, DimCountry, DimLearningState,
     DimReferralSource, Entitlement, Feedback, Item, ItemCategory, ItemMedia, LearnerProfile, Media, Membership,
@@ -323,11 +324,11 @@ def todo(db: Session, perms: set[str], me_id: int) -> list[dict]:
         add("transaction.view", db.execute(select(func.count()).select_from(Shipment)
                                            .where(Shipment.status == "preparing")).scalar_one(),
             "parcels to send", "", "/shipments?status=preparing")
-        stuck = db.execute(select(func.count()).select_from(Order).where(
-            Order.status == "at_gateway", Order.created_at < datetime.utcnow() - timedelta(hours=2))).scalar_one()
-        add("transaction.view", stuck, "orders stuck at the payment page",
-            "Started more than two hours ago. Check with the gateway, then mark paid or cancel.",
-            "/orders?status=at_gateway")
+        hours = sales_svc.checkout_hours(db)
+        stuck = db.execute(select(func.count()).select_from(sales_svc.stale_checkouts(db).subquery())).scalar_one()
+        add("transaction.view", stuck, "unpaid checkouts past the time limit",
+            f"Started more than {hours} hours ago and never paid. Close them as abandoned on the Orders page.",
+            "/orders?status=unpaid")
     if "purchase.view" in perms:
         soon = db.execute(select(func.count()).select_from(Entitlement).where(
             Entitlement.status == "active", Entitlement.access_end > datetime.utcnow(),

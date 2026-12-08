@@ -6,6 +6,7 @@
 <h1>{{ person.display_name }}</h1>
 <p class="lead">{% if person.contributor_type == PRODUCER %}Producer{% else %}{% for k in kinds %}{{ artist_kind(k.area) }}{% if k.main %} ({{ k.main.label }}){% endif %}{% if k.level_label %}, {{ k.level_label }}{% endif %}{{ ' · ' if not loop.last }}{% else %}No kind yet{% endfor %}{% endif %}
   · Page: <span class="badge badge-{{ publishing.state }}">{{ publishing.label }}</span>{% if not person.can_be_chosen %} · <span class="muted">Can't be chosen</span>{% endif %}</p>
+{% if person.is_in_house %}<p class="notice">In-house: the platform's own production credit. It is credited on its work, but has no page on the site and is never owed a share of sales; its share stays with the platform.</p>{% endif %}
 {% if merged_from %}<p class="muted">The old site also had {{ merged_from|length }} other record{{ 's' if merged_from|length != 1 }} for this person ({{ merged_from|map(attribute='display_name')|join(', ') }}). They were merged into this one: their credits are here, and their old addresses lead here.</p>{% endif %}
 {% if tab == 'profile' %}<div class="class-layout"><section class="class-main">{% endif %}
 {% set shown = tabs|reject('equalto', 'bank')|list if not ('payout.view' in perms or 'bank_details.update' in perms) else tabs %}
@@ -101,6 +102,17 @@
 {% endif %}
 
 {% if tab == 'bank' %}
+{% if 'payout.view' in perms %}
+<section class="card">
+  <h2>Share of sales</h2>
+  <p>{% if person.shares_from %}Their shares count as earned from <strong>{{ person.shares_from|day }}</strong>. Shares from sales before then are kept as history and are not owed.{% else %}Their shares of every sale count as earned.{% endif %}</p>
+  {% if 'revenue.manage' in perms %}<form method="post" action="/people/{{ person.id }}/shares-from" class="filters">
+    {{ ui.csrf_input() }}
+    <div><label for="sf">Shares count from</label><input id="sf" name="shares_from" type="date" value="{{ person.shares_from or '' }}"></div>
+    <button class="btn" type="submit">Save</button>
+  </form><p class="hint">Leave empty to count every sale.</p>{% endif %}
+</section>
+{% endif %}
 <h2>Bank accounts</h2>
 <p class="muted">Payouts go to the newest checked, active account. Full numbers are stored encrypted. Seeing one is recorded in the activity log.</p>
 {% if not bank_ready %}<p class="notice notice-error">The bank encryption key is not set up on the server, so bank details can't be added or seen.</p>{% endif %}

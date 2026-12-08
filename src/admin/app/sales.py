@@ -11,6 +11,10 @@ Rules:
 - A refund is an amount in the order's currency. A full refund marks the order refunded and reverses
   its revenue. Taking away access is a separate choice, made on the same form.
 - Every change is written to the order's status history and to the admin activity log.
+- A checkout that is never paid is an abandoned checkout, as on most shops (business answer,
+  2026-12-08): kept for history, closed, and off the main Orders list, which shows paid and refunded
+  orders unless asked for others. An unpaid checkout closes after the hours set in Settings > Lists
+  (cfg_setting checkout_close_hours). Staff can still mark one paid, after checking with the gateway.
 """
 
 from __future__ import annotations
@@ -28,12 +32,49 @@ from app.content import ValidationError
 from app.fmt import cur
 from app.models import (
     Account, AccountRole, Coupon, CouponAccount, CouponItem, DeliveryAddress, Entitlement, Item, Order,
-    OrderItem, OrderStatusLog, Payment, Price, Profile, Shipment,
+    OrderItem, OrderStatusLog, Payment, Price, Profile, Setting, Shipment,
 )
 from app.web import audit
 
-UNPAID = ("initiated", "at_gateway", "failed")
+UNPAID = ("initiated", "at_gateway", "failed", "abandoned")
+OPEN_CHECKOUT = ("initiated", "at_gateway")
+COMPLETED = ("paid", "refunded")  # what the Orders list shows unless asked for other orders
 CURRENCIES = {"INR": "Rupees (₹)", "USD": "Dollars ($)"}
+CHECKOUT_HOURS = "checkout_close_hours"
+DEFAULT_CHECKOUT_HOURS = 24
+
+
+def checkout_hours(db: Session) -> int:
+    """How many hours an unpaid checkout stays open before it counts as abandoned."""
+    setting = db.get(Setting, CHECKOUT_HOURS)
+    return setting.int_value if setting and setting.int_value else DEFAULT_CHECKOUT_HOURS
+
+
+def set_checkout_hours(db: Session, actor: Account, hours: int | None) -> None:
+    if hours is None or not 1 <= hours <= 720:
+        raise ValidationError("Enter a number of hours from 1 to 720 (30 days).")
+    setting = db.get(Setting, CHECKOUT_HOURS) or Setting(code=CHECKOUT_HOURS)
+    before = setting.int_value
+    setting.int_value, setting.updated_by, setting.updated_at = hours, actor.id, now()
+    db.add(setting)
+    audit(db, actor, "setting.update", "setting", None, before={CHECKOUT_HOURS: before}, after={CHECKOUT_HOURS: hours})
+    db.commit()
+
+
+def stale_checkouts(db: Session):
+    """Unpaid checkouts older than the time limit: they can't complete now."""
+    limit = now() - timedelta(hours=checkout_hours(db))
+    return select(Order).where(Order.status.in_(OPEN_CHECKOUT), Order.created_at < limit)
+
+
+def close_stale_checkouts(db: Session, actor: Account) -> int:
+    orders = list(db.execute(stale_checkouts(db)).scalars())
+    for order in orders:
+        log_status(db, order, "abandoned", actor)
+    if orders:
+        audit(db, actor, "order.close_abandoned", "order", None, after={"count": len(orders)})
+    db.commit()
+    return len(orders)
 
 
 def now() -> datetime:
@@ -81,8 +122,14 @@ def orders_query(q: str = "", status: str = "", currency: str = "", date_from: d
     if q.strip():
         like = f"%{q.strip()}%"
         stmt = stmt.where(or_(Order.order_number.like(like), Account.email.like(like)))
-    if status:
+    if status == "any":
+        pass
+    elif status == "unpaid":
+        stmt = stmt.where(Order.status.not_in(COMPLETED))
+    elif status:
         stmt = stmt.where(Order.status == status)
+    elif not q.strip() and not account_id:  # a search or a customer's orders show every status
+        stmt = stmt.where(Order.status.in_(COMPLETED))
     if currency in CURRENCIES:
         stmt = stmt.where(Order.currency == currency)
     if date_from:

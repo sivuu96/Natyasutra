@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
 {% block title %}Lists{% endblock %}
 {% block content %}
 <h1>Lists</h1>
@@ -8,4 +9,13 @@
   <a class="tile" href="/settings/lists/{{ name }}"><span class="tile-title">{{ spec.title }}</span><span class="tile-text">{{ counts.get(name, 0) }} values. {{ spec.help }}</span></a>
   {% endfor %}
 </div>
+<section class="card" id="checkout">
+  <h2>Unpaid checkouts</h2>
+  <p>A customer who goes to the payment page and does not pay leaves an unpaid checkout. After this many hours it counts as abandoned: the Orders page offers to close it, and it leaves the main list. Paid and refunded orders are never touched.</p>
+  <form method="post" action="/settings/checkout-hours" class="filters">
+    {{ ui.csrf_input() }}
+    <div><label for="hours">Close after (hours)</label><input id="hours" name="hours" type="number" min="1" max="720" value="{{ checkout_hours }}" required></div>
+    <button class="btn-primary" type="submit">Save</button>
+  </form>
+</section>
 {% endblock %}

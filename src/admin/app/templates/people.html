@@ -32,7 +32,7 @@
   <tbody>
   {% for person in people %}
     {% set rows = kinds_of.get(person.id, []) %}
-    <tr><td><a href="/people/{{ person.id }}"><strong>{{ person.display_name }}</strong></a>
+    <tr><td><a href="/people/{{ person.id }}"><strong>{{ person.display_name }}</strong></a>{% if person.is_in_house %} <span class="muted small">in-house</span>{% endif %}
         {% if not person.can_be_chosen %}<br><span class="small muted">Can't be chosen</span>{% endif %}</td>
       <td>{% if person.contributor_type == PRODUCER %}Producer
         {% else %}{% for k in rows if not area or k.area.id == area.id %}

@@ -42,9 +42,18 @@ def orders_list(request: Request, q: str = "", status: str = "", currency: str =
     for order_id, title in db.execute(select(OrderItem.order_id, Item.title).join(Item, Item.id == OrderItem.item_id)
                                       .where(OrderItem.order_id.in_(ids))).all():
         titles.setdefault(order_id, []).append(title)
-    stuck = db.execute(select(func.count()).select_from(Order).where(Order.status == "at_gateway")).scalar_one()
+    stale = db.execute(select(func.count()).select_from(sales.stale_checkouts(db).subquery())).scalar_one()
     return page(request, "orders_list.html", me=me, paged=paged, titles=titles, q=q, status=status,
-                currency=currency, date_from=date_from, date_to=date_to, stuck=stuck, CURRENCIES=sales.CURRENCIES)
+                currency=currency, date_from=date_from, date_to=date_to, stale=stale, hours=sales.checkout_hours(db),
+                CURRENCIES=sales.CURRENCIES)
+
+
+@router.post("/orders/close-abandoned")
+def orders_close_abandoned(request: Request, me: Account = Depends(require("order.update")),
+                           db: Session = Depends(get_db)):
+    closed = sales.close_stale_checkouts(db, me)
+    flash(request, f"{closed} unpaid checkout{'s' if closed != 1 else ''} closed as abandoned.")
+    return redirect("/orders?status=abandoned")
 
 
 @router.get("/orders/new", response_class=HTMLResponse)
@@ -275,7 +284,7 @@ def _coupon(db, coupon_id) -> Coupon:
 def coupon_detail(request: Request, coupon_id: int, q: str = "", me: Account = Depends(require(VIEW)),
                   db: Session = Depends(get_db)):
     coupon = _coupon(db, coupon_id)
-    orders = [tuple(r) for r in db.execute(sales.orders_query().where(Order.coupon_id == coupon.id).limit(50)).all()]
+    orders = [tuple(r) for r in db.execute(sales.orders_query(status="any").where(Order.coupon_id == coupon.id).limit(50)).all()]
     return page(request, "coupon_edit.html", me=me, coupon=coupon, fields=coupon_fields(),
                 values=values_from(coupon, coupon_fields()), uses=sales.coupon_uses(db, coupon.id),
                 coupon_items=sales.coupon_items(db, coupon.id), people=sales.coupon_people(db, coupon.id),

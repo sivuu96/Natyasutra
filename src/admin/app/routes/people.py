@@ -6,11 +6,11 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
-from app import items, publishing
+from app import items, publishing, revenue
 from app import people as svc
 from app.content import ValidationError
 from app.db import get_db
-from app.forms import parse, values_from
+from app.forms import Field, parse, parse_one, values_from
 from app.models import Account, Contributor
 from app.security import BankKeyMissing, bank_key_available
 from app.web import FormData, can, flash, int_or_none, not_found, page, paginate, posted, redirect, require, run
@@ -167,6 +167,15 @@ def bank_add(request: Request, person_id: int, form: FormData = Depends(posted),
             raise ValidationError("Bank details can't be stored: the encryption key is not set up on the server.")
     return _person_action(request, db, person_id, "bank", add,
                           "Bank account added. Check it with the person, then mark it as checked.")
+
+
+@router.post("/people/{person_id}/shares-from")
+def shares_from_save(request: Request, person_id: int, form: FormData = Depends(posted),
+                     me: Account = Depends(require("revenue.manage")), db: Session = Depends(get_db)):
+    def save(person):
+        day = parse_one(Field("shares_from", "Shares count from", "date"), form.get("shares_from") or "")
+        revenue.set_shares_from(db, me, person, day)
+    return _person_action(request, db, person_id, "bank", save, "Saved.")
 
 
 @router.post("/people/{person_id}/bank/{bank_id}/state")

@@ -17,6 +17,7 @@ So:
 - Each workshop gets its start and end: the old day plus the time typed beside it (webinar_on with
   webinar_start_time, webinar_to with webinar_end_time). The first load read the days as empty.
 - Each free album gets an active free price, and its other prices are made inactive (kept in history).
+- The free workshops the business named (FREE_WORKSHOPS) are workshops, with an active free price.
 
 Safe to run again: it changes only what is not yet done. Used by migrate_legacy_rest.py at the end
 of the load, and by repair_class_sections.py on a database loaded before this existed.
@@ -39,6 +40,9 @@ MODES = {0: "online", 1: "in_person", 2: "hybrid"}
 WORKSHOP_AREAS = {86: "music", 79: "culture"}
 # Free classes whose typed category is music, not dance.
 FREE_CLASS_MUSIC = {"instrumental"}
+# Free workshops, by tb_programme id: filed under Online Webinar on the old site, but a free workshop
+# (business answer, 2026-12-08): 42 "Dance As An Education". A workshop can be free; a class never is.
+FREE_WORKSHOPS = {42}
 
 
 def _rows(conn: Connection, sql: str, **params) -> list[dict]:
@@ -89,7 +93,7 @@ def apply(legacy: Connection, target: Connection) -> Counter:
         pid, category = int(p["id"]), int(p["category_id"] or 0)
         parent = tree.get(category, 0)
         if category in live:
-            fmt = "webinar" if category in WEBINAR_CATEGORIES else "workshop"
+            fmt = "webinar" if category in WEBINAR_CATEGORIES and pid not in FREE_WORKSHOPS else "workshop"
             venue = (p["venue"] or "").strip()[:255] or None
             place("tb_programme", pid, WORKSHOP_AREAS.get(pid, "dance"), fmt,
                   MODES.get(int(p["participating_in"] or 0)), venue if venue not in ("NULL",) else None)
@@ -111,6 +115,19 @@ def apply(legacy: Connection, target: Connection) -> Counter:
     for f in _rows(legacy, "SELECT id, category_text FROM tb_freeclass"):
         typed = (f["category_text"] or "").strip().lower()
         place("tb_freeclass", int(f["id"]), "music" if typed in FREE_CLASS_MUSIC else "dance")
+
+    for pid in sorted(FREE_WORKSHOPS):
+        item = target.execute(text(
+            "SELECT id FROM cnt_item WHERE legacy_table = 'tb_programme' AND legacy_id = :li"), {"li": pid}).scalar()
+        if item is None or target.execute(text(
+                "SELECT 1 FROM cnt_price WHERE item_id = :i AND ((is_active = 1 AND price_kind = 'fresh' "
+                "AND access_model = 'free') OR legacy_table = 'tb_programme')"), {"i": item}).first():
+            continue
+        target.execute(text("UPDATE cnt_price SET is_active = 0 WHERE item_id = :i AND is_active = 1"), {"i": item})
+        target.execute(text(
+            "INSERT INTO cnt_price (item_id, access_model, price_kind, price_inr, is_active, legacy_table, legacy_id) "
+            "VALUES (:i, 'free', 'fresh', 0, 1, 'tb_programme', :li)"), {"i": item, "li": pid})
+        counts["workshop_made_free"] += 1
 
     for a in _rows(legacy, "SELECT id FROM tb_music_album WHERE album_type = 'f'"):
         item = target.execute(text(
