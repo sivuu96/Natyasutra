@@ -13,18 +13,22 @@ Read this first. These are the places where a table may be built on a guess, or 
 The numbers point to the questions below that would settle each one.
 
 **Not yet checked**
-- **The legacy load covers what the dump holds.** Both loads have run on real MySQL 8.4, in CI and on dev. What
-  is still missing (business data, media files) and every row set aside, with the reason, are in "Legacy data:
-  action items" below.
-- **No real order history** (question 1). Orders, payments and revenue are designed from column layouts and can
-  only be tested on generated rows.
+- **The legacy load covers what the export holds.** Since 8 December 2026 dev is rebuilt from the old site's full
+  export: three loads, every row loaded or listed with its reason. What is still missing (media files, the 2024
+  and 2025 payments to gurus) and every row set aside are in "Legacy data: action items" below.
+
+**Checked against real data (2026-12-08)**
+- Real order history: 8,006 orders, payments, access and 3,865 sale splits from the full export now load (1).
+- The revenue head codes: off the top, a share, and taken from a share (TDS) are right. Off-the-top heads come off
+  one after another; this reproduces 3,834 of the old site's 3,880 splits exactly (21).
 
 **Built on a reading of the data that may be wrong**
-- The revenue head codes `n`, `y` and `g` read as off the top, a share, and taken from a share (21).
 - Coupon rules: the legacy coupon has about ten fields that `txn_coupon` does not carry. If any was in use, the
   new table loses a rule (12).
 - Coupon discount types (1 percent, 2 fixed amount) come from you, but have not been checked against real coupons.
-- The revenue entry is one per order line, calculated at payment. That timing is my assumption (22).
+- The revenue entry is one per order line, calculated at payment. The old site split sales in batches instead
+  (its last run was 24 October 2026). Calculating at payment is my assumption (22).
+- New dollar sales are split in dollars, while the old site split them in rupees on the rupee price (56).
 - Entitlements start at payment and end automatically. Early renewal and grace periods are not decided (13).
 - Ratings have no one-per-person rule, because the legacy data repeats them (29).
 - Phase 7 columns are read from the PDF's prose. The PDF names the tables but not their columns (42).
@@ -33,7 +37,7 @@ The numbers point to the questions below that would settle each one.
 - Refunds: the `refund.create` permission exists, and there is no refund table (15).
 - Stock for physical products: the PDF lists it, and there is no table (17).
 - A tax-rate table, if tax varies by item or country (10).
-- Statements to contributors (28), and any currency conversion for dollar sales (16).
+- Statements to contributors (28).
 - `usr_tokens` for customer activation and password reset: left out because only admins sign in today. It is
   needed once customers can sign in.
 - Discussions and evaluations: on hold (33).
@@ -53,44 +57,42 @@ The numbers point to the questions below that would settle each one.
 
 ## Legacy data: action items
 
-Where the move from the old database stands, and what is needed to finish it. Both loads have run on dev
-(5 December 2026): 9,369 rows from `db/migrate_legacy.py` and 34,312 from `db/migrate_legacy_rest.py`. Every
-row in the dump was either loaded or listed in a report with its reason (part C). Three things remain: the
-business data the dump doesn't have (A), the media files (B), and decisions on the rows set aside (C).
+Where the move from the old database stands, and what is needed to finish it. On 8 December 2026 dev was rebuilt
+from scratch from the old site's full export of that day, in four steps:
 
-### A. Data the admin needs that the dump doesn't have
-
-The dump has the catalogue but not the business history. It has 3 of the old site's students and no orders,
-payments, revenue or bank details. You hold this data separately. To make every admin screen work, we need the
-tables below. The easiest form is the same tables from the old site's live database, exported like the dump. If
-some come from somewhere else (a payment gateway report, the accounts), the minimum fields are listed.
-
-**Keep the old student ids.** About 2,600 rows already in the dump (coupon assignments, reviews, playlists,
-certificates) point at students by their old id. They load as soon as students with those ids exist. If the
-customer list comes without the old ids, those rows can't be matched.
-
-In order of priority:
-
-| Admin screen | What it needs | Old site table | Minimum fields, if not from the old database | Fills |
+| Step | Loaded | Excluded | Held | To review |
 |---|---|---|---|---|
-| Customers | Every student | `tb_student` (ids up to 6,873; the dump has 3) | old id, name, email, phone, country, state, joined on, active or not | `usr_accounts`, `usr_profiles` |
-| Orders | Every purchase, and what was in it | `tb_purchase_new`, `tb_purchase_items` (both empty in the dump) | order id, student id, date, each item bought (class package, album, product), price in INR or USD, coupon, status | `txn_order`, `txn_order_item` |
-| Orders: payments | Each payment and its outcome | `tb_transaction_log` (empty) | order id, gateway, gateway payment id, amount, currency, status, date | `txn_payment`, `log_order_status` |
-| Access | Who can watch what, and until when | Worked out from the purchase items and the packages already loaded | from orders: start and expiry per item, if they differ from the package validity | `txn_entitlement` |
-| Revenue per sale, Sales payouts | How each sale was split, and what was paid out | `tb_revenue_generate`, `tb_revenue_generate_sub` (empty) | sale, payee (guru or artist), head, share, amount, paid or not, paid on | `rev_revenue_entry`, `rev_revenue_line`, `rev_payout` |
-| Payee bank details | Where gurus and artists are paid | `tb_guru_bank` (empty) | contributor, account name, bank, account number, IFSC. Send these through a secure channel, never email or chat | `usr_bank_accounts` |
-| Reviews | Reviews by students | `tb_rating_review`: 163 rows waiting | none: they load once the students exist | `eng_rating_review` |
-| Coupons | Which students each coupon was given to | `tb_coupon_student_link`: 1,786 rows waiting | none: they load once the students exist | `txn_coupon_account` |
-| Playlists | Students' saved music | `tb_music_list`: 591 rows waiting | none: they load once the students exist | `cnt_collection` (playlist) |
-| Certificates | Certificates downloaded | `tb_certificate_download`: 20 rows waiting | none: need the students and purchases | `eng_certificate_download` |
-| Shipments | Deliveries of physical products | `tb_delivery_address`, `tb_delivery_details`, `tb_shipping_details`, `tb_product_delivery`: 64 rows waiting | none: need the purchases | `txn_delivery_address`, `txn_shipment` |
-| Sign-in history | Past sign-ins | `tb_student_login_log` (empty) | optional; useful only for support | `log_login_attempts` |
+| `db/legacy_restore_sold.py`: brings back, from the first export, the 64 classes and 1 album the old site's cleanup deleted after customers bought them | 65 items with their parts | | | |
+| `db/migrate_legacy.py`: catalogue, people, customers, staff | 15,976 rows | 283 | 78 | 359 |
+| `db/migrate_legacy_rest.py`: music, galleries, reviews, coupons, split settings | 34,656 rows | 342 | 7 | 66 |
+| `db/migrate_legacy_sales.py`: orders, payments, access, splits, payouts, bank details, shipments, certificates | 71,486 rows | 1,035 | 0 | 14 |
 
-Not needed: `tb_cart` (20 abandoned carts from 2019 with no account) and the 20 failed password sign-ins.
+Every row was either loaded or listed in a report with its reason. The reports are on the instance:
+`/home/natya/migration-report.json`, `migration-report-rest.json` and `migration-report-sales.json`. What remains:
+the media files (B), decisions on rows set aside (C), and the checks in part F.
 
-*Asking:* (a) a full export of the live database now, so the loads can be extended and tested against real
-orders; (b) a fresh one at go-live, which both loads run against into a clean database. *Affects:*
-`db/migrate_legacy.py`, `db/migrate_legacy_rest.py`, and question 1.
+### A. The business data: received and loaded (2026-12-08)
+
+The full export had what the first dump lacked. How it was loaded, as the business decided on 8 December 2026:
+
+| What | Loaded as | Business answer |
+|---|---|---|
+| Customers (`tb_student`) | 6,820 accounts | The 42 staff test accounts (`@invis.in`, `@invis1.in`, `@invis.innn`) are left out with everything they did. One email registered twice is one account, the newest record kept |
+| Staff | anitha (superadmin), sudheesh and saju (admin) sign in. The 6 old `tb_admin` logins are kept as records that can't sign in | Only today's three staff |
+| Orders (`tb_purchase_new`, `tb_purchase_items`) | 8,006 orders, 8,565 lines: 4,665 paid (879 of them free), 9 refunded, 297 failed, 3,035 abandoned | A checkout never paid is abandoned: kept, closed, off the main Orders list. New unpaid checkouts close after a time limit set in Settings (24 hours) |
+| Currency | Orders paid through "pp" are in dollars (PayPal or Razorpay) | Confirmed |
+| Dance As An Education | A free workshop; its sign-ups are free orders | Confirmed |
+| Payments | 4,092, with PayPal's reference where it had one | |
+| Access | 1,515 active, 3,371 expired, 31 taken back (refunds) | From the old site's dates |
+| Revenue | 3,865 sale splits from the old site, plus the 66 sales after its last split run (24 Oct 2026), split in the load with its own settings, in rupees as it did | The 72 older sales it never split stay unsplit, as history |
+| Payouts | 45 payments of share of sales and 6 workshop fees (2020 to 2023) | Gurus are paid yearly, per financial year (April to March). What is owed is a running balance: earned less paid. Workshop payments are fees, apart from sales |
+| Pali Chandra | Her shares count from 1 April 2022 (the old site's `revenue_from`) | Confirmed |
+| Bank details | 11 accounts, encrypted, marked not checked | |
+| Carts | Not loaded | Left out |
+| Sold classes the cleanup deleted | 64 classes and 1 album, kept hidden as Removed | Bring back as removed |
+| "Invis" | The platform's own production credit: kept on its 25 items and 10 albums, never owed, no page on the site (`is_in_house`, DDL 027) | In-house producer |
+
+Still to come from you: the payments made to gurus in 2024 and 2025, to enter as payouts.
 
 ### B. Media files: why none have been copied yet
 
@@ -139,7 +141,8 @@ anything goes live.
 
 ### C. Rows set aside on purpose, and why
 
-The loads sort the rows they don't take as-is into three lists. **Excluded:** not loaded, and not meant to be.
+The tables below are from the first loads (5 December, from the first dump); the counts against the full
+export are in the table at the top of this section. The loads sort the rows they don't take as-is into three lists. **Excluded:** not loaded, and not meant to be.
 **Held:** not loaded until someone decides. **To review:** loaded, but someone should look. The full lists, with
 each row's legacy id, are in the two reports on the instance (`/home/natya/migration-report.json` and
 `/home/natya/migration-report-rest.json`). Decision numbers point to `content-model.md`, section 12.
@@ -166,7 +169,7 @@ per table, so they are listed separately at the end.
 | 1 | A deleted class package | Deleted on the old site |
 | 20 | Failed password sign-ins | The new sign-in log has no outcome for a wrong password, and the rows are mostly IP addresses, which the privacy rule doesn't keep |
 | 20 | Carts | Abandoned in 2019, with no account |
-| 2,624 rows | Playlists, coupon assignments, reviews, certificates and deliveries of students or purchases not in the dump (part A) | Nothing to attach them to yet. They load when the full export arrives |
+| 2,624 rows | Playlists, coupon assignments, reviews, certificates and deliveries of students or purchases not in the dump (part A) | Loaded from the full export on 8 December 2026 |
 
 **Held: 87 rows.**
 
@@ -181,7 +184,7 @@ per table, so they are listed separately at the end.
 | Rows | What | What to do |
 |---|---|---|
 | 350 | Videos whose embed code has no player link | Find the link on the old site, or retire the video |
-| 18 | Revenue split settings that take 100% or more off the top (for example 122%), leaving nothing to share | Did the old site apply off-the-top heads one after another, or each from the full price? (21) |
+| 18 | Revenue split settings whose off-the-top heads add up to 100% or more (for example 122%) | Answered by the full export: the heads come off one after another, so something is always left to share (21). Nothing to do |
 | 13 | Album packages with no rupee price | Loaded as inactive. Price them, or leave them off |
 | 15 | Coupons: none had a code on the old site, so each got `LEGACY<id>`; 4 were given to chosen students who aren't in the dump | Set real codes before use; assign the 4 again |
 | 2 | Classes with several teachers linked and none named as main (legacy 42 with 6, legacy 58 with 2) | The first linked was made the main teacher. Check it is the right one |
@@ -190,7 +193,7 @@ per table, so they are listed separately at the end.
 | 1 | A free-class teacher matched by a near spelling ("Deepti Omcherry Bhalla" to Dr Deepti Omchery Bhalla) | Check it is the same person |
 | 8 | Gallery videos with no link | Find the link, or remove them |
 | 3 | Pages with a YouTube link in their text | Add the video as media on the page |
-| 3 | The students in the dump | Their old passwords are not carried over. They must set a new one |
+| 6,820 | The customers | Their old passwords are not carried over. Each must set a new one when customers can sign in |
 | 1 | A music category code used twice | Renamed with a number; rename it if it matters |
 | 4 | Files still on the old server: images, photos, tracks, and audio on videos | Part B |
 
@@ -228,21 +231,35 @@ old site kept twice. What it left for the team, in the admin under People > Arti
 | No main art form chosen: the old site listed more than one | A. Jayadevan (Flute Recital, Violin Recital); Dr Deepti Omchery Bhalla, music (Classical: Vocal, Composer); Dr Rajashree Warrier, music (Classical: Vocal, Language: Vocal); Invis, music (Instrumental, Folk); Invis, Beyond Dance (Ayurveda, Heritage, Music Video) | Open each and choose the main one. The old list shows as a hint under the box. |
 | No main art form: none on the old site | Margi Damu (music); the test records "test guru 28-12-2022", "tes test", "Loop test 10" (dance) | Choose one, or untick "Can be chosen" for the test records. |
 | No kind yet: the old site's "other artists" (`tb_other_artist`, people paid for class music, all drafts, no credits) | Ajithkumar, Neena, Mayavarma.A.A, Kannan K P, Kottakkal Madhu, Sivaprasad Nandakumar | Tick their kind. Mayavarma.A.A looks like Maya Varma and Kottakkal Madhu like the music artist of the same name: say if they should be merged (not done: not approved). |
-| Three records named "Invis" (one Dance and Beyond Dance, two music drafts that can't be chosen) | Invis | Say whether they are one, or the house producer Invis Multimedia. |
+| Records named "Invis" | Invis | Answered (2026-12-08): the platform's own production credit. Marked in-house: credited, never owed, no page on the site. Rename it if it should show as the company's name. |
 | Merged records' own "About" text | Dr Deepti Omchery Bhalla, Dr Rajashree Warrier | Moved to the kept record's Biography tab, switched off. Show it or leave it. |
 | Levels | Every dance artist: Kalamandalam Gopi, Madhavi Mudgal and Bragha Bessell are Veteran Gurus (the old site's senior artists); everyone else is a Contemporary Guru | Change any who are Art Practitioners, or Veteran Gurus the old site didn't mark. |
 
 *Affects:* artists' pages and the teacher lists of classes (a class's teacher is an artist of its section's kind
 who can be chosen).
 
+### F. To check after the full export (2026-12-08)
+
+Loaded, and listed in `migration-report-sales.json` under "To review", or found while checking the numbers:
+
+| What | Detail | What to do |
+|---|---|---|
+| Gita Govinda pre-publication | 51 of the 64 restored classes are Gita Govinda ashtapadi parts with no videos. 3 customers bought 49 of them; two bought the full 24-part set with the "Pre publication IV" coupon for Rs 28,800 each, with access until September 2028 | Will the parts be published? They are Removed now: their buyers keep access, but there is nothing to watch |
+| Status 5 | 799 orders had the old status 5, which the old site doesn't explain. Loaded as abandoned, the code kept | You are checking what it meant (question 59) |
+| Paid on PayPal, not on the old site | 4 abandoned orders where PayPal recorded a completed payment: old orders 4914 ($8), 5213 ($50), 6601 ($150), 7885 ($150). Order 7885 also has a sale split | Check each with PayPal. If the customer paid, mark the order paid in the admin and give access |
+| Failed, with access | Old order line 258: the order failed, but the old site had access switched on. No access was given | Check whether the customer paid |
+| Gurus paid ahead of their sales | Old payments to 6 gurus came to more than the sales before each payment, by Rs 220 to Rs 7,047 (who and how much: the sales report on the instance) | Nothing is lost: the balance counts every payment. The payout form shows the difference when paying |
+| Bank details | 11 accounts loaded, all marked not checked | Check each with the guru, then mark it checked on their Bank tab |
+| Certificates | 588 loaded without their order: the old site's purchase id on a certificate matches none of the student's orders | Nothing to do, unless certificates must point at an order |
+| Orders of customers not in the export | 12 orders (and 21 lines) whose student is missing; 8 lines of an order that is missing | Not loaded. Say if any matter |
+| Repeat PayPal notices | 231 PayPal rows repeat a payment already recorded (PayPal resent its notice for days in late 2020). 8 PayPal rows match no order: 5 "Camera" and 1 "Invisstock" test payments, and 2 orders not in the export | Nothing to do |
+| Old splits that differ | 46 of the old site's 3,880 splits don't match their settings: the settings were changed after the sale | Kept as the old site recorded them |
+| Media of deleted classes | Videos and audio of classes 44 and 45, deleted and never sold, are still in the export | Not loaded |
+
 ## Across all phases
 
-1. **Real order history.** The legacy dump has no rows in `tb_purchase_new`, `tb_purchase_items` or
-   `tb_transaction_log`. *Today:* orders, payments and revenue tables are designed from the legacy columns and
-   have only been tested on generated rows. *Asking:* when a production export of orders, payments and
-   transactions is available, we will test the load against it. *Affects:* `007_commerce.sql`, `008_revenue.sql`.
-
-   What the dump lacks, and what each admin screen needs, is in "Legacy data: action items", part A.
+1. **Real order history.** *Answered (2026-12-08):* the full export's orders, payments, access, splits and
+   payouts load (`db/migrate_legacy_sales.py`, "Legacy data: action items", part A).
 
 2. **The domain model addendum.** The PDF says the full table list (113 tables) is in a separate addendum. It is
    not in the repository. *Today:* tables are designed from the legacy data and the PDF text, and
@@ -290,24 +307,27 @@ who can be chosen).
     modelled. *Asking:* should reminders be tracked, and how many are sent?
 15. **Refunds.** *Today:* the order holds a refunded amount, and the `refund.create` permission exists, but there
     is no refund table. *Asking:* are partial refunds and per-item refunds needed? That needs a refund table.
-16. **Currency.** *Today:* orders carry rupee and dollar amounts. *Asking:* how is the currency chosen (by the
-    customer's country, or by choice)? How are dollar sales paid out to contributors?
+16. **Currency.** *Today:* orders carry rupee and dollar amounts. On the old site a foreign customer ("pp") paid
+    in dollars (confirmed 2026-12-08). *Asking:* how is the currency chosen (by the customer's country, or by
+    choice)? How dollar sales are split is question 56.
 17. **Stock.** The PDF lists stock for physical products. *Today:* there is no stock or inventory table.
     *Asking:* are stock counts needed, or are the products always available?
-18. **Carts.** All 20 legacy carts have status 2. *Asking:* what does status 2 mean for a cart, and should old
-    carts be loaded at all?
-19. **Order numbers.** *Today:* `txn_order.order_number` is unique text. *Asking:* is there a required format?
+18. **Carts.** *Answered (2026-12-08):* old carts are not loaded; what was bought is in the orders.
+19. **Order numbers.** *Today:* `txn_order.order_number` is unique text; old orders keep the old site's
+    transaction number. *Asking:* is there a required format for new ones?
 20. **Shipments.** *Today:* one shipment per parcel, with a delivery photo. *Asking:* can one order be sent in
     several parcels?
 
 ## Phase 4: revenue and payouts (`008_revenue.sql`)
 
-21. **What the head codes mean.** The legacy `after_total_deduction` values are `n`, `y` and `g`. *Today:* read as
-    off the top (`n`), a share of what is left (`y`), and taken from a share (`g`, which is TDS). *Asking:* is
-    that right? *Affects:* `rev_deduction_head.stage`.
+21. **What the head codes mean.** *Answered by the full export (2026-12-08):* `n` is off the top, `y` a share of
+    what is left, `g` taken from a share (TDS). Off-the-top heads come off one after another, in the heads' order
+    (gateway charge, then GST, then marketing): each is a percentage of what the ones before left. This matches
+    3,834 of the old site's 3,880 splits exactly; the admin now splits the same way. The old site wrote a guru's
+    line after TDS; the load puts TDS back on the share, as the admin keeps it.
 22. **When is the split calculated?** *Today:* one revenue entry per order line, calculated when the order is
-    paid. *Asking:* is it calculated per sale or on a schedule? What is the rounding rule? What happens to the
-    split when an order is refunded?
+    paid. The old site split sales in batches (its last run was 24 October 2026). *Asking:* is calculating at
+    payment right? What happens to the split when an order is refunded? Rounding is question 57.
 23. **The admin's share.** In the legacy split, the admin line has no payee (guru id 0). *Today:* no contributor.
     *Asking:* where does the admin share go, and is it ever paid out?
 24. **Several gurus on one class.** Ten legacy rules have two guru lines. *Asking:* how is the guru share divided
@@ -317,8 +337,9 @@ who can be chosen).
 26. **Project payments.** The eight legacy artist payments have `paid_to_id` and `artiste_id` fields whose meaning
     depends on `paid_artist_type` (`g` or `a`). *Asking:* do `a` payments go to a music artist or to an "other
     artist"? This sets the contributor each payout links to.
-27. **Payout approval.** *Today:* the database refuses a payout approved by its requester. *Asking:* who approves,
-    and is there an amount above which a second approval is needed?
+27. **Payout approval.** *Today:* the database refuses a payout approved by its requester. The old site's payments
+    had no approval step; they are loaded as approved by "the old site". *Asking:* who approves, and is there an
+    amount above which a second approval is needed?
 28. **Statements.** *Today:* no table for periodic statements to contributors. *Asking:* are they needed?
 
 ## Phase 5: engagement (`009_engagement.sql`)
@@ -401,3 +422,20 @@ Found by checking the finished 99-table model against the architecture PDF and t
     history. *Today:* four, `log_login_attempts`, `log_admin_actions`, `log_content_changes` and
     `log_order_status`, with customer activity in `eng_events`. *Asking:* what are the other logs the PDF counts?
     The addendum that lists them is missing (2).
+
+## Raised by the full export (2026-12-08)
+
+56. **Dollar sales: split in dollars or rupees?** The old site split every dollar sale in rupees, on the item's
+    rupee price (all 255 dollar sales in 2026). The 66 sales split in the load follow it. *Today:* the admin
+    splits a new dollar sale in dollars, so gurus would get a dollar balance beside their rupee one. *Asking:*
+    keep the old way (rupees, on the rupee price), split in dollars, or convert the dollar amount at a rate?
+    *Affects:* `revenue.gross_for` in the admin.
+57. **Rounding.** The old site rounded each line of a split to whole rupees. *Today:* the admin rounds to the paisa
+    (the 66 sales split in the load differ from the old way by under a rupee a line). *Asking:* paisa or whole
+    rupees?
+58. **Payments to gurus in 2024 and 2025.** The export's payouts stop in 2023. *Asking:* the payments made since
+    (guru, amount, date, bank reference, financial year), to enter as payouts, so balances are right.
+59. **Old order status 5.** 799 orders. *Today:* loaded as abandoned, the code kept on each order. *Asking:* what
+    status 5 meant on the old site (you are checking).
+60. **Gita Govinda pre-publication sets.** See part F. *Asking:* will the parts be published, and should their
+    buyers be told?
