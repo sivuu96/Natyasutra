@@ -36,12 +36,14 @@
       </select></div>
     <div class="field"><label for="format">Is it a class, a workshop or a webinar?</label>
       <select id="format" name="format">{% for code, text in format_labels.items() %}<option value="{{ code }}" {% if collection.format == code %}selected{% endif %}>{{ text }}</option>{% endfor %}</select>
-      <p class="hint">Workshops and webinars are listed under Workshops.</p></div>
-    <div class="field"><label for="delivery_mode">How do people attend? (workshops and webinars)</label>
+      <p class="hint">Workshops and webinars are listed under Workshops. They also ask how people attend, and
+        their dates (after you save).</p></div>
+    {% set is_event = collection.format in ('workshop', 'webinar') %}
+    <div class="field" data-event-only {% if not is_event %}hidden{% endif %}><label for="delivery_mode">How do people attend?</label>
       <select id="delivery_mode" name="delivery_mode"><option value="">Not chosen yet</option>
         {% for code, text in mode_labels.items() %}<option value="{{ code }}" {% if collection.delivery_mode == code %}selected{% endif %}>{{ text }}</option>{% endfor %}
       </select></div>
-    <div class="field"><label for="venue">Venue (in person or hybrid)</label>
+    <div class="field" data-event-only {% if not is_event %}hidden{% endif %}><label for="venue">Venue (in person or hybrid)</label>
       <input id="venue" name="venue" value="{{ collection.venue or '' }}" maxlength="255"></div>
   </div>
   <div class="two-up">
@@ -93,13 +95,14 @@
 
 {{ t.sections_block(item, sections) }}
 
-<h2>Live class dates (for workshops and live batches)</h2>
+{% if collection.format in ('workshop', 'webinar') %}
+<h2>{{ format_labels[collection.format] }} dates</h2>
 <form method="post" action="/items/{{ item.id }}/schedule" class="card stack">
   {{ ui.csrf_input() }}
   <div class="two-up">{{ ui.fields(schedule_fields, schedule_values) }}</div>
-  <p class="hint">Leave empty for a recorded class that people can start at any time.</p>
   {% if 'programme.update' in perms %}<div class="actions"><button class="btn" type="submit">Save dates</button></div>{% endif %}
 </form>
+{% endif %}
 
 {% if 'programme.publish' in perms %}
 <h2>Remove or delete this class</h2>
@@ -131,10 +134,10 @@
 {% if videos %}
 <table class="table">
   <thead><tr><th>#</th><th>Video</th><th>Type</th><th>Move</th><th></th></tr></thead>
-  <tbody>
+  <tbody {% if 'programme.update' in perms %}data-reorder{% endif %}>
   {% for v in videos %}
     <tr>
-      <td>{{ loop.index }}</td>
+      <td class="move-num">{{ loop.index }}</td>
       <td>
         <form method="post" action="/classes/{{ item.id }}/videos/{{ v.item.id }}/rename" class="inline-rename">
           {{ ui.csrf_input() }}
@@ -146,16 +149,7 @@
       <td>{% if v.is_trailer %}<span class="badge badge-ready">Trailer</span> <span class="muted small">YouTube, free</span>
           {% elif v.source == 'vimeo' %}Lesson <span class="muted small">Vimeo, paid</span>
           {% else %}<span class="badge badge-draft">No video link</span> <span class="muted small">Add its Vimeo or YouTube link in the library</span>{% endif %}</td>
-      <td class="nowrap">
-        <form method="post" action="/classes/{{ item.id }}/videos/{{ v.item.id }}/move" class="inline">
-          {{ ui.csrf_input() }}<input type="hidden" name="direction" value="up">
-          <button class="btn" type="submit" {% if loop.first %}disabled{% endif %} aria-label="Move up">&uarr;</button>
-        </form>
-        <form method="post" action="/classes/{{ item.id }}/videos/{{ v.item.id }}/move" class="inline">
-          {{ ui.csrf_input() }}<input type="hidden" name="direction" value="down">
-          <button class="btn" type="submit" {% if loop.last %}disabled{% endif %} aria-label="Move down">&darr;</button>
-        </form>
-      </td>
+      <td class="nowrap move-cell">{{ ui.move_buttons('/classes/' ~ item.id ~ '/videos/' ~ v.item.id ~ '/move') }}</td>
       <td>
         <form method="post" action="/classes/{{ item.id }}/videos/{{ v.item.id }}/remove" class="inline"
               onsubmit="return confirm('Remove this video from the class? The video itself is kept.');">
@@ -213,16 +207,14 @@
 {% if audio %}
 <table class="table">
   <thead><tr><th>#</th><th>Audio</th><th>File</th><th>Status</th><th>Move</th><th></th></tr></thead>
-  <tbody>
+  <tbody {% if 'programme.update' in perms %}data-reorder{% endif %}>
   {% for link, a, media in audio %}
     <tr>
-      <td>{{ loop.index }}</td>
+      <td class="move-num">{{ loop.index }}</td>
       <td><a href="/media/{{ a.id }}">{{ a.title }}</a></td>
       <td class="small">{% if media.external_ref %}<a href="{{ media.external_ref }}" target="_blank" rel="noopener">Open the link</a>{% elif media.storage_key %}{{ media.storage_key.split('/')[-1] }}{% else %}<span class="muted">No file yet</span>{% endif %}</td>
       <td>{{ ui.item_badge(a) }}</td>
-      <td class="nowrap">{% if 'programme.update' in perms %}
-        {% if not loop.first %}{{ ui.post_button('/classes/' ~ item.id ~ '/audio/' ~ a.id ~ '/move', '↑', 'btn', '', {'direction': 'up'}) }}{% endif %}
-        {% if not loop.last %}{{ ui.post_button('/classes/' ~ item.id ~ '/audio/' ~ a.id ~ '/move', '↓', 'btn', '', {'direction': 'down'}) }}{% endif %}{% endif %}</td>
+      <td class="nowrap move-cell">{% if 'programme.update' in perms %}{{ ui.move_buttons('/classes/' ~ item.id ~ '/audio/' ~ a.id ~ '/move') }}{% endif %}</td>
       <td>{% if 'programme.update' in perms %}{{ ui.post_button('/classes/' ~ item.id ~ '/audio/' ~ a.id ~ '/remove', 'Remove', 'btn-danger', 'Remove this audio from here? The file itself is kept.') }}{% endif %}</td>
     </tr>
   {% endfor %}
@@ -272,7 +264,7 @@
 {% endif %}
 {% endif %}
 
-{% if tab == 'pricing' %}{{ t.pricing_tab(item, '/classes/' ~ item.id ~ '/pricing', 'this class') }}{% endif %}
+{% if tab == 'pricing' %}{% set event = collection.format in ('workshop', 'webinar') %}{{ t.pricing_tab(item, '/classes/' ~ item.id ~ '/pricing', 'this ' ~ format_labels[collection.format]|lower if event else 'this class', event) }}{% endif %}
 {% if tab == 'images' %}{{ t.images_tab(item) }}{% endif %}
 {% if tab == 'people' %}{{ t.people_tab(item) }}{% endif %}
 {% if tab == 'categories' %}{{ t.categories_tab(item) }}{% endif %}

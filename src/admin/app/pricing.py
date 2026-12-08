@@ -6,6 +6,8 @@ Rules:
 - Rupees are required for anything that is not free. Dollars are optional: without a dollar price,
   overseas customers can't buy the item.
 - Access lasts for life ("pay once"), or for a number of days, months or years ("pay for a period").
+- A workshop or webinar can be sold as a ticket ("pay to attend"): its live sessions, and its
+  recordings for life or for a period after it ends (028_workshop_tickets.sql, 2026-12-09).
 """
 
 from __future__ import annotations
@@ -24,10 +26,12 @@ ACCESS_LABELS = {
     "free": "Free",
     "pay_once": "Pay once, keep for life",
     "subscription": "Pay for a period, then renew",
+    "ticket": "Pay to attend (a ticket)",
 }
 PERIOD_UNITS = {"days": "Days", "months": "Months", "years": "Years"}
 RENEWAL_MAX_DAYS = 365
-MODEL_FOR_ACCESS = {"free": "free", "pay_once": "purchase", "subscription": "subscription"}
+MODEL_FOR_ACCESS = {"free": "free", "pay_once": "purchase", "subscription": "subscription", "ticket": "ticket"}
+EVENT_FORMATS = ("workshop", "webinar")
 
 
 def active_prices(db: Session, item_id: int) -> list[Price]:
@@ -50,8 +54,9 @@ def amounts(price: Price) -> str:
 
 
 def period_text(price: Price) -> str:
-    unit = (price.validity_unit or "months").rstrip("s")
-    value = price.validity_value or 1
+    if not price.validity_value or price.validity_unit not in PERIOD_UNITS:
+        return "a period not set yet"  # never guess one: the old site had some (review, 2026-12-09)
+    unit, value = price.validity_unit.rstrip("s"), price.validity_value
     return f"{value} {unit}{'s' if value != 1 else ''}"
 
 
@@ -60,6 +65,10 @@ def price_text(price: Price | None) -> str:
         return "No price yet"
     if price.access_model == "free":
         return "Free"
+    if price.access_model == "ticket":
+        if price.validity_unit in PERIOD_UNITS and price.validity_value:
+            return f"Ticket {amounts(price)}, recordings for {period_text(price)} after"
+        return f"Ticket {amounts(price)}, recordings for life"
     if price.access_model == "purchase" or price.validity_unit == "lifetime":
         return f"{amounts(price)}, pay once"
     return f"{amounts(price)} for {period_text(price)}"
@@ -73,6 +82,9 @@ def _summary(prices: list[Price]) -> str:
     renewal = next((p for p in prices if p.price_kind == "renewal"), None)
     if renewal is not None:
         text += f", renew for {amounts(renewal)}"
+        if (renewal.validity_value and renewal.validity_unit not in (None, "lifetime")
+                and (renewal.validity_value, renewal.validity_unit) != (fresh.validity_value, fresh.validity_unit)):
+            text += f" for {period_text(renewal)}"  # a renewal of its own length
     return text
 
 
@@ -132,35 +144,64 @@ def free_not_allowed(db: Session, item: Item) -> None:
                           "free videos go in a free video playlist.")
 
 
+def _period(form: dict[str, str], value_name: str, unit_name: str, what: str) -> tuple[int, str]:
+    value = (form.get(value_name) or "").strip()
+    if not value.isdigit() or int(value) < 1 or int(value) > 3650:
+        raise ValidationError(f"Please enter how long {what}, as a whole number such as 1 or 3.")
+    return int(value), require_choice(form.get(unit_name), PERIOD_UNITS, "days, months or years")
+
+
+def is_event(db: Session, item: Item) -> bool:
+    """A workshop or webinar: the things that can be sold as a ticket."""
+    from app.models import Collection
+    collection = db.get(Collection, item.id)
+    return collection is not None and collection.kind == "programme" and collection.format in EVENT_FORMATS
+
+
 def set_price(db: Session, item: Item, actor: Account, form: dict[str, str]) -> None:
+    """The price of an item. Only "Pay for a period" has a period and a renewal; the renewal lasts as
+    long as the first purchase unless it is given its own period (as on the old site, review 2026-12-08).
+    A ticket (workshops and webinars only) has how long its recordings last after the workshop."""
     access = require_choice(form.get("access"), ACCESS_LABELS, "how customers pay")
     now = datetime.utcnow()
     before_text = price_summary(db, item.id)
 
+    renewal_inr = renewal_usd = renew_days = None
+    renewal_value = renewal_unit = None
     if access == "free":
         free_not_allowed(db, item)
         fresh_inr, fresh_usd = Decimal("0"), None
         validity_value, validity_unit = None, None
+    elif access == "ticket":
+        if not is_event(db, item):
+            raise ValidationError("Only a workshop or a webinar is sold as a ticket.")
+        fresh_inr = money_input(form.get("price"), "price", required=True)
+        fresh_usd = money_input(form.get("price_usd"), "dollar price", required=False)
+        if form.get("recordings") == "period":
+            validity_value, validity_unit = _period(form, "recordings_value", "recordings_unit", "the recordings last")
+        else:
+            validity_value, validity_unit = None, "lifetime"
     else:
         fresh_inr = money_input(form.get("price"), "price", required=True)
         fresh_usd = money_input(form.get("price_usd"), "dollar price", required=False)
         if access == "pay_once":
             validity_value, validity_unit = None, "lifetime"
         else:
-            value = (form.get("period_value") or "").strip()
-            if not value.isdigit() or int(value) < 1 or int(value) > 3650:
-                raise ValidationError("Please enter how long access lasts, for example 3.")
-            unit = require_choice(form.get("period_unit"), PERIOD_UNITS, "a period unit")
-            validity_value, validity_unit = int(value), unit
-    renewal_inr = None if access == "free" else money_input(form.get("renewal_price"), "renewal price", required=False)
-    renewal_usd = None if access == "free" else money_input(form.get("renewal_price_usd"), "dollar renewal price",
-                                                            required=False)
-    if renewal_usd is not None and renewal_inr is None:
-        raise ValidationError("Enter the renewal price in rupees as well as in dollars.")
-    renew_before = (form.get("renew_before") or "").strip()
-    if renew_before and (not renew_before.isdigit() or int(renew_before) > RENEWAL_MAX_DAYS):
-        raise ValidationError(f"Remind about renewal this many days before it ends, up to {RENEWAL_MAX_DAYS}.")
-    renew_days = int(renew_before) if renew_before else None
+            validity_value, validity_unit = _period(form, "period_value", "period_unit", "access lasts")
+            renewal_inr = money_input(form.get("renewal_price"), "renewal price", required=False)
+            renewal_usd = money_input(form.get("renewal_price_usd"), "dollar renewal price", required=False)
+            if renewal_usd is not None and renewal_inr is None:
+                raise ValidationError("Enter the renewal price in rupees as well as in dollars.")
+            if renewal_inr is not None:
+                if (form.get("renewal_period_value") or "").strip():
+                    renewal_value, renewal_unit = _period(form, "renewal_period_value", "renewal_period_unit",
+                                                          "a renewal lasts")
+                else:
+                    renewal_value, renewal_unit = validity_value, validity_unit
+            renew_before = (form.get("renew_before") or "").strip()
+            if renew_before and (not renew_before.isdigit() or int(renew_before) > RENEWAL_MAX_DAYS):
+                raise ValidationError(f"Remind about renewal this many days before it ends, up to {RENEWAL_MAX_DAYS}.")
+            renew_days = int(renew_before) if renew_before else None
 
     model = MODEL_FOR_ACCESS[access]
     db.execute(update(Price).where(Price.item_id == item.id, Price.is_active.is_(True))
@@ -170,7 +211,7 @@ def set_price(db: Session, item: Item, actor: Account, form: dict[str, str]) -> 
                  renew_before_days=renew_days, valid_from=now, is_active=True, created_by=actor.id))
     if renewal_inr is not None:
         db.add(Price(item_id=item.id, access_model=model, price_kind="renewal", price_inr=renewal_inr,
-                     price_usd=renewal_usd, validity_value=validity_value, validity_unit=validity_unit,
+                     price_usd=renewal_usd, validity_value=renewal_value, validity_unit=renewal_unit,
                      renew_before_days=renew_days, valid_from=now, is_active=True, created_by=actor.id))
     db.flush()
     log_change(db, item, actor, {"price": (before_text, price_summary(db, item.id))})

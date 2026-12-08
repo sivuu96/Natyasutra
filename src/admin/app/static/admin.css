@@ -318,3 +318,26 @@ fieldset.seo legend { padding: 0 0.3rem; }
 div.indent { padding-left: 1.6rem; }
 fieldset.stack { border: 0; padding: 0; margin: 0; }
 fieldset.stack legend { font-weight: 600; margin-bottom: .4rem; }
+
+/* Lists that can be put in order (data-reorder, admin.js): drag by the handle, or use the arrows.
+   The arrows that would do nothing are hidden: up on the first row, down on the last. */
+[data-reorder] > :first-child .move-up, [data-reorder] > :last-child .move-down { visibility: hidden; }
+.move-btns { display: inline-flex; align-items: center; gap: 0.3rem; }
+.drag-handle { cursor: grab; border: 0; background: none; color: var(--muted); font-size: 1.3rem; line-height: 1;
+  padding: 0.2rem 0.35rem; border-radius: 4px; touch-action: none; }
+.drag-handle:hover { background: var(--paper); color: var(--ink); }
+.dragging { opacity: 0.45; }
+.dragging .drag-handle { cursor: grabbing; }
+@keyframes just-moved { from { background-color: #f6dfbf; } to { background-color: transparent; } }
+@keyframes just-moved-ring { from { box-shadow: 0 0 0 3px var(--brand); } to { box-shadow: 0 0 0 3px transparent; } }
+tr.just-moved > td { animation: just-moved 1.6s ease-out; }
+div.just-moved > .card, form.just-moved, div.just-moved.card { animation: just-moved-ring 1.6s ease-out; }
+
+/* Prices: a period as one line, "Access lasts [1] [years]" (review, 2026-12-08). */
+fieldset.period { border: 1px solid var(--line); border-radius: 8px; padding: 0.75rem 1rem 1rem; margin: 0; }
+fieldset.period legend { font-weight: 600; padding: 0 0.3rem; }
+.period-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+.period-row input { width: 6rem; }
+.period-row select { width: auto; }
+fieldset.period > * + * { margin-top: 0.6rem; }
+fieldset.period .hint { margin-top: 0.3rem; }

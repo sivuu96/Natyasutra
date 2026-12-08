@@ -139,7 +139,8 @@
 {% else %}<p class="muted">No changes recorded yet.</p>{% endif %}
 {%- endmacro %}
 
-{% macro pricing_tab(item, action, noun='this') -%}
+{# event: a workshop or webinar, which can also be sold as a ticket. #}
+{% macro pricing_tab(item, action, noun='this', event=False) -%}
 <h2>Prices</h2>
 {% if prices %}
 <ul class="plain-list">
@@ -155,30 +156,65 @@
 {% if 'price.update' in perms %}
 {% set current = prices|selectattr('price_kind', 'equalto', 'fresh')|first if prices else none %}
 {% set renewal = prices|selectattr('price_kind', 'equalto', 'renewal')|first if prices else none %}
-<form method="post" action="{{ action }}" class="stack card">
+{% set access = {'free': 'free', 'subscription': 'subscription', 'ticket': 'ticket', 'purchase': 'pay_once'}.get(current.access_model, 'pay_once') if current else ('ticket' if event else 'pay_once') %}
+<form method="post" action="{{ action }}" class="stack card" data-price-form>
   {{ ui.csrf_input() }}
   <fieldset class="radio-group">
     <legend>How do customers pay?</legend>
-    <label><input type="radio" name="access" value="pay_once" {% if not current or current.access_model == 'purchase' %}checked{% endif %}> Pay once, keep for life</label>
-    <label><input type="radio" name="access" value="subscription" {% if current and current.access_model == 'subscription' %}checked{% endif %}> Pay for a period, then renew</label>
-    <label><input type="radio" name="access" value="free" {% if current and current.access_model == 'free' %}checked{% endif %}> Free</label>
+    {% if event or access == 'ticket' %}<label><input type="radio" name="access" value="ticket" {% if access == 'ticket' %}checked{% endif %}> Pay to attend (a ticket)</label>{% endif %}
+    <label><input type="radio" name="access" value="pay_once" {% if access == 'pay_once' %}checked{% endif %}> Pay once, keep for life</label>
+    <label><input type="radio" name="access" value="subscription" {% if access == 'subscription' %}checked{% endif %}> Pay for a period, then renew</label>
+    <label><input type="radio" name="access" value="free" {% if access == 'free' %}checked{% endif %}> Free</label>
   </fieldset>
-  <div class="two-up">
+  <div class="two-up" data-access-paid {% if access == 'free' %}hidden{% endif %}>
     <div class="field"><label for="price">Price in rupees</label>
       <input id="price" name="price" inputmode="decimal" placeholder="for example 1500" value="{{ as_text(current.price_inr, 'decimal') if current else '' }}"></div>
     <div class="field"><label for="price_usd">Price in dollars (for customers abroad)</label>
       <input id="price_usd" name="price_usd" inputmode="decimal" placeholder="for example 25" value="{{ as_text(current.price_usd, 'decimal') if current else '' }}"></div>
-    <div class="field"><label for="period_value">How long access lasts (only for "Pay for a period")</label>
-      <input id="period_value" name="period_value" inputmode="numeric" placeholder="for example 3" value="{{ current.validity_value if current and current.validity_value else '' }}"></div>
-    <div class="field"><label for="period_unit">Period unit</label>
-      <select id="period_unit" name="period_unit">{% for k, v in PERIOD_UNITS.items() %}<option value="{{ k }}" {% if current and current.validity_unit == k or (not current and k == 'months') %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
-    <div class="field"><label for="renewal_price">Renewal price in rupees (optional)</label>
-      <input id="renewal_price" name="renewal_price" inputmode="decimal" placeholder="leave blank for no renewal price" value="{{ as_text(renewal.price_inr, 'decimal') if renewal else '' }}"></div>
-    <div class="field"><label for="renewal_price_usd">Renewal price in dollars (optional)</label>
-      <input id="renewal_price_usd" name="renewal_price_usd" inputmode="decimal" value="{{ as_text(renewal.price_usd, 'decimal') if renewal else '' }}"></div>
   </div>
-  <label for="renew_before">Remind customers this many days before access ends (optional)</label>
-  <input id="renew_before" name="renew_before" inputmode="numeric" placeholder="for example 7" value="{{ current.renew_before_days if current and current.renew_before_days else '' }}">
+  {% if event or access == 'ticket' %}
+  {% set rec_period = current and access == 'ticket' and current.validity_value and current.validity_unit in PERIOD_UNITS %}
+  <fieldset class="period" data-access-ticket {% if access != 'ticket' %}hidden{% endif %}>
+    <legend>The ticket gives the live sessions, and the recordings</legend>
+    <label class="check"><input type="radio" name="recordings" value="life" {% if not rec_period %}checked{% endif %}> for life</label>
+    <div class="period-row">
+      <label class="check"><input type="radio" name="recordings" value="period" {% if rec_period %}checked{% endif %}> for</label>
+      <input id="recordings_value" name="recordings_value" inputmode="numeric" aria-label="How many, for the recordings" placeholder="30" value="{{ current.validity_value if rec_period else '' }}">
+      <select id="recordings_unit" name="recordings_unit" aria-label="Days, months or years, for the recordings">{% for k, v in PERIOD_UNITS.items() %}<option value="{{ k }}" {% if (rec_period and current.validity_unit == k) or (not rec_period and k == 'days') %}selected{% endif %}>{{ v|lower }}</option>{% endfor %}</select>
+      <span class="muted">after the workshop ends</span>
+    </div>
+    <p class="hint">Someone who buys after the workshop has ended gets the recordings for that long from the day they buy.</p>
+  </fieldset>
+  {% endif %}
+  <div class="stack" data-access-period {% if access != 'subscription' %}hidden{% endif %}>
+    <fieldset class="period">
+      <legend>Access lasts</legend>
+      <div class="period-row">
+        <input id="period_value" name="period_value" inputmode="numeric" aria-label="How many" placeholder="1" value="{{ current.validity_value if current and current.validity_value else '' }}">
+        <select id="period_unit" name="period_unit" aria-label="Days, months or years">{% for k, v in PERIOD_UNITS.items() %}<option value="{{ k }}" {% if current and current.validity_unit == k or ((not current or current.validity_unit not in PERIOD_UNITS) and k == 'years') %}selected{% endif %}>{{ v|lower }}</option>{% endfor %}</select>
+        <span class="muted">from the day they buy</span>
+      </div>
+    </fieldset>
+    <fieldset class="period">
+      <legend>Renewing when access ends</legend>
+      <div class="two-up">
+        <div class="field"><label for="renewal_price">Renewal price in rupees</label>
+          <input id="renewal_price" name="renewal_price" inputmode="decimal" placeholder="for example 1000" value="{{ as_text(renewal.price_inr, 'decimal') if renewal else '' }}"></div>
+        <div class="field"><label for="renewal_price_usd">Renewal price in dollars</label>
+          <input id="renewal_price_usd" name="renewal_price_usd" inputmode="decimal" placeholder="for example 15" value="{{ as_text(renewal.price_usd, 'decimal') if renewal else '' }}"></div>
+      </div>
+      <p class="hint">Leave the renewal price empty if there is no separate renewal price.</p>
+      {% set own = renewal and current and renewal.validity_value and (renewal.validity_value != current.validity_value or renewal.validity_unit != current.validity_unit) %}
+      <label for="renewal_period_value">A renewal lasts</label>
+      <div class="period-row">
+        <input id="renewal_period_value" name="renewal_period_value" inputmode="numeric" aria-label="How many, for a renewal" placeholder="same" value="{{ renewal.validity_value if own else '' }}">
+        <select id="renewal_period_unit" name="renewal_period_unit" aria-label="Days, months or years, for a renewal">{% for k, v in PERIOD_UNITS.items() %}<option value="{{ k }}" {% if (own and renewal.validity_unit == k) or (not own and current and current.validity_unit == k) or (not own and (not current or current.validity_unit not in PERIOD_UNITS) and k == 'years') %}selected{% endif %}>{{ v|lower }}</option>{% endfor %}</select>
+      </div>
+      <p class="hint">Leave it empty to renew for as long as the first purchase.</p>
+      <label for="renew_before">Remind customers this many days before access ends (optional)</label>
+      <input id="renew_before" name="renew_before" inputmode="numeric" placeholder="for example 30" value="{{ current.renew_before_days if current and current.renew_before_days else '' }}">
+    </fieldset>
+  </div>
   <p class="muted">Saving keeps the old price in the history, so nothing is lost. You may be asked to confirm it's you.</p>
   <div class="actions"><button class="btn-primary" type="submit">Save prices</button> {{ ui.save_back() }}</div>
 </form>
@@ -237,16 +273,14 @@
 {% if members %}
 <table class="table">
   <thead><tr><th>#</th><th>Title</th><th>Kind</th><th>Status</th>{% if not read_only %}{% if ctype.priced %}<th>Free preview</th>{% endif %}<th>Move</th><th></th>{% endif %}</tr></thead>
-  <tbody>{% for m, member, media in members %}
-    <tr><td>{{ loop.index }}</td>
+  <tbody {% if not read_only and 'programme.update' in perms %}data-reorder{% endif %}>{% for m, member, media in members %}
+    <tr><td class="move-num">{{ loop.index }}</td>
       <td><a href="{{ '/media/' if member.kind == 'media' else '/items/' }}{{ member.id }}">{{ member.title }}</a></td>
       <td>{{ label(MEDIA_TYPES, media.media_type) if media else kind_label(member.kind) }}</td>
       <td>{{ ui.item_badge(member) }}</td>
       {% if not read_only %}
       {% if ctype.priced %}<td>{% if 'programme.update' in perms %}{{ ui.post_button('/items/' ~ item.id ~ '/members/preview', 'Free preview: on' if m.is_preview else 'Make free preview', 'btn-on' if m.is_preview else 'btn', '', {'member_id': member.id}) }}{% else %}{{ 'Yes' if m.is_preview else '' }}{% endif %}</td>{% endif %}
-      <td class="nowrap">{% if 'programme.update' in perms %}
-        {% if not loop.first %}{{ ui.post_button('/items/' ~ item.id ~ '/members/move', '↑', 'btn', '', {'member_id': member.id, 'direction': 'up'}) }}{% endif %}
-        {% if not loop.last %}{{ ui.post_button('/items/' ~ item.id ~ '/members/move', '↓', 'btn', '', {'member_id': member.id, 'direction': 'down'}) }}{% endif %}{% endif %}</td>
+      <td class="nowrap move-cell">{% if 'programme.update' in perms %}{{ ui.move_buttons('/items/' ~ item.id ~ '/members/move', {'member_id': member.id}) }}{% endif %}</td>
       <td>{% if 'programme.update' in perms %}{{ ui.post_button('/items/' ~ item.id ~ '/members/remove', 'Remove', 'btn-danger', 'Remove it from here? The item itself is kept.', {'member_id': member.id}) }}{% endif %}</td>
       {% endif %}
     </tr>
@@ -305,7 +339,9 @@
 <h2 id="sections">{{ heading or 'More about ' ~ noun }}</h2>
 <p class="muted">The longer text, in titled sections, such as Introduction, About the composition or Credits.
   They show on the page in this order. A sub-heading sits under the heading before it.</p>
+<div class="stack" {% if 'programme.update' in perms %}data-reorder{% endif %}>
 {% for sec in sections %}
+<div class="reorder-row">
 <form method="post" action="/items/{{ item.id }}/sections/{{ sec.id }}" class="card stack{{ ' section-sub' if sec.heading_level == 2 }}" id="section-{{ sec.id }}">
   {{ ui.csrf_input() }}
   <div class="two-up">
@@ -320,8 +356,8 @@
   {% if 'programme.update' in perms %}
   <div class="actions">
     <button class="btn-primary" type="submit">Save section</button>
-    {% if not loop.first %}<button class="btn" type="submit" form="sm-up-{{ sec.id }}" aria-label="Move up">&uarr;</button>{% endif %}
-    {% if not loop.last %}<button class="btn" type="submit" form="sm-down-{{ sec.id }}" aria-label="Move down">&darr;</button>{% endif %}
+    <span class="move-btns"><button class="btn move-up" type="submit" form="sm-up-{{ sec.id }}" aria-label="Move up" title="Move up">&uarr;</button>
+    <button class="btn move-down" type="submit" form="sm-down-{{ sec.id }}" aria-label="Move down" title="Move down">&darr;</button></span>
     <button class="btn-danger" type="submit" form="sm-remove-{{ sec.id }}">Remove section</button>
   </div>
   {% endif %}
@@ -332,9 +368,11 @@
 <form id="sm-remove-{{ sec.id }}" method="post" action="/items/{{ item.id }}/sections/{{ sec.id }}/remove" hidden
       onsubmit="return confirm({{ ('Remove the section ' ~ (sec.title or '') ~ '?')|tojson|forceescape }});">{{ ui.csrf_input() }}</form>
 {% endif %}
+</div>
 {% else %}
 <p class="muted">No sections yet.</p>
 {% endfor %}
+</div>
 {% if 'programme.update' in perms %}
 <details class="card">
   <summary>Add a section</summary>

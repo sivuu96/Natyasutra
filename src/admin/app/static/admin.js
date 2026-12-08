@@ -269,3 +269,190 @@
     });
   });
 })();
+
+// Lists that can be put in order (any element marked data-reorder: class videos, sections, audio,
+// album videos, gallery sections and their photos or videos). Each row has up and down arrows; this
+// adds a handle to drag the row to its place. Either way the row moves at once, is lit up for a moment,
+// and the new place is saved in the background (header X-Natya-Fetch, so the page doesn't reload). If
+// saving fails, the page reloads to show the order that was kept and why. Without JavaScript the
+// arrows work as plain buttons.
+(function () {
+  "use strict";
+  var lists = document.querySelectorAll("[data-reorder]");
+  if (!lists.length) { return; }
+  var status = document.createElement("div");
+  status.className = "sr-only";
+  status.setAttribute("role", "status");
+  status.setAttribute("aria-live", "polite");
+  document.body.appendChild(status);
+
+  function rowsOf(list) {
+    return Array.prototype.filter.call(list.children, function (el) { return !!el.querySelector(".move-up"); });
+  }
+  function rowOf(list, el) {
+    while (el && el.parentElement !== list) { el = el.parentElement; }
+    return el;
+  }
+  function renumber(list) {
+    rowsOf(list).forEach(function (row, i) {
+      var num = row.querySelector(".move-num");
+      if (num) { num.textContent = String(i + 1); }
+    });
+  }
+  function light(row) {
+    row.classList.remove("just-moved");
+    void row.offsetWidth;  // start the animation again
+    row.classList.add("just-moved");
+  }
+  var queue = Promise.resolve();  // moves are saved one after another, in the order they were made
+  function save(row, place) {
+    queue = queue.then(function () { return send(row, place); });
+  }
+  function send(row, place) {
+    var button = row.querySelector(".move-up");
+    var data = new FormData(button.form);
+    data.set("direction", String(place));
+    var body = new URLSearchParams();
+    data.forEach(function (value, name) { if (typeof value === "string") { body.append(name, value); } });
+    // a button's own formaction (a gallery card), else its form's action: button.formAction alone
+    // gives the page's address when the button has none
+    var url = button.hasAttribute("formaction") ? button.formAction : button.form.action;
+    return fetch(url, {method: "POST", body: body, credentials: "same-origin",
+                               headers: {"X-Natya-Fetch": "1"}})
+      .then(function (response) {
+        return response.json().then(function (answer) {
+          if (!response.ok || !answer.ok) { throw new Error(answer.message || "not saved"); }
+        });
+      })
+      .catch(function () { location.reload(); });
+  }
+  function moved(list, row) {
+    var rows = rowsOf(list);
+    var place = rows.indexOf(row) + 1;
+    renumber(list);
+    light(row);
+    status.textContent = "Moved to place " + place + " of " + rows.length + ".";
+    save(row, place);
+  }
+
+  Array.prototype.forEach.call(lists, function (list) {
+    var grid = list.classList.contains("media-grid");
+    var dragged = null;
+    var startedAt = -1;
+
+    rowsOf(list).forEach(function (row) {
+      var handle = document.createElement("button");
+      handle.type = "button";
+      handle.className = "drag-handle";
+      handle.textContent = "⠇⠇";
+      handle.title = "Drag to move";
+      handle.tabIndex = -1;  // keyboard users have the arrows
+      handle.setAttribute("aria-hidden", "true");
+      handle.addEventListener("mousedown", function () { row.draggable = true; });
+      handle.addEventListener("mouseup", function () { row.draggable = false; });
+      var buttons = row.querySelector(".move-btns");
+      buttons.insertBefore(handle, buttons.firstChild);
+    });
+
+    list.addEventListener("click", function (event) {
+      var button = event.target.closest(".move-up, .move-down");
+      if (!button || !list.contains(button)) { return; }
+      event.preventDefault();
+      var row = rowOf(list, button);
+      var rows = rowsOf(list);
+      var at = rows.indexOf(row);
+      var to = button.classList.contains("move-up") ? at - 1 : at + 1;
+      if (to < 0 || to >= rows.length) { return; }
+      list.insertBefore(row, to < at ? rows[to] : rows[to].nextSibling);
+      var again = row.querySelector(button.classList.contains("move-up") ? ".move-up" : ".move-down");
+      var top = row.getBoundingClientRect().top;
+      if (top < 0 || top > window.innerHeight - 60) { row.scrollIntoView({block: "center"}); }
+      if (again && getComputedStyle(again).visibility !== "hidden") { again.focus(); }
+      else { (row.querySelector(".move-up, .move-down") || row).focus(); }
+      moved(list, row);
+    });
+
+    list.addEventListener("dragstart", function (event) {
+      var row = rowOf(list, event.target);
+      if (!row || !row.draggable) { return; }
+      dragged = row;
+      startedAt = rowsOf(list).indexOf(row);
+      event.dataTransfer.effectAllowed = "move";
+      try { event.dataTransfer.setData("text/plain", ""); } catch (e) { /* some browsers need it set */ }
+      setTimeout(function () { row.classList.add("dragging"); }, 0);
+    });
+    list.addEventListener("dragover", function (event) {
+      if (!dragged) { return; }
+      event.preventDefault();
+      var over = rowOf(list, event.target);
+      if (!over || over === dragged || rowsOf(list).indexOf(over) < 0) { return; }
+      var box = over.getBoundingClientRect();
+      var before = grid ? event.clientX < box.left + box.width / 2 : event.clientY < box.top + box.height / 2;
+      list.insertBefore(dragged, before ? over : over.nextSibling);
+    });
+    list.addEventListener("drop", function (event) { if (dragged) { event.preventDefault(); } });
+    list.addEventListener("dragend", function () {
+      if (!dragged) { return; }
+      var row = dragged;
+      dragged = null;
+      row.draggable = false;
+      row.classList.remove("dragging");
+      if (rowsOf(list).indexOf(row) !== startedAt) { moved(list, row); }
+    });
+  });
+})();
+
+// Keep your place: when a form is sent, or "Clear filters" is clicked, and the page that comes back is
+// the same page, it opens where you were instead of at the top (2026-12-08). A page that goes to a
+// particular spot (an address ending in #…, such as a section just saved) goes there instead.
+(function () {
+  "use strict";
+  var KEY = "natya-keep-place";
+  function remember() {
+    try {
+      sessionStorage.setItem(KEY, JSON.stringify({path: location.pathname, y: window.scrollY, at: Date.now()}));
+    } catch (e) { /* private mode */ }
+  }
+  document.addEventListener("submit", function (event) {
+    if (!event.defaultPrevented) { remember(); }
+  });
+  document.addEventListener("click", function (event) {
+    if (event.target.closest && event.target.closest("a.clear-filters")) { remember(); }
+  });
+  var saved = null;
+  try { saved = JSON.parse(sessionStorage.getItem(KEY) || "null"); } catch (e) { saved = null; }
+  try { sessionStorage.removeItem(KEY); } catch (e) { /* private mode */ }
+  if (!saved || saved.path !== location.pathname || location.hash || Date.now() - saved.at > 30000) { return; }
+  if ("scrollRestoration" in history) { history.scrollRestoration = "manual"; }
+  window.scrollTo(0, saved.y);
+  window.addEventListener("load", function () { window.scrollTo(0, saved.y); });
+})();
+
+// A class's Details: how people attend and the venue are for workshops and webinars only, so they show
+// when one of those is chosen (2026-12-08). The server clears them for a class.
+(function () {
+  "use strict";
+  var format = document.getElementById("format");
+  if (!format) { return; }
+  function show() {
+    var event = format.value === "workshop" || format.value === "webinar";
+    document.querySelectorAll("[data-event-only]").forEach(function (el) { el.hidden = !event; });
+  }
+  format.addEventListener("change", show);
+})();
+
+// Prices: only what the chosen way of paying needs is shown. Free has no price; only "Pay for a
+// period" has a period and a renewal (review, 2026-12-08). The server ignores the hidden boxes.
+(function () {
+  "use strict";
+  document.querySelectorAll("form[data-price-form]").forEach(function (form) {
+    function show() {
+      var chosen = form.querySelector('input[name="access"]:checked');
+      var access = chosen ? chosen.value : "pay_once";
+      form.querySelectorAll("[data-access-paid]").forEach(function (el) { el.hidden = access === "free"; });
+      form.querySelectorAll("[data-access-period]").forEach(function (el) { el.hidden = access !== "subscription"; });
+      form.querySelectorAll("[data-access-ticket]").forEach(function (el) { el.hidden = access !== "ticket"; });
+    }
+    form.addEventListener("change", function (event) { if (event.target.name === "access") { show(); } });
+  });
+})();

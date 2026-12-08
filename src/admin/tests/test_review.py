@@ -75,6 +75,23 @@ def test_titled_sections_add_edit_move_and_keep_untouched_html(db, refs, admin):
         items.save_section(db, other, admin, first.id, "x", "y")
 
 
+def test_sections_move_without_two_holding_one_place(db, refs, admin):
+    """The database lets no two sections of an item share a place (uq_section_position): a swap must
+    never pass through that, as it did when the arrows gave a server error (review, 2026-12-08)."""
+    sections_ready(db)
+    cls = make_class(db, admin)
+    for title in ("One", "Two", "Three"):
+        items.save_section(db, cls, admin, None, title, "Text")
+    one, two, three = items.sections(db, cls.id)
+    items.move_section(db, cls, admin, one.id, "down")
+    items.move_section(db, cls, admin, three.id, "up")
+    assert [s.title for s in items.sections(db, cls.id)] == ["Two", "Three", "One"]
+    assert [s.display_order for s in items.sections(db, cls.id)] == [0, 1, 2]
+    items.remove_section(db, cls, admin, two.id)
+    items.save_section(db, cls, admin, None, "Four", "Text")
+    assert [(s.title, s.display_order) for s in items.sections(db, cls.id)] == [("Three", 0), ("One", 1), ("Four", 2)]
+
+
 def test_sections_count_as_a_description_on_the_checklist(db, refs, admin):
     sections_ready(db)
     cls = make_class(db, admin)

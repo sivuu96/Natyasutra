@@ -76,13 +76,12 @@
 {% if album_videos %}
 <table class="table">
   <thead><tr><th>#</th><th>Video</th><th>Link</th><th>Status</th>{% if 'programme.update' in perms %}<th>Move</th><th></th>{% endif %}</tr></thead>
-  <tbody>{% for link, video, media in album_videos %}
-    <tr><td>{{ loop.index }}</td><td><a href="/media/{{ video.id }}">{{ video.title }}</a></td>
+  <tbody {% if 'programme.update' in perms %}data-reorder{% endif %}>{% for link, video, media in album_videos %}
+    <tr><td class="move-num">{{ loop.index }}</td><td><a href="/media/{{ video.id }}">{{ video.title }}</a></td>
       <td class="small"><a href="{{ media.external_ref }}" rel="noopener" target="_blank">{{ media.external_ref }}</a></td>
       <td>{{ ui.item_badge(video) }}</td>
       {% if 'programme.update' in perms %}
-      <td class="nowrap">{% if not loop.first %}{{ ui.post_button('/music/' ~ item.id ~ '/videos/' ~ video.id ~ '/move', '↑', 'btn', '', {'direction': 'up'}) }}{% endif %}
-        {% if not loop.last %}{{ ui.post_button('/music/' ~ item.id ~ '/videos/' ~ video.id ~ '/move', '↓', 'btn', '', {'direction': 'down'}) }}{% endif %}</td>
+      <td class="nowrap move-cell">{{ ui.move_buttons('/music/' ~ item.id ~ '/videos/' ~ video.id ~ '/move') }}</td>
       <td>{{ ui.post_button('/music/' ~ item.id ~ '/videos/' ~ video.id ~ '/remove', 'Remove', 'btn-danger', 'Remove this video from the album? The video itself is kept.') }}</td>
       {% endif %}</tr>
   {% endfor %}</tbody>

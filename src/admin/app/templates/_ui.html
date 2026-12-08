@@ -169,6 +169,16 @@
 </form>
 {%- endmacro %}
 
+{# Up and down for a row of a list that can be put in order (a container marked data-reorder). Both
+   are always there: the page hides up on the first row and down on the last, and admin.js adds
+   dragging. hidden: fields the move needs, such as {'member_id': 5}. #}
+{% macro move_buttons(action, hidden={}) -%}
+<span class="move-btns">
+  <form method="post" action="{{ action }}" class="inline">{{ csrf_input() }}{% for k, v in hidden.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}<input type="hidden" name="direction" value="up"><button class="btn move-up" type="submit" aria-label="Move up" title="Move up">&uarr;</button></form>
+  <form method="post" action="{{ action }}" class="inline">{{ csrf_input() }}{% for k, v in hidden.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}<input type="hidden" name="direction" value="down"><button class="btn move-down" type="submit" aria-label="Move down" title="Move down">&darr;</button></form>
+</span>
+{%- endmacro %}
+
 {% macro empty(text) -%}<div class="card empty"><p>{{ text }}</p></div>{%- endmacro %}
 
 {# hidden: fields kept when searching, such as the current status tab: {'status': status}. #}

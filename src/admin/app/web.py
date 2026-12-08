@@ -256,16 +256,24 @@ def not_found(what: str) -> HTTPException:
 
 
 def run(request: Request, db: Session, back: str, action, ok: str | None = None):
-    """Do an action and go back. A ValidationError becomes a red message, and nothing is saved."""
+    """Do an action and go back. A ValidationError becomes a red message, and nothing is saved.
+    Sent by the page's own script (header X-Natya-Fetch, such as a drag to put a list in order), it
+    answers with a short JSON note instead, so the page changes without reloading."""
+    from fastapi.responses import JSONResponse
     from app.content import ValidationError
+    quiet = request.headers.get("x-natya-fetch") == "1"
     try:
         result = action()
     except ValidationError as exc:
         db.rollback()
+        if quiet:
+            return JSONResponse({"ok": False, "message": str(exc)}, status_code=400)
         flash(request, str(exc), "error")
         return redirect(back)
     if callable(ok):
         ok = ok(result)
+    if quiet:
+        return JSONResponse({"ok": True, "message": ok or ""})
     if ok:
         flash(request, ok)
     if getattr(request.state, "then_back", False):

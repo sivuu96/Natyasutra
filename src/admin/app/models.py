@@ -7,7 +7,8 @@ table and column named here exists in the DDL, so a typo fails the tests, not pr
 
 from datetime import date, datetime
 
-from sqlalchemy import JSON, BigInteger, Boolean, Date, DateTime, ForeignKey, Integer, LargeBinary, Numeric, SmallInteger, String, Text
+from sqlalchemy import (JSON, BigInteger, Boolean, Date, DateTime, ForeignKey, Integer, LargeBinary, Numeric, SmallInteger,
+                        String, Text, UniqueConstraint)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 # SQLite (used in tests) needs INTEGER for autoincrement; MySQL uses BIGINT UNSIGNED.
@@ -343,6 +344,7 @@ class Article(Base):
 
 class ContentSection(Base):
     __tablename__ = "cnt_content_section"
+    __table_args__ = (UniqueConstraint("item_id", "section_type_id", "display_order", name="uq_section_position"),)
 
     id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
     item_id: Mapped[int] = mapped_column(BigId, ForeignKey("cnt_item.id"))

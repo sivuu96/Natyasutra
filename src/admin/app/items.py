@@ -15,7 +15,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app import richtext
-from app.content import VISIBILITY_LABELS, ValidationError, log_change, require_choice, require_text
+from app.content import VISIBILITY_LABELS, ValidationError, log_change, move_in, require_choice, require_text
 from app.models import (
     Account, Article, Collection, ContentSection, Contributor, CouponItem, DimCategory, DimLanguage,
     DimRole, DimSectionType, Entitlement, Item, ItemCategory, ItemContributor, ItemMedia, ItemTag, Media,
@@ -265,7 +265,7 @@ def save_section(db: Session, item: Item, actor: Account, section_id: int | None
         type_id = _section_type_id(db, SECTION_TYPE)
         if type_id is None:
             raise ValidationError("The 'extra' section type is missing from Settings > Lists > Text section types.")
-        order = len(sections(db, item.id))
+        order = max((s.display_order for s in sections(db, item.id)), default=-1) + 1
         db.add(ContentSection(item_id=item.id, section_type_id=type_id, title=heading, heading_level=level,
                               html_text=section_html(body), display_order=order))
         db.flush()
@@ -289,30 +289,36 @@ def save_section(db: Session, item: Item, actor: Account, section_id: int | None
     return bool(changed)
 
 
+def _number_sections(db: Session, rows: list[ContentSection]) -> None:
+    """Give the sections the places 0, 1, 2… in the order of `rows`. No two sections of an item may hold
+    the same place at any moment (uq_section_position), so they first step aside to free places past the
+    end (the column is unsigned, so not below 0)."""
+    aside = max((row.display_order or 0 for row in rows), default=0) + len(rows) + 1
+    for position, row in enumerate(rows):
+        row.display_order = aside + position
+    db.flush()
+    for position, row in enumerate(rows):
+        row.display_order = position
+    db.flush()
+
+
 def remove_section(db: Session, item: Item, actor: Account, section_id: int) -> None:
     section = _section(db, item, section_id)
     heading = section.title
     db.delete(section)
     db.flush()
-    for position, other in enumerate(sections(db, item.id)):
-        other.display_order = position
+    _number_sections(db, sections(db, item.id))
     log_change(db, item, actor, {"section": (heading, None)})
     db.commit()
 
 
 def move_section(db: Session, item: Item, actor: Account, section_id: int, direction: str) -> None:
-    if direction not in ("up", "down"):
-        raise ValidationError("Unknown move.")
     rows = sections(db, item.id)
-    for position, other in enumerate(rows):
-        other.display_order = position
     index = next((i for i, other in enumerate(rows) if other.id == section_id), None)
-    if index is None:
-        raise ValidationError("That section is not on this item.")
-    target = index - 1 if direction == "up" else index + 1
-    if 0 <= target < len(rows):
-        rows[index].display_order, rows[target].display_order = rows[target].display_order, rows[index].display_order
-        log_change(db, item, actor, {"section order": (None, direction)})
+    target = move_in(rows, index, direction, "That section is not on this item.")
+    if target is not None:
+        _number_sections(db, rows)
+        log_change(db, item, actor, {"section order": (index + 1, target + 1)})
     db.commit()
 
 
@@ -647,16 +653,13 @@ def renumber(db: Session, collection_id: int) -> list[Membership]:
 
 
 def move_member(db: Session, collection: Item, actor: Account, item_id: int, direction: str) -> None:
-    if direction not in ("up", "down"):
-        raise ValidationError("Unknown move.")
     links = renumber(db, collection.id)
     index = next((i for i, l in enumerate(links) if l.item_id == item_id), None)
-    if index is None:
-        raise ValidationError("That is not in here.")
-    target = index - 1 if direction == "up" else index + 1
-    if 0 <= target < len(links):
-        links[index].display_order, links[target].display_order = links[target].display_order, links[index].display_order
-        log_change(db, collection, actor, {"order": (None, direction)})
+    target = move_in(links, index, direction)
+    if target is not None:
+        for position, link in enumerate(links, start=1):
+            link.display_order = position
+        log_change(db, collection, actor, {"order": (index + 1, target + 1)})
     db.commit()
 
 
@@ -869,14 +872,11 @@ def remove_album_video(db: Session, album: Item, actor: Account, video_id: int) 
 
 
 def move_album_video(db: Session, album: Item, actor: Account, video_id: int, direction: str) -> None:
-    if direction not in ("up", "down"):
-        raise ValidationError("Unknown move.")
     links = _album_video_links(db, album.id)
     index = next((i for i, link in enumerate(links) if link.media_id == video_id), None)
-    if index is None:
-        raise ValidationError("That video is not on this album.")
-    target = index - 1 if direction == "up" else index + 1
-    if 0 <= target < len(links):
-        links[index].display_order, links[target].display_order = links[target].display_order, links[index].display_order
-        log_change(db, album, actor, {"video order": (None, direction)})
+    target = move_in(links, index, direction, "That video is not on this album.")
+    if target is not None:
+        for position, link in enumerate(links, start=1):
+            link.display_order = position
+        log_change(db, album, actor, {"video order": (index + 1, target + 1)})
     db.commit()

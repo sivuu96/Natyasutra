@@ -4,7 +4,7 @@
 <h2>{{ ctype.member_noun|capitalize }}s in this section</h2>
 <p class="muted">They show in this order. {% if photo %}Each photo's title is also read aloud to people who can't see it.{% else %}A video is a YouTube link or an Instagram reel.{% endif %}</p>
 {% if members %}
-<div class="media-grid">
+<div class="media-grid" {% if can_edit %}data-reorder{% endif %}>
   {% for m, member, media in members %}
   <form method="post" action="/gallery-sections/{{ item.id }}/members/{{ member.id }}" class="media-card card stack" id="m{{ member.id }}">
     {{ ui.csrf_input() }}
@@ -19,7 +19,7 @@
         {% elif media and media.source == 'instagram' %}<span class="thumb-none">▶<br><span class="small">Instagram reel</span></span>
         {% else %}<span class="thumb-none">▶<br><span class="small">No link yet</span></span>{% endif %}
       {% endif %}
-      <span class="media-num">{{ loop.index }}</span>
+      <span class="media-num move-num">{{ loop.index }}</span>
     </div>
     <p class="small">{{ ui.item_badge(member) }}{% if media and media.external_ref %} · <a href="{{ media.external_ref }}" target="_blank" rel="noopener">Open</a>{% endif %}</p>
     <label for="t{{ member.id }}">Title</label>
@@ -33,8 +33,8 @@
     {% if can_edit %}
     <div class="actions">
       <button class="btn-primary" type="submit">Save</button>
-      {% if not loop.first %}<button class="btn" type="submit" formaction="/items/{{ item.id }}/members/move" name="direction" value="up" title="Move up">↑</button>{% endif %}
-      {% if not loop.last %}<button class="btn" type="submit" formaction="/items/{{ item.id }}/members/move" name="direction" value="down" title="Move down">↓</button>{% endif %}
+      <span class="move-btns"><button class="btn move-up" type="submit" formaction="/items/{{ item.id }}/members/move" formnovalidate name="direction" value="up" title="Move up" aria-label="Move up">↑</button>
+      <button class="btn move-down" type="submit" formaction="/items/{{ item.id }}/members/move" formnovalidate name="direction" value="down" title="Move down" aria-label="Move down">↓</button></span>
       <input type="hidden" name="member_id" value="{{ member.id }}">
       <button class="btn-danger" type="submit" formaction="/items/{{ item.id }}/members/remove" formnovalidate
               onclick="return confirm({{ ('Take this ' ~ ctype.member_noun ~ ' out of the section?')|tojson|forceescape }});">Remove</button>

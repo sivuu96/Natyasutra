@@ -28,7 +28,8 @@ from decimal import Decimal
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
-from app.content import STATUS_LABELS, VISIBILITY_LABELS, ValidationError, log_change, require_choice, require_text
+from app.content import (STATUS_LABELS, VISIBILITY_LABELS, ValidationError, log_change, move_in, require_choice,
+                         require_text)
 from app import pricing, richtext
 from app.items import sections as items_sections
 from app.fmt import inr
@@ -195,7 +196,7 @@ def checks_from(f: Facts, collection: Collection | None = None) -> list[Check]:
         Check("Says online, in person or hybrid", collection.delivery_mode is not None, False,
               "Choose how people attend on the Details tab."),
         Check("Has its dates", collection.starts_at is not None, False,
-              "Add the dates under Live class dates on the Details tab."),
+              "Add its dates on the Details tab."),
     ]
     return event + [
         Check("Has a teacher", f.teacher_id is not None, True,
@@ -495,6 +496,8 @@ def update_details(db: Session, item: Item, actor: Account, form: dict[str, str]
     if mode is not None:
         mode = require_choice(mode, MODE_LABELS, "how people attend")
     venue = require_text(form.get("venue"), "Venue", 255, required=False) or None
+    if format not in EVENT_FORMATS:  # a class is recorded: no way of attending, no venue (review, 2026-12-08)
+        mode = venue = None
 
     before = {
         "title": item.title,
@@ -647,20 +650,14 @@ def _renumber(db: Session, class_id: int) -> list[Membership]:
 
 
 def move_video(db: Session, class_item: Item, video_id: int, direction: str, actor: Account) -> None:
-    if direction not in ("up", "down"):
-        raise ValidationError("Unknown move.")
-    _renumber(db, class_item.id)
-    members = list(db.execute(select(Membership).where(Membership.collection_item_id == class_item.id)
-                              .order_by(Membership.display_order)).scalars())
+    members = _renumber(db, class_item.id)
     index = next((i for i, m in enumerate(members) if m.item_id == video_id), None)
-    if index is None:
-        raise ValidationError("That video is not in this class.")
-    target = index - 1 if direction == "up" else index + 1
-    if 0 <= target < len(members):
-        members[index].display_order, members[target].display_order = (
-            members[target].display_order, members[index].display_order)
+    target = move_in(members, index, direction, "That video is not in this class.")
+    if target is not None:
+        for position, membership in enumerate(members, start=1):
+            membership.display_order = position
         db.flush()
-        log_change(db, class_item, actor, {"video order": (None, direction)})
+        log_change(db, class_item, actor, {"video order": (index + 1, target + 1)})
     db.commit()
 
 
@@ -789,16 +786,13 @@ def remove_audio(db: Session, class_item: Item, audio_id: int, actor: Account) -
 
 
 def move_audio(db: Session, class_item: Item, audio_id: int, direction: str, actor: Account) -> None:
-    if direction not in ("up", "down"):
-        raise ValidationError("Unknown move.")
     links = _audio_links(db, class_item.id)
     index = next((i for i, link in enumerate(links) if link.media_id == audio_id), None)
-    if index is None:
-        raise ValidationError("That audio is not in this class.")
-    target = index - 1 if direction == "up" else index + 1
-    if 0 <= target < len(links):
-        links[index].display_order, links[target].display_order = links[target].display_order, links[index].display_order
-        log_change(db, class_item, actor, {"audio order": (None, direction)})
+    target = move_in(links, index, direction, "That audio is not in this class.")
+    if target is not None:
+        for position, link in enumerate(links, start=1):
+            link.display_order = position
+        log_change(db, class_item, actor, {"audio order": (index + 1, target + 1)})
     db.commit()
 
 

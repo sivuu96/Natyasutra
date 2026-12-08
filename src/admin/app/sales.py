@@ -31,7 +31,7 @@ from app import pricing
 from app.content import ValidationError
 from app.fmt import cur
 from app.models import (
-    Account, AccountRole, Coupon, CouponAccount, CouponItem, DeliveryAddress, Entitlement, Item, Order,
+    Account, AccountRole, Collection, Coupon, CouponAccount, CouponItem, DeliveryAddress, Entitlement, Item, Order,
     OrderItem, OrderStatusLog, Payment, Price, Profile, Setting, Shipment,
 )
 from app.web import audit
@@ -202,6 +202,20 @@ def grant_access(db: Session, account_id: int, item_id: int, order_item: OrderIt
     return entitlement
 
 
+def grant_ticket(db: Session, account_id: int, line: OrderItem) -> Entitlement:
+    """A workshop ticket (028_workshop_tickets.sql): from now, through the workshop, and its recordings for
+    the ticket's period after the workshop ends, or after today if it is bought once the workshop is over.
+    Recordings for life: no end."""
+    start = now()
+    collection = db.get(Collection, line.item_id)
+    over = (collection.ends_at or collection.starts_at) if collection else None
+    end = add_period(max(start, over) if over else start, line.validity_value, line.validity_unit)
+    entitlement = Entitlement(account_id=account_id, item_id=line.item_id, order_item_id=line.id,
+                              access_start=start, access_end=end, status="active", created_at=now())
+    db.add(entitlement)
+    return entitlement
+
+
 def _pay(db: Session, order: Order, actor: Account, gateway: str, reference: str | None) -> None:
     from app import revenue
     amount = order_total(order)
@@ -210,7 +224,11 @@ def _pay(db: Session, order: Order, actor: Account, gateway: str, reference: str
     log_status(db, order, "paid", actor)
     db.flush()
     for line, _ in order_lines(db, order.id):
-        grant_access(db, order.account_id, line.item_id, line, line.validity_value, line.validity_unit)
+        price = db.get(Price, line.price_id) if line.price_id else None
+        if price is not None and price.access_model == "ticket":
+            grant_ticket(db, order.account_id, line)
+        else:
+            grant_access(db, order.account_id, line.item_id, line, line.validity_value, line.validity_unit)
     db.flush()
     for line, _ in order_lines(db, order.id):
         revenue.calculate_entry(db, line, order)

@@ -34,6 +34,27 @@ class ValidationError(ValueError):
     """Carries a message an editor can read as it is."""
 
 
+def move_in(rows: list, index: int | None, direction: str | None, missing: str = "That is not in here.") -> int | None:
+    """Move rows[index] in place within `rows`, for every list that can be put in order. direction is
+    'up', 'down', or the place (1, 2, 3…) it was dragged to. Returns where it went, or None if it
+    stayed. The caller then writes the new order."""
+    direction = (direction or "").strip()
+    if direction not in ("up", "down") and not direction.isdigit():
+        raise ValidationError("Unknown move.")
+    if index is None:
+        raise ValidationError(missing)
+    if direction == "up":
+        target = index - 1
+    elif direction == "down":
+        target = index + 1
+    else:
+        target = min(max(int(direction) - 1, 0), len(rows) - 1)
+    if target == index or not 0 <= target < len(rows):
+        return None
+    rows.insert(target, rows.pop(index))
+    return target
+
+
 def require_text(value: str | None, label: str, limit: int, required: bool = True) -> str:
     text = (value or "").strip()
     if required and not text:

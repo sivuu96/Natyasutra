@@ -18,6 +18,8 @@ So:
   webinar_start_time, webinar_to with webinar_end_time). The first load read the days as empty.
 - Each free album gets an active free price, and its other prices are made inactive (kept in history).
 - The free workshops the business named (FREE_WORKSHOPS) are workshops, with an active free price.
+- A workshop package of "0 days" (held by the first load as a data error) is a ticket to the live
+  event, with its recordings kept for life (business answer, 2026-12-09).
 
 Safe to run again: it changes only what is not yet done. Used by migrate_legacy_rest.py at the end
 of the load, and by repair_class_sections.py on a database loaded before this existed.
@@ -128,6 +130,24 @@ def apply(legacy: Connection, target: Connection) -> Counter:
             "INSERT INTO cnt_price (item_id, access_model, price_kind, price_inr, is_active, legacy_table, legacy_id) "
             "VALUES (:i, 'free', 'fresh', 0, 1, 'tb_programme', :li)"), {"i": item, "li": pid})
         counts["workshop_made_free"] += 1
+
+    # A workshop package of "0 days" was a ticket to the live event (028_workshop_tickets.sql): it becomes
+    # a ticket, recordings kept for life, and is on if it was public and nothing else is on.
+    for pkg in _rows(legacy, "SELECT id, status FROM tb_cost_package WHERE item_type = '1' AND status <> 3 "
+                             "AND IFNULL(valid_days, 0) = 0"):
+        price = target.execute(text(
+            "SELECT p.id, p.item_id FROM cnt_price p JOIN cnt_collection c ON c.item_id = p.item_id "
+            "WHERE p.legacy_table = 'tb_cost_package' AND p.legacy_id = :li AND p.access_model = 'subscription' "
+            "AND p.validity_value IS NULL AND p.validity_unit IS NULL AND p.price_inr > 0 "
+            "AND c.kind = 'programme' AND c.format IN ('workshop', 'webinar')"), {"li": int(pkg["id"])}).first()
+        if price is None:
+            continue
+        on = str(pkg["status"]) == "1" and not target.execute(text(
+            "SELECT 1 FROM cnt_price WHERE item_id = :i AND is_active = 1 AND price_kind = 'fresh'"),
+            {"i": price.item_id}).first()
+        target.execute(text("UPDATE cnt_price SET access_model = 'ticket', validity_unit = 'lifetime', "
+                            "is_active = :a WHERE id = :p"), {"a": 1 if on else 0, "p": price.id})
+        counts["workshop_ticket"] += 1
 
     for a in _rows(legacy, "SELECT id FROM tb_music_album WHERE album_type = 'f'"):
         item = target.execute(text(

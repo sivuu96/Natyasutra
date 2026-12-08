@@ -12,7 +12,7 @@
 {% set shown = sections|rejectattr('item.status', 'equalto', 'archived')|list %}
 {% set removed = sections|selectattr('item.status', 'equalto', 'archived')|list %}
 {% if shown %}
-<div class="section-list">
+<div class="section-list" {% if 'programme.update' in perms %}data-reorder{% endif %}>
   {% for s in shown %}
   <div class="section-row card">
     <a class="section-thumb" href="{{ ctype.path }}/{{ s.item.id }}">
@@ -25,10 +25,7 @@
       {% if s.item.short_description %}<p class="muted small">{{ s.item.short_description|truncate(160) }}</p>{% endif %}
     </div>
     {% if 'programme.update' in perms %}
-    <div class="section-move nowrap">
-      {% if not loop.first %}{{ ui.post_button('/gallery-sections/' ~ s.item.id ~ '/move', '↑', 'btn', '', {'direction': 'up'}) }}{% endif %}
-      {% if not loop.last %}{{ ui.post_button('/gallery-sections/' ~ s.item.id ~ '/move', '↓', 'btn', '', {'direction': 'down'}) }}{% endif %}
-    </div>
+    <div class="section-move nowrap move-cell">{{ ui.move_buttons('/gallery-sections/' ~ s.item.id ~ '/move') }}</div>
     {% endif %}
   </div>
   {% endfor %}

@@ -21,7 +21,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import items
-from app.content import ValidationError, log_change, require_text
+from app.content import ValidationError, log_change, move_in, require_text
 from app.models import Account, Collection, Item, ItemMedia, Media, Membership
 
 KINDS = ("photo_gallery", "video_gallery")
@@ -96,14 +96,11 @@ def move_section(db: Session, actor: Account, item: Item, direction: str) -> Non
     collection = db.get(Collection, item.id)
     if collection is None or collection.kind not in KINDS:
         raise ValidationError("That is not a gallery section.")
-    if direction not in ("up", "down"):
-        raise ValidationError("Unknown move.")
     ordered = [s.item.id for s in sections(db, collection.kind)]
-    index = ordered.index(item.id)
-    other = index - 1 if direction == "up" else index + 1
-    if not 0 <= other < len(ordered):
+    index = ordered.index(item.id) if item.id in ordered else None
+    other = move_in(ordered, index, direction)
+    if other is None:
         return
-    ordered[index], ordered[other] = ordered[other], ordered[index]
     _renumber(db, collection.kind, ordered)
     log_change(db, item, actor, {"place in the gallery": (index + 1, other + 1)})
     db.commit()
