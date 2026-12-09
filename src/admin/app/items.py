@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from app import richtext
 from app.content import VISIBILITY_LABELS, ValidationError, log_change, move_in, require_choice, require_text
 from app.models import (
-    Account, Article, Collection, ContentSection, Contributor, CouponItem, DimCategory, DimLanguage,
+    Account, Article, Collection, ContentSection, Contributor, DiscountItem, DimCategory, DimLanguage,
     DimRole, DimSectionType, Entitlement, Item, ItemCategory, ItemContributor, ItemMedia, ItemTag, Media,
     Membership, OrderItem, Payout, Product, RatingReview, Tag,
 )
@@ -693,10 +693,10 @@ def used_in(db: Session, item_id: int) -> dict:
         select(Item, ItemMedia.role).join(ItemMedia, ItemMedia.item_id == Item.id)
         .where(ItemMedia.media_id == item_id, Item.deleted_at.is_(None))).all()]
     sold = db.execute(select(func.count()).select_from(OrderItem).where(OrderItem.item_id == item_id)).scalar_one()
-    coupons = db.execute(select(func.count()).select_from(CouponItem).where(CouponItem.item_id == item_id)).scalar_one()
+    discounts = db.execute(select(func.count()).select_from(DiscountItem).where(DiscountItem.item_id == item_id)).scalar_one()
     urls = item_urls(db, [g[0] for g in groups] + [a[0] for a in as_image])
     return {"groups": groups, "as_image": as_image, "sold": sold,
-            "coupons": coupons, "urls": urls}
+            "discounts": discounts, "urls": urls}
 
 
 def archive(db: Session, item: Item, actor: Account) -> None:
@@ -718,7 +718,7 @@ def delete_blockers(db: Session, item_id: int) -> list[str]:
         (count(select(func.count()).select_from(RatingReview).where(RatingReview.item_id == item_id)),
          "review", "reviews"),
         (count(select(func.count()).select_from(Payout).where(Payout.project_item_id == item_id)), "payout", "payouts"),
-        (count(select(func.count()).select_from(CouponItem).where(CouponItem.item_id == item_id)), "coupon", "coupons"),
+        (count(select(func.count()).select_from(DiscountItem).where(DiscountItem.item_id == item_id)), "discount", "discounts"),
     ]
     return [f"{n} {one if n == 1 else many}" for n, one, many in checks if n]
 

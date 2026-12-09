@@ -161,15 +161,17 @@ def test_a_sale_without_a_reference_is_refused(db, world):
     assert db.execute(select(Order).where(Order.status == "paid")).scalars().all().__len__() == 2
 
 
-def test_coupon_codes_are_unique_and_upper_case(db, world):
+def test_discount_codes_are_unique_and_upper_case(db, world):
     sign_in("sudheesh@invis.in")
-    token = csrf_from(client.get("/coupons/new").text)
-    base = {"csrf_token": token, "discount_type": "percent", "discount_percent": "10", "audience": "everyone",
-            "status": "active"}
-    client.post("/coupons/new", data={**base, "code": "summer 10"})
-    from app.models import Coupon
-    assert db.execute(select(Coupon.code).where(Coupon.code == "SUMMER10")).first()
-    page = client.post("/coupons/new", data={**base, "code": "diwali25"}, follow_redirects=True).text
+    token = csrf_from(client.get("/discounts/new").text)
+    base = {"csrf_token": token, "name": "Summer offer", "effect_type": "percent_off", "value_percent": "10",
+            "status": "active", "stacking": "alone", "item_scope": "listed_items", "applies_to_price_kind": "fresh",
+            "priority": "100", "max_per_order": "1"}
+    client.post("/discounts/new", data={**base, "code": "summer 10"})
+    from app.models import DiscountCode
+    assert db.execute(select(DiscountCode.code).where(DiscountCode.code == "SUMMER10")).first()
+    page = client.post("/discounts/new", data={**base, "name": "Another", "code": "diwali25"},
+                       follow_redirects=True).text
     assert "already uses that code" in page
 
 

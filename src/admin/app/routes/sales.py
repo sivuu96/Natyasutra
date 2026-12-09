@@ -1,4 +1,4 @@
-"""Sales pages: orders, recording an offline sale, access, coupons, shipments and carts."""
+"""Sales pages: orders, recording an offline sale, access, discounts, shipments and carts."""
 
 from __future__ import annotations
 
@@ -12,9 +12,11 @@ from sqlalchemy.orm import Session
 from app import items, pricing, sales
 from app.content import ValidationError
 from app.db import get_db
-from app.fmt import COUPON_STATUS, SHIPMENT_STATUS
-from app.forms import Field, apply, parse, parse_one, values_from
-from app.models import Account, Cart, CartItem, Coupon, CouponItem, Entitlement, Item, Order, Shipment
+from app.fmt import DISCOUNT_STATUS, SHIPMENT_STATUS
+from app.forms import Field, apply, parse, parse_one
+from app.models import (
+    Account, Cart, CartItem, Discount, DiscountCode, DiscountItem, Entitlement, Item, Order, OrderDiscount, Shipment,
+)
 from app.web import (
     FormData, audit, flash, int_or_none, not_found, page, paginate, posted, redirect, require, run,
 )
@@ -195,144 +197,196 @@ def access_close_ended(request: Request, form: FormData = Depends(posted),
                lambda n: f"{n} ended access records marked as Ended." if n else "Nothing to tidy up.")
 
 
-# ---------- coupons ----------
+# ---------- discounts ----------
 
-def coupon_fields() -> list[Field]:
+def discount_fields() -> list[Field]:
     return [
-        Field("code", "Code customers type", required=True, max=40, help="Letters and numbers, for example DIWALI25."),
-        Field("title", "Name for the team", max=255),
-        Field("description", "Description", "textarea", max=500),
-        Field("discount_type", "Discount", "choice", required=True,
-              choices={"percent": "A percentage off", "amount": "A fixed amount off"}),
-        Field("discount_percent", "Percentage off", "decimal", min=0, max=100),
-        Field("discount_cap_inr", "Most it can take off, in rupees", "decimal", min=0),
-        Field("discount_cap_usd", "Most it can take off, in dollars", "decimal", min=0),
-        Field("discount_amount_inr", "Amount off in rupees", "decimal", min=0),
-        Field("discount_amount_usd", "Amount off in dollars", "decimal", min=0),
+        Field("name", "Name for the team", required=True, max=160,
+              help="Customers don't see this. Use it to find the offer later."),
+        Field("public_label", "Label customers see", max=160, help="For example Monsoon sale. Leave empty to show the name."),
+        Field("description", "Description", "textarea", max=1000),
+        Field("code", "Coupon code (leave empty for an offer that applies by itself)", max=40,
+              help="Letters and numbers, for example DIWALI25. The code is saved in capitals."),
+        Field("status", "Status", "choice", required=True, choices=DISCOUNT_STATUS),
+        Field("effect_type", "What it does", "choice", required=True,
+              choices={"percent_off": "Takes a percentage off", "amount_off": "Takes an amount off",
+                       "fixed_price": "Sets a fixed price"}),
+        Field("value_percent", "Percentage off", "decimal", min=0, max=100),
+        Field("value_inr", "Amount in rupees", "decimal", min=0, help="The amount off, or the fixed price."),
+        Field("value_usd", "Amount in dollars", "decimal", min=0, help="Leave empty if it doesn't apply to dollar orders."),
+        Field("max_discount_inr", "Most it can take off, in rupees", "decimal", min=0,
+              help="Only for percentage offers. Leave empty for no cap."),
+        Field("max_discount_usd", "Most it can take off, in dollars", "decimal", min=0),
         Field("valid_from", "Can be used from", "datetime"),
-        Field("valid_to", "Can be used until", "datetime"),
+        Field("valid_to", "Can be used until", "datetime", help="Leave empty for no end date."),
+        Field("min_order_inr", "Cart must total at least, in rupees", "decimal", min=0),
+        Field("min_quantity", "Cart must have at least this many items", "int", min=1, max=1000),
         Field("max_uses_total", "Most uses in all", "int", min=1, max=10000000, help="Leave empty for no limit."),
         Field("max_uses_per_account", "Most uses per customer", "int", min=1, max=1000),
-        Field("audience", "Who can use it", "choice", required=True,
-              choices={"everyone": "Anyone with the code", "assigned": "Only customers it is given to"}),
-        Field("status", "Status", "choice", required=True, choices={k: v for k, v in COUPON_STATUS.items()}),
+        Field("max_per_order", "Most times in one order", "int", min=1, max=20),
+        Field("stacking", "Can be combined with other offers?", "choice", required=True,
+              choices={"alone": "No, it works alone", "with_others": "Yes"}),
+        Field("priority", "Order when several apply (lower goes first)", "int", min=1, max=10000),
+        Field("item_scope", "Which items", "choice", required=True,
+              choices={"listed_items": "Only the items listed below", "all_items": "Every item"}),
+        Field("applies_to_price_kind", "Which price", "choice", required=True,
+              choices={"fresh": "The price for new customers", "renewal": "The renewal price", "both": "Both"}),
     ]
 
 
-@router.get("/coupons", response_class=HTMLResponse)
-def coupons_list(request: Request, q: str = "", status: str = "", p: str = "1", me: Account = Depends(require(VIEW)),
-                 db: Session = Depends(get_db)):
-    stmt = select(Coupon)
+DISCOUNT_FORM_DEFAULTS = {"effect_type": "percent_off", "status": "draft", "stacking": "alone",
+                          "item_scope": "listed_items", "applies_to_price_kind": "fresh", "priority": "100",
+                          "max_per_order": "1"}
+
+
+def _discount_data(form) -> dict:
+    data = parse(discount_fields(), form)
+    code = (data.get("code") or "").strip().upper().replace(" ", "")
+    data["code"] = code or None
+    data["kind"] = "coupon" if code else "automatic"
+    return data
+
+
+@router.get("/discounts", response_class=HTMLResponse)
+def discounts_list(request: Request, q: str = "", status: str = "", p: str = "1",
+                   me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+    stmt = select(Discount)
     if q.strip():
-        stmt = stmt.where(Coupon.code.like(f"%{q.strip()}%") | Coupon.title.like(f"%{q.strip()}%"))
-    stmt = stmt.where(Coupon.status == status) if status else stmt.where(Coupon.status != "deleted")
-    paged = paginate(db, stmt.order_by(Coupon.created_at.desc(), Coupon.id.desc()), p)
-    ids = [c.id for c in paged.rows] or [0]
-    uses = dict(db.execute(select(Order.coupon_id, func.count()).where(Order.coupon_id.in_(ids),
-                           Order.status.in_(("paid", "refunded"))).group_by(Order.coupon_id)).all())
-    return page(request, "coupons_list.html", me=me, paged=paged, q=q, status=status, uses=uses, now=sales.now())
+        stmt = stmt.where(Discount.name.like(f"%{q.strip()}%") | Discount.public_label.like(f"%{q.strip()}%"))
+    stmt = stmt.where(Discount.status == status) if status else stmt.where(Discount.status != "archived")
+    paged = paginate(db, stmt.order_by(Discount.created_at.desc(), Discount.id.desc()), p)
+    ids = [d.id for d in paged.rows] or [0]
+    uses = dict(db.execute(select(OrderDiscount.discount_id, func.count(func.distinct(OrderDiscount.order_id)))
+                           .join(Order, Order.id == OrderDiscount.order_id)
+                           .where(OrderDiscount.discount_id.in_(ids), Order.status.in_(("paid", "refunded")))
+                           .group_by(OrderDiscount.discount_id)).all())
+    codes = dict(db.execute(select(DiscountCode.discount_id, func.min(DiscountCode.code))
+                            .where(DiscountCode.discount_id.in_(ids)).group_by(DiscountCode.discount_id)).all())
+    return page(request, "discounts_list.html", me=me, paged=paged, q=q, status=status, uses=uses, codes=codes,
+                now=sales.now())
 
 
-@router.get("/coupons/new", response_class=HTMLResponse)
-def coupon_new_form(request: Request, me: Account = Depends(require("coupon.manage"))):
-    return page(request, "coupon_edit.html", me=me, coupon=None, fields=coupon_fields(),
-                values={"discount_type": "percent", "audience": "everyone", "status": "draft"})
+@router.get("/discounts/new", response_class=HTMLResponse)
+def discount_new_form(request: Request, me: Account = Depends(require("coupon.manage"))):
+    return page(request, "discount_edit.html", me=me, discount=None, fields=discount_fields(),
+                values=DISCOUNT_FORM_DEFAULTS)
 
 
-def _save_coupon(db, me, coupon: Coupon | None, form) -> Coupon:
-    data = parse(coupon_fields(), form)
-    data["code"] = data["code"].strip().upper().replace(" ", "")
-    sales.check_coupon(data)
-    clash = select(Coupon.id).where(Coupon.code == data["code"])
-    if coupon is not None:
-        clash = clash.where(Coupon.id != coupon.id)
-    if db.execute(clash).first():
-        raise ValidationError("Another coupon already uses that code.")
-    if coupon is None:
-        coupon = Coupon(**data, created_at=sales.now())
-        db.add(coupon)
+def _save_discount(db, me, discount: Discount | None, form) -> Discount:
+    data = _discount_data(form)
+    sales.check_discount(data)
+    code = data.pop("code")
+    kind = data.pop("kind")
+    data["kind"] = kind
+    if code:
+        clash = select(DiscountCode.id).where(DiscountCode.code == code)
+        if discount is not None:
+            clash = clash.join(Discount, Discount.id == DiscountCode.discount_id).where(Discount.id != discount.id)
+        if db.execute(clash).first():
+            raise ValidationError("Another offer already uses that code.")
+    if discount is None:
+        discount = Discount(**data, created_by=me.id, created_at=sales.now(), updated_at=sales.now())
+        db.add(discount)
         db.flush()
-        audit(db, me, "coupon.create", "coupon", coupon.id, after=data)
+        if code:
+            db.add(DiscountCode(discount_id=discount.id, code=code))
+        audit(db, me, "discount.create", "discount", discount.id, after=data)
     else:
-        changed = apply(coupon, data)
+        changed = apply(discount, data)
+        discount.kind = kind
+        if code:
+            existing = db.execute(select(DiscountCode).where(DiscountCode.discount_id == discount.id)
+                                  .order_by(DiscountCode.id)).scalars().first()
+            if existing is None:
+                db.add(DiscountCode(discount_id=discount.id, code=code))
+            elif existing.code != code:
+                changed["code"] = (existing.code, code)
+                existing.code = code
         if changed:
-            audit(db, me, "coupon.update", "coupon", coupon.id, before={k: v[0] for k, v in changed.items()},
+            audit(db, me, "discount.update", "discount", discount.id, before={k: v[0] for k, v in changed.items()},
                   after={k: v[1] for k, v in changed.items()})
     db.commit()
-    return coupon
+    return discount
 
 
-@router.post("/coupons/new")
-def coupon_new(request: Request, form: FormData = Depends(posted), me: Account = Depends(require("coupon.manage")),
-               db: Session = Depends(get_db)):
+@router.post("/discounts/new")
+def discount_new(request: Request, form: FormData = Depends(posted), me: Account = Depends(require("coupon.manage")),
+                 db: Session = Depends(get_db)):
     try:
-        coupon = _save_coupon(db, me, None, form)
+        discount = _save_discount(db, me, None, form)
     except ValidationError as exc:
         db.rollback()
         flash(request, str(exc), "error")
-        return page(request, "coupon_edit.html", me=me, coupon=None, fields=coupon_fields(),
-                    values={key: form.get(key) for key in form.keys() if key != "csrf_token"})
-    flash(request, "Coupon saved.")
-    return redirect(f"/coupons/{coupon.id}")
+        return redirect("/discounts/new")
+    flash(request, "Discount saved.")
+    return redirect(f"/discounts/{discount.id}")
 
 
-def _coupon(db, coupon_id) -> Coupon:
-    coupon = db.get(Coupon, coupon_id)
-    if coupon is None:
-        raise not_found("coupon")
-    return coupon
+def _discount(db, discount_id) -> Discount:
+    discount = db.get(Discount, discount_id)
+    if discount is None:
+        raise not_found("discount")
+    return discount
 
 
-@router.get("/coupons/{coupon_id}", response_class=HTMLResponse)
-def coupon_detail(request: Request, coupon_id: int, q: str = "", me: Account = Depends(require(VIEW)),
-                  db: Session = Depends(get_db)):
-    coupon = _coupon(db, coupon_id)
-    orders = [tuple(r) for r in db.execute(sales.orders_query(status="any").where(Order.coupon_id == coupon.id).limit(50)).all()]
-    return page(request, "coupon_edit.html", me=me, coupon=coupon, fields=coupon_fields(),
-                values=values_from(coupon, coupon_fields()), uses=sales.coupon_uses(db, coupon.id),
-                coupon_items=sales.coupon_items(db, coupon.id), people=sales.coupon_people(db, coupon.id),
+@router.get("/discounts/{discount_id}", response_class=HTMLResponse)
+def discount_detail(request: Request, discount_id: int, q: str = "", me: Account = Depends(require(VIEW)),
+                    db: Session = Depends(get_db)):
+    discount = _discount(db, discount_id)
+    orders = [tuple(r) for r in db.execute(
+        select(Order, Account).join(OrderDiscount, OrderDiscount.order_id == Order.id)
+        .join(Account, Account.id == Order.account_id)
+        .where(OrderDiscount.discount_id == discount.id).order_by(Order.id.desc()).limit(50)).all()]
+    code = db.execute(select(DiscountCode.code).where(DiscountCode.discount_id == discount.id)
+                      .order_by(DiscountCode.id)).scalars().first()
+    values = {f.name: getattr(discount, f.name, None) for f in discount_fields() if f.name != "code"}
+    values["code"] = code or ""
+    return page(request, "discount_edit.html", me=me, discount=discount, fields=discount_fields(), values=values,
+                uses=sales.discount_uses(db, discount.id), code=code,
+                discount_items=sales.discount_items(db, discount.id), people=sales.discount_people(db, discount.id),
                 choices=items.sellable_items(db, q, limit=60), q=q, orders=orders)
 
 
-@router.post("/coupons/{coupon_id}")
-def coupon_save(request: Request, coupon_id: int, form: FormData = Depends(posted),
-                me: Account = Depends(require("coupon.manage")), db: Session = Depends(get_db)):
-    coupon = _coupon(db, coupon_id)
-    return run(request, db, f"/coupons/{coupon_id}", lambda: _save_coupon(db, me, coupon, form), "Coupon saved.")
+@router.post("/discounts/{discount_id}")
+def discount_save(request: Request, discount_id: int, form: FormData = Depends(posted),
+                  me: Account = Depends(require("coupon.manage")), db: Session = Depends(get_db)):
+    discount = _discount(db, discount_id)
+    return run(request, db, f"/discounts/{discount_id}", lambda: _save_discount(db, me, discount, form),
+               "Discount saved.")
 
 
-@router.post("/coupons/{coupon_id}/items/{action}")
-def coupon_items_change(request: Request, coupon_id: int, action: str, form: FormData = Depends(posted),
-                        me: Account = Depends(require("coupon.manage")), db: Session = Depends(get_db)):
-    coupon = _coupon(db, coupon_id)
+@router.post("/discounts/{discount_id}/items/{action}")
+def discount_items_change(request: Request, discount_id: int, action: str, form: FormData = Depends(posted),
+                          me: Account = Depends(require("coupon.manage")), db: Session = Depends(get_db)):
+    discount = _discount(db, discount_id)
     item_id = int_or_none(form.get("item_id"))
 
     def change():
         item = db.get(Item, item_id) if item_id else None
         if item is None:
             raise ValidationError("Choose an item from the list.")
-        existing = db.get(CouponItem, (coupon.id, item.id))
+        existing = db.get(DiscountItem, (discount.id, item.id))
         if action == "add":
             if existing is not None:
-                raise ValidationError("The coupon already covers that.")
-            db.add(CouponItem(coupon_id=coupon.id, item_id=item.id))
+                raise ValidationError("The discount already covers that.")
+            db.add(DiscountItem(discount_id=discount.id, item_id=item.id, mode="include"))
         elif existing is not None:
             db.delete(existing)
-        audit(db, me, f"coupon.item_{'add' if action == 'add' else 'remove'}", "coupon", coupon.id,
+        audit(db, me, f"discount.item_{'add' if action == 'add' else 'remove'}", "discount", discount.id,
               after={"item": item.title})
         db.commit()
     if action not in ("add", "remove"):
         raise not_found("page")
-    return run(request, db, f"/coupons/{coupon_id}", change, "Saved.")
+    return run(request, db, f"/discounts/{discount_id}", change, "Saved.")
 
 
-@router.post("/coupons/{coupon_id}/people")
-def coupon_give(request: Request, coupon_id: int, form: FormData = Depends(posted),
-                me: Account = Depends(require("coupon.manage")), db: Session = Depends(get_db)):
-    coupon = _coupon(db, coupon_id)
-    return run(request, db, f"/coupons/{coupon_id}", lambda: sales.assign_coupon(db, me, coupon, form.get("email") or ""),
-               "Coupon given to the customer. Tell them the code.")
-
+@router.post("/discounts/{discount_id}/people")
+def discount_give(request: Request, discount_id: int, form: FormData = Depends(posted),
+                  me: Account = Depends(require("coupon.manage")), db: Session = Depends(get_db)):
+    discount = _discount(db, discount_id)
+    return run(request, db, f"/discounts/{discount_id}",
+               lambda: sales.add_discount_person(db, me, discount, form.get("email") or ""),
+               "Customer can now use this discount. Tell them the code, if there is one.")
 
 # ---------- shipments ----------
 

@@ -43,11 +43,11 @@ PERMISSIONS: dict[str, tuple[str, bool]] = {
     "bank_details.reveal": ("See a full bank account number", True),
     "bank_details.update": ("Add and change bank details", True),
     # sales
-    "transaction.view": ("See orders, payments, coupons and shipments", False),
+    "transaction.view": ("See orders, payments, discounts and shipments", False),
     "purchase.view": ("See what a customer bought and their access", False),
     "order.update": ("Record offline sales, mark orders paid, cancel orders, ship products", False),
     "entitlement.update": ("Give, extend and take away access", False),
-    "coupon.manage": ("Create and change coupons", False),
+    "coupon.manage": ("Create and change discounts and their codes", False),
     "refund.create": ("Refund an order", True),
     # money
     "payout.view": ("See revenue and payouts", False),
@@ -157,7 +157,7 @@ NAV: list[tuple[str, list[NavLink]]] = [
     ("Sales", [
         NavLink("Orders", "/orders", "transaction.view"),
         NavLink("Access", "/access", "purchase.view"),
-        NavLink("Coupons", "/coupons", "transaction.view"),
+        NavLink("Discounts", "/discounts", "transaction.view"),
         NavLink("Shipments", "/shipments", "transaction.view"),
         NavLink("Carts", "/carts", "transaction.view"),
     ]),

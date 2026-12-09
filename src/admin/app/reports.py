@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from app import sales as sales_svc
 from app.models import (
-    Account, Collection, Contributor, Coupon, DeductionHead, DimCategory, DimCountry, DimLearningState,
+    Account, Collection, Contributor, Discount, DeductionHead, OrderDiscount, DimCategory, DimCountry, DimLearningState,
     DimReferralSource, Entitlement, Feedback, Item, ItemCategory, ItemMedia, LearnerProfile, Media, Membership,
     Order, OrderItem, Payout, Profile, RatingReview, Refund, RevenueEntry, RevenueLine, Shipment, Visit,
 )
@@ -175,9 +175,10 @@ def by_area_and_item(db: Session, period: Period) -> tuple[list[dict], list[dict
 
 def discounts(db: Session, period: Period) -> dict:
     row = db.execute(select(func.coalesce(func.sum(Order.discount_inr), 0), func.coalesce(func.sum(Order.discount_usd), 0),
-                            func.sum(case((Order.coupon_id.is_not(None), 1), else_=0)))
+                            func.count(func.distinct(OrderDiscount.order_id)))
+                     .select_from(Order).outerjoin(OrderDiscount, OrderDiscount.order_id == Order.id)
                      .where(Order.status.in_(SOLD), _in(period))).one()
-    return {"inr": Decimal(row[0] or 0), "usd": Decimal(row[1] or 0), "coupon_orders": int(row[2] or 0)}
+    return {"inr": Decimal(row[0] or 0), "usd": Decimal(row[1] or 0), "discount_orders": int(row[2] or 0)}
 
 
 def gurus(db: Session, period: Period) -> list[dict]:
@@ -356,9 +357,9 @@ def todo(db: Session, perms: set[str], me_id: int) -> list[dict]:
         add("payout.view", len(sales_without_revenue(db)), "paid sales with no revenue split",
             "Add a split rule for these classes, then work them out.", "/revenue")
     if "transaction.view" in perms:
-        expired_coupons = db.execute(select(func.count()).select_from(Coupon).where(
-            Coupon.status == "active", Coupon.valid_to.is_not(None), Coupon.valid_to < datetime.utcnow())).scalar_one()
-        add("coupon.manage", expired_coupons, "coupons past their end date still marked usable", "", "/coupons")
+        expired_discounts = db.execute(select(func.count()).select_from(Discount).where(
+            Discount.status == "active", Discount.valid_to.is_not(None), Discount.valid_to < datetime.utcnow())).scalar_one()
+        add("coupon.manage", expired_discounts, "discounts past their end date still marked usable", "", "/discounts")
     return cards
 
 

@@ -63,7 +63,7 @@ PAYOUT_KINDS = {"sales_share": "Share of sales", "project_fee": "Project fee", "
 PAYMENT_STATUS = {"pending": "Pending", "completed": "Completed", "failed": "Failed", "refunded": "Refunded"}
 ENTITLEMENT_STATUS = {"active": "Active", "expired": "Ended", "revoked": "Taken away"}
 ACCOUNT_STATUS = {"pending": "Not verified yet", "active": "Active", "suspended": "Suspended", "closed": "Closed"}
-COUPON_STATUS = {"draft": "Not ready", "active": "Can be used", "inactive": "Paused", "deleted": "Deleted"}
+DISCOUNT_STATUS = {"draft": "Not ready", "active": "Can be used", "paused": "Paused", "archived": "Removed"}
 SHIPMENT_STATUS = {"preparing": "To send", "shipped": "Sent", "delivered": "Delivered", "returned": "Returned"}
 PAYOUT_STATUS = {"requested": "Waiting for approval", "approved": "Approved, not paid", "paid": "Paid",
                  "cancelled": "Cancelled"}
@@ -102,7 +102,7 @@ FILTERS = {"inr": inr, "usd": usd, "when": when, "day": day, "iso": iso}
 GLOBALS = {
     "cur": cur, "label": label, "mask_email": mask_email,
     "ORDER_STATUS": ORDER_STATUS, "PAYOUT_KINDS": PAYOUT_KINDS, "PAYMENT_STATUS": PAYMENT_STATUS, "ENTITLEMENT_STATUS": ENTITLEMENT_STATUS,
-    "ACCOUNT_STATUS": ACCOUNT_STATUS, "COUPON_STATUS": COUPON_STATUS, "SHIPMENT_STATUS": SHIPMENT_STATUS,
+    "ACCOUNT_STATUS": ACCOUNT_STATUS, "DISCOUNT_STATUS": DISCOUNT_STATUS, "SHIPMENT_STATUS": SHIPMENT_STATUS,
     "PAYOUT_STATUS": PAYOUT_STATUS, "REVIEW_STATUS": REVIEW_STATUS, "FEEDBACK_STATUS": FEEDBACK_STATUS,
     "CART_STATUS": CART_STATUS, "CONTRIBUTOR_TYPES": CONTRIBUTOR_TYPES, "MEDIA_TYPES": MEDIA_TYPES,
     "MEDIA_SOURCES": MEDIA_SOURCES, "IMAGE_ROLES": IMAGE_ROLES, "HEAD_STAGES": HEAD_STAGES,

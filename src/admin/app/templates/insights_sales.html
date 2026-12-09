@@ -38,7 +38,7 @@
 <div class="two-up">
   <div>
     <h2>Discounts</h2>
-    <p>{{ discounts.inr|inr }}{% if discounts.usd %} and {{ discounts.usd|usd }}{% endif %} given, on {{ discounts.coupon_orders }} orders with a coupon.</p>
+    <p>{{ discounts.inr|inr }}{% if discounts.usd %} and {{ discounts.usd|usd }}{% endif %} given, on {{ discounts.discount_orders }} orders with a discount.</p>
     <h2>Where customers are</h2>
     {% if countries %}<table class="table"><tbody>{% for name, n in countries %}<tr><td>{{ name }}</td><td>{{ n }}</td></tr>{% endfor %}</tbody></table>{% else %}<p class="muted">—</p>{% endif %}
   </div>

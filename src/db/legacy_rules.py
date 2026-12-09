@@ -326,7 +326,12 @@ def coupon_discount_type(code) -> str | None:
 
 def coupon_status(code) -> str:
     """tb_coupon.status follows decision 17: 1 public, 0 private, 2 deleted."""
-    return {"1": "active", "0": "inactive", "2": "deleted"}.get(str(code), "inactive")
+    return {"1": "active", "0": "paused", "2": "archived"}.get(str(code), "paused")
+
+
+def discount_status(code) -> str:
+    """The same mapping, in the discount vocabulary: active, paused, archived."""
+    return coupon_status(code)
 
 
 def coupon_code(legacy_code: str | None, legacy_id) -> tuple[str, bool]:

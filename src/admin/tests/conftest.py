@@ -123,7 +123,7 @@ def world(db, refs):
     from app import revenue, sales
     from app.models import (
         BankAccount, CertificateDownload, Cart, CartItem, CmsBlock, CmsBlockSlot, CmsBlockVariant, CmsCtaStyle,
-        CmsLayout, CmsZone, Coupon, DeductionHead, DeliveryAddress, DimLearningState, Feedback, Media, Membership,
+        CmsLayout, CmsZone, Discount, DiscountCode, DeductionHead, DeliveryAddress, DimLearningState, Feedback, Media, Membership,
         Policy, Product, RatingReview, Shipment, Visit, Visitor,
     )
     from app.pricing import set_price
@@ -183,7 +183,11 @@ def world(db, refs):
 
     db.add(RatingReview(item_id=cls.id, account_id=customer.id, rating=5, review_text="Lovely", moderation_status="pending"))
     db.add(Feedback(name="Meera", email=customer.email, comments="Please add Mohiniyattam.", status="new"))
-    db.add(Coupon(code="DIWALI25", discount_type="percent", discount_percent=25, audience="everyone", status="active"))
+    diwali = Discount(name="Diwali 25 percent", kind="coupon", status="active", effect_type="percent_off",
+                      value_percent=25, max_per_order=1, priority=100)
+    db.add(diwali)
+    db.flush()
+    db.add(DiscountCode(discount_id=diwali.id, code="DIWALI25"))
     db.add(CertificateDownload(account_id=customer.id, order_id=order.id, name_on_certificate="Meera K", downloaded_at=datetime.utcnow()))
     cart = Cart(account_id=customer.id, status="open")
     db.add(cart)

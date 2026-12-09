@@ -122,7 +122,8 @@ def test_coupons_without_a_code_get_a_marked_one():
     assert r.coupon_code("", 7) == ("LEGACY7", True)
     assert r.coupon_code("diwali 25", 7) == ("DIWALI25", False)
     assert r.coupon_discount_type("1") == "percent" and r.coupon_discount_type("2") == "amount"
-    assert r.coupon_status("2") == "deleted" and r.coupon_status("0") == "inactive"
+    assert r.coupon_status("2") == "archived" and r.coupon_status("0") == "paused"
+    assert r.discount_status("1") == "active"
     assert r.limit_or_none("0") is None and r.limit_or_none("1") == 1
 
 

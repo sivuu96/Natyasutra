@@ -1,4 +1,4 @@
-"""Orders, payments, access (entitlements), coupons and shipments.
+"""Orders, payments, access (entitlements), discounts and shipments.
 
 Rules:
 - Orders come from the customer site. The admin can also record a sale made outside it (a bank
@@ -32,7 +32,8 @@ from app import pricing
 from app.content import ValidationError
 from app.fmt import cur
 from app.models import (
-    Account, AccountRole, Collection, Coupon, CouponAccount, CouponItem, DeliveryAddress, Entitlement, Item, Order,
+    Account, AccountRole, Collection, Discount, DiscountAccount, DiscountItem, DeliveryAddress, Entitlement, Item, Order,
+    OrderDiscount,
     OrderItem, OrderStatusLog, Payment, Price, Profile, Refund, Setting, Shipment,
 )
 from app.web import audit
@@ -198,7 +199,8 @@ def order_detail(db: Session, order: Order) -> dict:
         "refunds": list(db.execute(select(Refund, Account).outerjoin(Account, Account.id == Refund.actor_id)
                                    .where(Refund.order_id == order.id).order_by(Refund.created_at, Refund.id)).all()),
         "history": history,
-        "coupon": db.get(Coupon, order.coupon_id) if order.coupon_id else None,
+        "discounts": list(db.execute(select(OrderDiscount, Discount).join(Discount, Discount.id == OrderDiscount.discount_id)
+                                     .where(OrderDiscount.order_id == order.id)).all()),
         "address": db.get(DeliveryAddress, order.delivery_address_id) if order.delivery_address_id else None,
         "shipments": list(db.execute(select(Shipment).where(Shipment.order_id == order.id)
                                      .order_by(Shipment.id)).scalars()),
@@ -470,44 +472,50 @@ def close_ended_access(db: Session, actor: Account) -> int:
     return len(rows)
 
 
-# ---------- coupons ----------
+# ---------- discounts ----------
 
-def coupon_uses(db: Session, coupon_id: int) -> int:
-    return db.execute(select(func.count()).select_from(Order).where(
-        Order.coupon_id == coupon_id, Order.status.in_(("paid", "refunded")))).scalar_one()
+def discount_uses(db: Session, discount_id: int) -> int:
+    """Orders that used the discount and were paid or refunded."""
+    return db.execute(select(func.count(func.distinct(OrderDiscount.order_id)))
+                      .join(Order, Order.id == OrderDiscount.order_id)
+                      .where(OrderDiscount.discount_id == discount_id,
+                             Order.status.in_(("paid", "refunded")))).scalar_one()
 
 
-def check_coupon(data: dict) -> None:
-    if data["discount_type"] == "percent":
-        if data.get("discount_percent") is None:
+def check_discount(data: dict) -> None:
+    if data["effect_type"] == "percent_off":
+        if data.get("value_percent") is None:
             raise ValidationError("Enter the percentage off.")
-        if not (0 < data["discount_percent"] <= 100):
+        if not (0 < data["value_percent"] <= 100):
             raise ValidationError("The percentage must be between 1 and 100.")
     else:
-        if data.get("discount_amount_inr") is None and data.get("discount_amount_usd") is None:
-            raise ValidationError("Enter the amount off, in rupees, dollars or both.")
+        if data.get("value_inr") is None:
+            raise ValidationError("Enter the amount off in rupees. Add dollars too if it should work in USD.")
     if data.get("valid_from") and data.get("valid_to") and data["valid_to"] <= data["valid_from"]:
         raise ValidationError("The end date must be after the start date.")
+    if data.get("max_uses_per_account") and data.get("max_uses_total") \
+            and data["max_uses_per_account"] > data["max_uses_total"]:
+        raise ValidationError("Uses per customer can't be more than uses in all.")
 
 
-def coupon_items(db: Session, coupon_id: int) -> list[Item]:
-    return list(db.execute(select(Item).join(CouponItem, CouponItem.item_id == Item.id)
-                           .where(CouponItem.coupon_id == coupon_id).order_by(Item.title)).scalars())
+def discount_items(db: Session, discount_id: int) -> list[Item]:
+    return list(db.execute(select(Item).join(DiscountItem, DiscountItem.item_id == Item.id)
+                           .where(DiscountItem.discount_id == discount_id, DiscountItem.mode == "include")
+                           .order_by(Item.title)).scalars())
 
 
-def coupon_people(db: Session, coupon_id: int) -> list[tuple[CouponAccount, Account]]:
-    return [tuple(r) for r in db.execute(select(CouponAccount, Account).join(Account, Account.id == CouponAccount.account_id)
-                                         .where(CouponAccount.coupon_id == coupon_id).order_by(Account.email)).all()]
+def discount_people(db: Session, discount_id: int) -> list[Account]:
+    return list(db.execute(select(Account).join(DiscountAccount, DiscountAccount.account_id == Account.id)
+                           .where(DiscountAccount.discount_id == discount_id).order_by(Account.email)).scalars())
 
 
-def assign_coupon(db: Session, actor: Account, coupon: Coupon, email: str) -> None:
+def add_discount_person(db: Session, actor: Account, discount: Discount, email: str) -> None:
     account = customer_by_email(db, email)
-    if db.get(CouponAccount, (coupon.id, account.id)) is not None:
-        raise ValidationError("That customer already has this coupon.")
-    db.add(CouponAccount(coupon_id=coupon.id, account_id=account.id, status="given"))
-    audit(db, actor, "coupon.give", "coupon", coupon.id, after={"customer": account.email})
+    if db.get(DiscountAccount, (discount.id, account.id)) is not None:
+        raise ValidationError("That customer can already use this discount.")
+    db.add(DiscountAccount(discount_id=discount.id, account_id=account.id, added_by=actor.id))
+    audit(db, actor, "discount.give", "discount", discount.id, after={"customer": account.email})
     db.commit()
-
 
 # ---------- shipments ----------
 

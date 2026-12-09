@@ -439,3 +439,20 @@ Found by checking the finished 99-table model against the architecture PDF and t
     status 5 meant on the old site (you are checking).
 60. **Gita Govinda pre-publication sets.** See part F. *Asking:* will the parts be published, and should their
     buyers be told?
+
+## Product discounts (`031_discounts.sql`, `discounts.md`)
+
+61. **Before or after tax.** A discount can come off the price before tax, or the tax is worked out on the discounted
+    price. *Today:* tax is per line (007) and discounts are allocated per line (018); the order of the two steps is not
+    decided. *Affects:* `txn_order_item_discount`, the tax columns on `txn_order_item`.
+62. **Stacking.** Are two offers allowed on one order, and what is the default for a new offer? *Today:* `stacking`
+    defaults to `alone`, with a `priority` for the order of offers. *Affects:* `txn_discount`.
+63. **Rounding of allocated discounts.** Which line takes the leftover paisa when a discount is split across lines?
+    *Affects:* `txn_order_item_discount`, and the revenue split, which must use the net amount.
+64. **Discounting renewals.** Does a discount apply to renewal prices? *Today:* `applies_to_price_kind` allows it.
+    *Affects:* `txn_discount`.
+65. **Time zone of windows.** India time, or the customer's own time zone? *Today:* India time. *Affects:*
+    `txn_discount_window`.
+66. **Buy-X-get-Y and tiers.** Are they needed? They are not in the plan, and need an effect-tier table if they are.
+67. **Legacy `validity_type` on coupons.** Four coupons set it to 3. What did it mean? *Affects:* the coupon migration.
+68. **`txn_order.coupon_id`.** Resolved: `032_drop_coupons.sql` removes the column and the old coupon tables.

@@ -697,7 +697,6 @@ class Order(Base):
     total_usd = money(nullable=True)
     refunded_inr = money()
     refunded_usd = money(nullable=True)
-    coupon_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("txn_coupon.id"), nullable=True)
     delivery_address_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("txn_delivery_address.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
@@ -778,43 +777,88 @@ class Entitlement(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
 
-class Coupon(Base):
-    __tablename__ = "txn_coupon"
+class Discount(Base):
+    """One offer: automatic (no code) or coupon (one or more codes). See db/ddl/031_discounts.sql."""
+    __tablename__ = "txn_discount"
 
     id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
-    code: Mapped[str] = mapped_column(String(40), unique=True)
-    title: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    description: Mapped[str | None] = mapped_column(String(500), nullable=True)
-    discount_type: Mapped[str] = mapped_column(String(10))
-    discount_percent: Mapped[float | None] = mapped_column(Numeric(5, 2), nullable=True)
-    discount_cap_inr = money(nullable=True)
-    discount_cap_usd = money(nullable=True)
-    discount_amount_inr = money(nullable=True)
-    discount_amount_usd = money(nullable=True)
-    valid_from: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    name: Mapped[str] = mapped_column(String(160))
+    public_label: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    description: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    kind: Mapped[str] = mapped_column(String(12), default="coupon")
+    status: Mapped[str] = mapped_column(String(10), default="draft")
+    effect_type: Mapped[str] = mapped_column(String(20), default="percent_off")
+    value_percent: Mapped[float | None] = mapped_column(Numeric(5, 2), nullable=True)
+    value_inr: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
+    value_usd: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
+    applies_to_price_kind: Mapped[str] = mapped_column(String(10), default="fresh")
+    valid_from: Mapped[datetime] = mapped_column(DateTime, default=_now)
     valid_to: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    min_order_inr: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
+    min_order_usd: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
+    min_quantity: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    min_distinct_items: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    max_discount_inr: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
+    max_discount_usd: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
     max_uses_total: Mapped[int | None] = mapped_column(Integer, nullable=True)
     max_uses_per_account: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    audience: Mapped[str] = mapped_column(String(10), default="everyone")
-    status: Mapped[str] = mapped_column(String(10), default="draft")
+    max_per_order: Mapped[int] = mapped_column(Integer, default=1)
+    stacking: Mapped[str] = mapped_column(String(12), default="alone")
+    priority: Mapped[int] = mapped_column(Integer, default=100)
+    item_scope: Mapped[str] = mapped_column(String(16), default="listed_items")
+    created_by: Mapped[int | None] = mapped_column(BigId, ForeignKey("usr_accounts.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class DiscountCode(Base):
+    __tablename__ = "txn_discount_code"
+
+    id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    discount_id: Mapped[int] = mapped_column(BigId, ForeignKey("txn_discount.id"))
+    code: Mapped[str] = mapped_column(String(40), unique=True)
+    max_uses: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    times_used: Mapped[int] = mapped_column(Integer, default=0)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
 
-class CouponItem(Base):
-    __tablename__ = "txn_coupon_item"
+class DiscountItem(Base):
+    __tablename__ = "txn_discount_item"
 
-    coupon_id: Mapped[int] = mapped_column(BigId, ForeignKey("txn_coupon.id"), primary_key=True)
+    discount_id: Mapped[int] = mapped_column(BigId, ForeignKey("txn_discount.id"), primary_key=True)
     item_id: Mapped[int] = mapped_column(BigId, ForeignKey("cnt_item.id"), primary_key=True)
+    mode: Mapped[str] = mapped_column(String(8), default="include")
 
 
-class CouponAccount(Base):
-    __tablename__ = "txn_coupon_account"
+class DiscountCategory(Base):
+    __tablename__ = "txn_discount_category"
 
-    coupon_id: Mapped[int] = mapped_column(BigId, ForeignKey("txn_coupon.id"), primary_key=True)
+    discount_id: Mapped[int] = mapped_column(BigId, ForeignKey("txn_discount.id"), primary_key=True)
+    category_id: Mapped[int] = mapped_column(SmallId, ForeignKey("dim_category.id"), primary_key=True)
+    mode: Mapped[str] = mapped_column(String(8), default="include")
+
+
+class DiscountAccount(Base):
+    """Customers the discount is limited to. When a discount has any of these rows, only they may use it."""
+    __tablename__ = "txn_discount_account"
+
+    discount_id: Mapped[int] = mapped_column(BigId, ForeignKey("txn_discount.id"), primary_key=True)
     account_id: Mapped[int] = mapped_column(BigId, ForeignKey("usr_accounts.id"), primary_key=True)
-    status: Mapped[str] = mapped_column(String(10), default="given")
-    used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    order_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("txn_order.id"), nullable=True)
+    added_by: Mapped[int | None] = mapped_column(BigId, ForeignKey("usr_accounts.id"), nullable=True)
+    added_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class OrderDiscount(Base):
+    """A discount an order used, with what it took off."""
+    __tablename__ = "txn_order_discount"
+
+    id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    order_id: Mapped[int] = mapped_column(BigId, ForeignKey("txn_order.id"))
+    discount_id: Mapped[int] = mapped_column(BigId, ForeignKey("txn_discount.id"))
+    amount_inr: Mapped[float] = mapped_column(Numeric(10, 2), default=0)
+    amount_usd: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
 
 
 class DeliveryAddress(Base):

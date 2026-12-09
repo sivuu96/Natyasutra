@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}{{ discount.name if discount else 'Add a discount' }}{% endblock %}
+{% block content %}
+<p><a href="/discounts">&larr; Discounts</a></p>
+<h1>{{ discount.name if discount else 'Add a discount' }}</h1>
+{% if discount %}<p class="lead">{{ label(DISCOUNT_STATUS, discount.status) }} · used {{ uses }} times{% if code %} · code {{ code }}{% else %} · applies by itself{% endif %}</p>{% endif %}
+<div class="class-layout">
+<section class="class-main">
+<form method="post" action="{{ '/discounts/' ~ discount.id if discount else '/discounts/new' }}" class="stack card">
+  {{ ui.csrf_input() }}
+  <div class="two-up">{{ ui.fields(fields, values) }}</div>
+  <p class="hint">Leave the code empty for an offer that applies by itself. Limits set here apply to the whole offer. A code can
+    also be given a limit of its own. Customers only get the discount when every condition above is met.</p>
+  {% if 'coupon.manage' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save discount</button></div>{% endif %}
+</form>
+{% if discount and orders %}
+<h2>Orders that used it</h2>
+<table class="table"><tbody>{% for o, c in orders %}<tr><td>{{ o.created_at|day }}</td><td><a href="/orders/{{ o.id }}">{{ o.order_number }}</a></td><td>{{ mask_email(c.email) }}</td><td>{{ label(ORDER_STATUS, o.status) }}</td></tr>{% endfor %}</tbody></table>
+{% endif %}
+</section>
+{% if discount %}
+<aside class="class-side stack">
+  <div class="card stack">
+    <h2>What it covers</h2>
+    {% if discount.item_scope == 'all_items' %}<p class="muted">Every item.</p>{% elif discount_items %}<ul class="plain-list">{% for it in discount_items %}<li>{{ it.title }} {% if 'coupon.manage' in perms %}{{ ui.post_button('/discounts/' ~ discount.id ~ '/items/remove', 'Remove', 'btn-danger', '', {'item_id': it.id}) }}{% endif %}</li>{% endfor %}</ul>
+    {% else %}<p class="muted">No items yet, so it covers nothing.</p>{% endif %}
+    {% if 'coupon.manage' in perms and discount.item_scope != 'all_items' %}
+    <form method="get" class="stack"><label for="cq">Find an item</label><input id="cq" name="q" type="search" value="{{ q }}"><button class="btn" type="submit">Search</button></form>
+    <form method="post" action="/discounts/{{ discount.id }}/items/add" class="stack">{{ ui.csrf_input() }}
+      <select name="item_id" aria-label="Item" required><option value="">Choose</option>{% for it in choices %}<option value="{{ it.id }}">{{ it.title }}</option>{% endfor %}</select>
+      <button class="btn" type="submit">Add this item</button></form>
+    {% endif %}
+  </div>
+  <div class="card stack">
+    <h2>Who can use it</h2>
+    {% if people %}<ul class="plain-list">{% for acct in people %}<li>{{ acct.email }}</li>{% endfor %}</ul>
+    <p class="muted">Only these customers can use it.</p>
+    {% else %}<p class="muted">Anyone who meets the conditions.</p>{% endif %}
+    {% if 'coupon.manage' in perms %}
+    <form method="post" action="/discounts/{{ discount.id }}/people" class="stack">{{ ui.csrf_input() }}
+      <label for="pe">Add a customer's email</label><input id="pe" name="email" type="email" required><button class="btn" type="submit">Add customer</button></form>
+    {% endif %}
+  </div>
+</aside>
+{% endif %}
+</div>
+{% endblock %}

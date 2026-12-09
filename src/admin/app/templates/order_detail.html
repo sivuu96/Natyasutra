@@ -19,7 +19,7 @@
   <tfoot>
     {% set usd = order.currency == 'USD' %}
     <tr><td colspan="4">Subtotal</td><td>{{ cur(order.subtotal_usd if usd else order.subtotal_inr, order.currency, 2) }}</td></tr>
-    {% if (order.discount_usd if usd else order.discount_inr) %}<tr><td colspan="4">Discount{% if coupon %} (coupon <a href="/coupons/{{ coupon.id }}">{{ coupon.code }}</a>){% endif %}</td><td>− {{ cur(order.discount_usd if usd else order.discount_inr, order.currency, 2) }}</td></tr>{% endif %}
+    {% if (order.discount_usd if usd else order.discount_inr) %}{% for od, d in discounts %}<tr><td colspan="4">Discount: <a href="/discounts/{{ d.id }}">{{ d.public_label or d.name }}</a></td><td>− {{ cur(od.amount_usd if usd else od.amount_inr, order.currency, 2) }}</td></tr>{% else %}<tr><td colspan="4">Discount</td><td>− {{ cur(order.discount_usd if usd else order.discount_inr, order.currency, 2) }}</td></tr>{% endfor %}{% endif %}
     {% if (order.tax_usd if usd else order.tax_inr) %}<tr><td colspan="4">Tax</td><td>{{ cur(order.tax_usd if usd else order.tax_inr, order.currency, 2) }}</td></tr>{% endif %}
     <tr><th colspan="4">Total</th><th>{{ cur(total, order.currency, 2) }}</th></tr>
     {% if refunded %}<tr><td colspan="4">Refunded</td><td>− {{ cur(refunded, order.currency, 2) }}</td></tr>{% endif %}

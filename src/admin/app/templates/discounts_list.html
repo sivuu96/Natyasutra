@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}Discounts{% endblock %}
+{% block content %}
+<div class="heading-row">
+  <div><h1>Discounts</h1><p class="lead">Offers that take money off: codes customers type, and offers that apply by themselves.</p></div>
+  {% if 'coupon.manage' in perms %}<a class="btn-primary" href="/discounts/new">Add a discount</a>{% endif %}
+</div>
+<form method="get" class="filters">
+  <div><label for="q">Name or label</label><input id="q" name="q" type="search" value="{{ q }}"></div>
+  <div><label for="status">Status</label><select id="status" name="status"><option value="">All but removed</option>
+    {% for k, v in DISCOUNT_STATUS.items() %}<option value="{{ k }}" {% if status == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+  <button class="btn-primary" type="submit">Show</button>
+</form>
+{% if paged.rows %}
+<table class="table">
+  <thead><tr><th>Discount</th><th>Code</th><th>Takes off</th><th>Valid</th><th>Used</th><th>Status</th></tr></thead>
+  <tbody>{% for d in paged.rows %}
+    <tr><td><a href="/discounts/{{ d.id }}"><strong>{{ d.public_label or d.name }}</strong></a>{% if d.public_label %}<br><span class="muted small">{{ d.name }}</span>{% endif %}</td>
+      <td>{{ codes.get(d.id) or 'Applies by itself' }}</td>
+      <td>{% if d.effect_type == 'percent_off' %}{{ as_text(d.value_percent, 'decimal') }}% off{% elif d.effect_type == 'fixed_price' %}Sets the price to {{ ui.money_pair(d.value_inr, d.value_usd) }}{% else %}{{ ui.money_pair(d.value_inr, d.value_usd) }} off{% endif %}</td>
+      <td class="small">{{ d.valid_from|day }} – {{ d.valid_to|day if d.valid_to else 'no end' }}
+        {% if d.status == 'active' and d.valid_to and d.valid_to < now %}<br>{{ ui.badge('Past its end date', 'draft') }}{% endif %}</td>
+      <td>{{ uses.get(d.id, 0) }}{% if d.max_uses_total %} of {{ d.max_uses_total }}{% endif %}</td>
+      <td>{{ label(DISCOUNT_STATUS, d.status) }}</td></tr>
+  {% endfor %}</tbody>
+</table>
+{{ ui.pager(paged) }}
+{% else %}{{ ui.empty('No discounts match.') }}{% endif %}
+{% endblock %}

@@ -37,7 +37,7 @@ def pages(w) -> list[str]:
              f"/products/{w['product'].id}", "/articles", "/articles/new", "/media",
              f"/media/{w['video'].id}", "/people", "/people/new", f"/people/{w['guru']}", "/customers",
              f"/customers/{w['customer'].id}", "/orders", "/orders/new", f"/orders/{w['order'].id}", "/access",
-             "/coupons", "/coupons/new", "/shipments", "/shipments/waiting", "/carts", "/revenue", "/revenue/rules",
+             "/discounts", "/discounts/new", "/shipments", "/shipments/waiting", "/carts", "/revenue", "/revenue/rules",
              f"/revenue/rules/{w['rule'].id}", "/payouts", f"/payouts/new?person={w['guru']}",
              f"/payouts/{w['payout'].id}", "/reviews", "/feedback", "/certificates", "/insights/sales",
              "/insights/sales?period=custom&date_from=2020-01-01&date_to=2030-01-01", "/insights/catalogue",

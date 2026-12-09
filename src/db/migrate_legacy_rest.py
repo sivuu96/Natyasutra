@@ -178,7 +178,7 @@ def already_loaded(target: Connection) -> list[str]:
         "music albums": "SELECT COUNT(*) FROM cnt_item WHERE legacy_table = 'tb_music_album'",
         "galleries": "SELECT COUNT(*) FROM cnt_item WHERE legacy_table IN ('tb_pgallery', 'tb_vgallery')",
         "split rules": "SELECT COUNT(*) FROM rev_split_rule WHERE legacy_id IS NOT NULL",
-        "coupons": "SELECT COUNT(*) FROM txn_coupon WHERE legacy_id IS NOT NULL",
+        "discounts": "SELECT COUNT(*) FROM txn_discount WHERE legacy_coupon_id IS NOT NULL",
         "contributor biographies": "SELECT COUNT(*) FROM usr_contributor_descriptions WHERE legacy_id IS NOT NULL",
         "countries": "SELECT COUNT(*) FROM dim_countries WHERE legacy_table = 'tb_countries'",
         "the archive": "SELECT COUNT(*) FROM cms_archive_menu",
@@ -738,7 +738,9 @@ def migrate_projects(legacy: Connection, target: Connection, ctx: Context, rep: 
 # --------------------------------------------------------------------------
 
 def migrate_coupons(legacy: Connection, target: Connection, ctx: Context, rep: Report) -> None:
-    coupons: dict[int, int] = {}
+    """Coupons become discounts (031_discounts.sql): a coupon offer with its code, limits, dates and the classes
+    it covers. Students a coupon was given to become discount accounts (only those who are in the dump)."""
+    discounts: dict[int, int] = {}
     for c in rows(legacy, "SELECT * FROM tb_coupon ORDER BY id"):
         cid = int(c["id"])
         if cid in r.TEST_COUPON_IDS:
@@ -748,54 +750,65 @@ def migrate_coupons(legacy: Connection, target: Connection, ctx: Context, rep: R
         if kind is None:
             rep.hold("tb_coupon", cid, f"discount_type {c['discount_type']} is not known")
             continue
+        percent = kind == "percent"
+        value_percent = _int(c["dis_per_inr"]) if percent else None
+        value_inr = None if percent else r.money(c["dis_amt_inr"])
+        value_usd = None if percent else r.money(c["dis_amt_usd"])
+        if percent and not value_percent:
+            rep.hold("tb_coupon", cid, "percentage is zero or missing")
+            continue
+        if not percent and value_inr is None:
+            rep.hold("tb_coupon", cid, "amount in rupees is zero or missing")
+            continue
         code, made_up = r.coupon_code(c["coupon_code"], cid)
         if made_up:
             rep.flag("tb_coupon", cid, f"no code in the old site; given the code {code}. Change it before use")
-        percent = kind == "percent"
-        coupons[cid] = insert(
+        discounts[cid] = insert(
             target,
-            "INSERT INTO txn_coupon (code, title, description, discount_type, discount_percent, discount_cap_inr, "
-            "discount_cap_usd, discount_amount_inr, discount_amount_usd, valid_from, valid_to, max_uses_total, "
-            "max_uses_per_account, audience, status, legacy_id) VALUES (:code, :title, :d, :k, :pct, :cap_inr, "
-            ":cap_usd, :amt_inr, :amt_usd, :vf, :vt, :mt, :ma, :aud, :st, :li)",
-            code=code, title=_text(c["title"], 255), d=r.plain_text(c["description"]), k=kind,
-            pct=_int(c["dis_per_inr"]) if percent else None,
-            cap_inr=r.money(c["dis_upto_inr"]) if percent else None,
-            cap_usd=r.money(c["dis_upto_usd"]) if percent else None,
-            amt_inr=None if percent else r.money(c["dis_amt_inr"]),
-            amt_usd=None if percent else r.money(c["dis_amt_usd"]),
+            "INSERT INTO txn_discount (name, public_label, description, kind, status, effect_type, value_percent, "
+            "value_inr, value_usd, valid_from, valid_to, max_uses_total, max_uses_per_account, max_discount_inr, "
+            "max_discount_usd, legacy_coupon_id) VALUES (:name, :label, :d, 'coupon', :st, :eff, :pct, :inr, :usd, "
+            "COALESCE(:vf, CURRENT_TIMESTAMP), :vt, :mt, :ma, :cap_inr, :cap_usd, :li)",
+            name=_text(c["title"], 160) or code, label=_text(c["title"], 160), d=r.plain_text(c["description"]),
+            st=r.discount_status(c["status"]), eff="percent_off" if percent else "amount_off",
+            pct=value_percent, inr=value_inr, usd=value_usd,
             vf=r.legacy_date(c["valid_from"]), vt=r.legacy_date(c["valid_to"]),
             mt=r.limit_or_none(c["uses_per_coupon"]), ma=r.limit_or_none(c["uses_per_customer"]),
-            aud="assigned" if str(c["coupon_for"]) == "1" else "everyone", st=r.coupon_status(c["status"]), li=cid)
+            cap_inr=r.money(c["dis_upto_inr"]) if percent else None,
+            cap_usd=r.money(c["dis_upto_usd"]) if percent else None, li=cid)
+        target.execute(text("INSERT INTO txn_discount_code (discount_id, code, max_uses) VALUES (:d, :c, :m)"),
+                       {"d": discounts[cid], "c": code, "m": r.limit_or_none(c["uses_per_coupon"])})
         if percent and str(c["dis_per_usd"]) not in (str(c["dis_per_inr"]), "0", "None"):
             rep.flag("tb_coupon", cid, f"dollar percent {c['dis_per_usd']} differs from rupee percent "
                                        f"{c['dis_per_inr']}; the rupee percent is used")
-        # A collection coupon (valid_for 6) applies to the collection.
+        # A collection coupon (valid_for 6) applies to the collection, which is an item.
         if str(c["valid_for"]) == "6" and ctx.item("tb_collection", c["collection_id"]):
-            target.execute(text("INSERT IGNORE INTO txn_coupon_item (coupon_id, item_id) VALUES (:c, :i)"),
-                           {"c": coupons[cid], "i": ctx.item("tb_collection", c["collection_id"])})
-        rep.counts["coupon"] += 1
+            target.execute(text("INSERT IGNORE INTO txn_discount_item (discount_id, item_id, mode) "
+                                "VALUES (:d, :i, 'include')"),
+                           {"d": discounts[cid], "i": ctx.item("tb_collection", c["collection_id"])})
+        rep.counts["discount"] += 1
     for link in rows(legacy, "SELECT * FROM tb_coupon_link ORDER BY id"):
-        coupon = coupons.get(_int(link["coupon_id"]))
+        discount = discounts.get(_int(link["coupon_id"]))
         item = ctx.item("tb_programme", link["item_id"]) if str(link["item_type"]) == "1" else None
-        if coupon is None or item is None:
+        if discount is None or item is None:
             rep.exclude("tb_coupon_link", link["id"], "coupon or class not loaded")
             continue
-        target.execute(text("INSERT IGNORE INTO txn_coupon_item (coupon_id, item_id, legacy_id) VALUES (:c, :i, :li)"),
-                       {"c": coupon, "i": item, "li": int(link["id"])})
-        rep.counts["coupon_item"] += 1
-    # Coupons given to chosen customers. tb_coupon_student_link.status: 1 given, 2 used.
+        target.execute(text("INSERT IGNORE INTO txn_discount_item (discount_id, item_id, mode) "
+                            "VALUES (:d, :i, 'include')"),
+                       {"d": discount, "i": item})
+        rep.counts["discount_item"] += 1
+    # Coupons given to chosen customers. tb_coupon_student_link.status: 1 given, 2 used. Both make the
+    # customer a discount account. A used coupon's order is not recorded here: the redemption is taken from
+    # the orders that used it, so it is not copied from this table.
     for link in rows(legacy, "SELECT * FROM tb_coupon_student_link ORDER BY id"):
-        coupon, account = coupons.get(_int(link["coupon_id"])), ctx.student(link["student_id"])
-        if coupon is None or account is None:
+        discount, account = discounts.get(_int(link["coupon_id"])), ctx.student(link["student_id"])
+        if discount is None or account is None:
             rep.exclude("tb_coupon_student_link", link["id"],
-                        "coupon not loaded" if coupon is None else ctx.why_no_student(link["student_id"]))
+                        "coupon not loaded" if discount is None else ctx.why_no_student(link["student_id"]))
             continue
-        target.execute(text(
-            "INSERT IGNORE INTO txn_coupon_account (coupon_id, account_id, status, legacy_id) VALUES (:c, :a, :s, :li)"),
-            {"c": coupon, "a": account, "s": "used" if str(link["status"]) == "2" else "given", "li": int(link["id"])})
-        rep.counts["coupon_given"] += 1
-
+        target.execute(text("INSERT IGNORE INTO txn_discount_account (discount_id, account_id) VALUES (:d, :a)"),
+                       {"d": discount, "a": account})
+        rep.counts["discount_given"] += 1
 
 # --------------------------------------------------------------------------
 # Revenue: deduction heads, split rules, project payments
