@@ -14,7 +14,7 @@ from app import customer_sessions, galleries, items, reports, sales, uploads
 from app.config import get_settings
 from app.content import ValidationError
 from app.main import app
-from app.models import CustomerSession, Item, Media, Order, Payment, Refund
+from app.models import CustomerSession, Media, Order, Payment, Refund
 from tests.test_pages import csrf_from, sign_in
 
 
@@ -147,7 +147,7 @@ def _jpeg(width=2000, height=1000) -> bytes:
 
 
 def _upload(data: bytes, content_type="image/jpeg", name="stage.jpg") -> str:
-    token = csrf_from(client.get("/media/new").text)
+    token = csrf_from(client.get("/media").text)
     answer = client.post("/uploads/start", data={"csrf_token": token, "filename": name, "content_type": content_type,
                                                  "size": str(len(data))}, headers={"X-Natya-Fetch": "1"}).json()
     assert answer["ok"], answer
@@ -171,17 +171,14 @@ def test_a_picture_goes_to_storage_and_gets_its_web_sizes(db, world, folder):
     assert client.get(f"/uploads/files/{key}").content == (folder / key).read_bytes()
 
 
-def test_a_gallery_photo_and_a_library_photo_can_be_uploaded(db, world, folder):
+def test_a_gallery_photo_can_be_uploaded_and_nothing_is_added_on_its_own(db, world, folder):
     sign_in("sudheesh@invis.in")
     member = galleries.add(db, world["boss"], world["gallery"], _upload(_jpeg(600, 400)), "Opening", "")
     assert db.get(Media, member.id).source == "upload" and db.get(Media, member.id).width == 600
-    key = _upload(_jpeg(300, 300))
-    token = csrf_from(client.get("/media/new").text)
-    answer = client.post("/media/upload", data={"csrf_token": token, "title": "Rehearsal", "upload": key,
-                                                "alt_text": "Dancers rehearsing"}, follow_redirects=False)
-    assert answer.status_code == 303
-    photo = db.execute(select(Item).where(Item.title == "Rehearsal")).scalar_one()
-    assert db.get(Media, photo.id).storage_key == key
+    # things are added where they are used: there is no page to add one to the library on its own
+    assert client.get("/media/new").status_code in (404, 422)
+    token = csrf_from(client.get("/media").text)
+    assert client.post("/media/upload", data={"csrf_token": token}).status_code in (404, 405, 422)
 
 
 def test_a_share_picture_can_be_an_upload(db, world, folder):
@@ -197,7 +194,7 @@ def test_a_share_picture_can_be_an_upload(db, world, folder):
 
 def test_only_pictures_within_the_limits_are_taken(db, world, folder):
     sign_in("sudheesh@invis.in")
-    token = csrf_from(client.get("/media/new").text)
+    token = csrf_from(client.get("/media").text)
     for content_type, size in (("application/pdf", "100"), ("image/jpeg", str(uploads.MAX_BYTES + 1))):
         answer = client.post("/uploads/start", data={"csrf_token": token, "filename": "x", "content_type": content_type,
                                                      "size": size}, headers={"X-Natya-Fetch": "1"})

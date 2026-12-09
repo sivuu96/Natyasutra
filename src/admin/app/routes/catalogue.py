@@ -1200,38 +1200,6 @@ def media_list(request: Request, q: str = "", type: str = "", source: str = "", 
                 unused=unused == "1", uses=catalogue.use_counts(db, [i.id for i, _ in paged.rows]))
 
 
-@router.get("/media/new", response_class=HTMLResponse)
-def media_new_form(request: Request, me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
-    fields = catalogue.media_fields(db)
-    return page(request, "media_new.html", me=me, fields=fields, values={})
-
-
-@router.post("/media/new")
-def media_new(request: Request, form: FormData = Depends(posted), me: Account = Depends(require(EDIT)),
-              db: Session = Depends(get_db)):
-    try:
-        item = catalogue.create_media(db, me, form.get("title") or "", parse(catalogue.media_fields(db), form))
-    except ValidationError as exc:
-        db.rollback()
-        flash(request, str(exc), "error")
-        return page(request, "media_new.html", me=me, fields=catalogue.media_fields(db), values=typed(form))
-    flash(request, "Added to the library as Not live. Publish it when it is ready.")
-    return redirect(f"/media/{item.id}")
-
-
-@router.post("/media/upload")
-def media_upload(request: Request, form: FormData = Depends(posted), me: Account = Depends(require(EDIT)),
-                 db: Session = Depends(get_db)):
-    try:
-        item = catalogue.upload_photo(db, me, form.get("title") or "", form.get("upload") or "", form.get("alt_text") or "")
-    except ValidationError as exc:
-        db.rollback()
-        flash(request, str(exc), "error")
-        return page(request, "media_new.html", me=me, fields=catalogue.media_fields(db), values=typed(form))
-    flash(request, "Photo added to the library as Not live. Publish it when it is ready.")
-    return redirect(f"/media/{item.id}")
-
-
 @router.get("/media/{item_id}", response_class=HTMLResponse)
 def media_detail(request: Request, item_id: int, me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
     try:

@@ -34,7 +34,7 @@ def pages(w) -> list[str]:
              f"/music/{album}", "/photo-gallery", "/video-gallery", f"/photo-gallery/{w['gallery'].id}",
              f"/photo-gallery/{w['gallery'].id}?tab=members", "/music/categories", "/collections",
              "/collections/new?kind=project", f"/collections/{w['project'].id}", "/products", "/products/new",
-             f"/products/{w['product'].id}", "/articles", "/articles/new", "/media", "/media/new",
+             f"/products/{w['product'].id}", "/articles", "/articles/new", "/media",
              f"/media/{w['video'].id}", "/people", "/people/new", f"/people/{w['guru']}", "/customers",
              f"/customers/{w['customer'].id}", "/orders", "/orders/new", f"/orders/{w['order'].id}", "/access",
              "/coupons", "/coupons/new", "/shipments", "/shipments/waiting", "/carts", "/revenue", "/revenue/rules",
