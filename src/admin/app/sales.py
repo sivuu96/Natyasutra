@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import calendar
 import secrets
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
 from sqlalchemy import and_, func, or_, select
@@ -32,7 +32,8 @@ from app import pricing
 from app.content import ValidationError
 from app.fmt import cur
 from app.models import (
-    Account, AccountRole, Collection, Discount, DiscountAccount, DiscountItem, DeliveryAddress, Entitlement, Item, Order,
+    Account, AccountRole, Collection, DimCategory, DimCountry, DimIntentDimension, DimLearningState, Discount,
+    DiscountAccount, DiscountAudience, DiscountCategory, DiscountItem, DiscountWindow, DeliveryAddress, Entitlement, Item, Order,
     OrderDiscount,
     OrderItem, OrderStatusLog, Payment, Price, Profile, Refund, Setting, Shipment,
 )
@@ -515,6 +516,198 @@ def add_discount_person(db: Session, actor: Account, discount: Discount, email: 
         raise ValidationError("That customer can already use this discount.")
     db.add(DiscountAccount(discount_id=discount.id, account_id=account.id, added_by=actor.id))
     audit(db, actor, "discount.give", "discount", discount.id, after={"customer": account.email})
+    db.commit()
+
+
+# Categories it covers or leaves out (txn_discount_category).
+
+def discount_categories(db: Session, discount_id: int) -> list[tuple[DimCategory, str]]:
+    return [tuple(r) for r in db.execute(
+        select(DimCategory, DiscountCategory.mode).join(DiscountCategory, DiscountCategory.category_id == DimCategory.id)
+        .where(DiscountCategory.discount_id == discount_id).order_by(DiscountCategory.mode, DimCategory.label)).all()]
+
+
+def category_choices(db: Session) -> list[DimCategory]:
+    return list(db.execute(select(DimCategory).where(DimCategory.is_active.is_(True))
+                           .order_by(DimCategory.domain, DimCategory.label)).scalars())
+
+
+def set_discount_category(db: Session, actor: Account, discount: Discount, category_id: int | None, mode: str) -> None:
+    category = db.get(DimCategory, category_id) if category_id else None
+    if category is None:
+        raise ValidationError("Choose a category from the list.")
+    if mode not in ("include", "exclude"):
+        raise ValidationError("Choose whether the category is covered or left out.")
+    existing = db.get(DiscountCategory, (discount.id, category.id))
+    if existing is not None and existing.mode == mode:
+        raise ValidationError("The discount already has that category.")
+    if existing is None:
+        db.add(DiscountCategory(discount_id=discount.id, category_id=category.id, mode=mode))
+    else:
+        existing.mode = mode
+    audit(db, actor, "discount.category_add", "discount", discount.id, after={"category": category.label, "mode": mode})
+    db.commit()
+
+
+def remove_discount_category(db: Session, actor: Account, discount: Discount, category_id: int | None) -> None:
+    existing = db.get(DiscountCategory, (discount.id, category_id)) if category_id else None
+    if existing is None:
+        raise ValidationError("The discount doesn't have that category.")
+    category = db.get(DimCategory, category_id)
+    db.delete(existing)
+    audit(db, actor, "discount.category_remove", "discount", discount.id, after={"category": category.label})
+    db.commit()
+
+
+# Rules about the customer (txn_discount_audience). Several rules must all hold.
+
+AUDIENCE_RULES = {
+    "new_customer": "New customers (no paid order yet)",
+    "returning_customer": "Returning customers (at least one paid order)",
+    "has_purchased_item": "Has bought an item",
+    "has_not_purchased_item": "Has not bought an item",
+    "profile_interest": "Shows an interest",
+    "learning_state": "Is at a learning stage",
+    "country": "Is in a country",
+}
+
+
+def audience_choices(db: Session) -> dict:
+    return {
+        "dimensions": list(db.execute(select(DimIntentDimension).where(DimIntentDimension.is_active.is_(True))
+                                      .order_by(DimIntentDimension.name)).scalars()),
+        "states": list(db.execute(select(DimLearningState).where(DimLearningState.is_active.is_(True))
+                                  .order_by(DimLearningState.state_no)).scalars()),
+        "countries": list(db.execute(select(DimCountry).where(DimCountry.is_active.is_(True))
+                                     .order_by(DimCountry.name)).scalars()),
+    }
+
+
+def describe_audience(db: Session, rule: DiscountAudience) -> str:
+    """The rule in words, for the discount page and the history."""
+    if rule.rule in ("has_purchased_item", "has_not_purchased_item"):
+        item = db.get(Item, rule.item_id) if rule.item_id else None
+        return f"{'Has' if rule.rule == 'has_purchased_item' else 'Has not'} bought {item.title if item else 'an item'}"
+    if rule.rule == "profile_interest":
+        dim = db.execute(select(DimIntentDimension.name).where(DimIntentDimension.code == rule.dimension_code)).scalar()
+        return f"Interest in {dim or rule.dimension_code}: {rule.value_code}"
+    if rule.rule == "learning_state":
+        name = db.execute(select(DimLearningState.name).where(DimLearningState.code == rule.value_code)).scalar()
+        return f"At the learning stage {name or rule.value_code}"
+    if rule.rule == "country":
+        name = db.execute(select(DimCountry.name).where(DimCountry.alpha_2 == rule.value_code)).scalar()
+        return f"In {name or rule.value_code}"
+    return AUDIENCE_RULES.get(rule.rule, rule.rule)
+
+
+def discount_audience(db: Session, discount_id: int) -> list[tuple[DiscountAudience, str]]:
+    rules = db.execute(select(DiscountAudience).where(DiscountAudience.discount_id == discount_id)
+                       .order_by(DiscountAudience.id)).scalars()
+    return [(r, describe_audience(db, r)) for r in rules]
+
+
+def add_discount_audience(db: Session, actor: Account, discount: Discount, form) -> None:
+    """form: rule, and the value that rule needs: item_id, dimension_code and value, state, or country."""
+    rule = (form.get("rule") or "").strip()
+    if rule not in AUDIENCE_RULES:
+        raise ValidationError("Choose a rule.")
+    row = DiscountAudience(discount_id=discount.id, rule=rule)
+    if rule in ("has_purchased_item", "has_not_purchased_item"):
+        item_id = int(form.get("item_id")) if str(form.get("item_id") or "").isdigit() else None
+        item = db.get(Item, item_id) if item_id else None
+        if item is None:
+            raise ValidationError("Choose the item the rule is about.")
+        row.item_id = item.id
+    elif rule == "profile_interest":
+        code, value = (form.get("dimension_code") or "").strip(), (form.get("value") or "").strip().lower()
+        if not db.execute(select(DimIntentDimension.id).where(DimIntentDimension.code == code)).first():
+            raise ValidationError("Choose the kind of interest.")
+        if not value or len(value) > 120:
+            raise ValidationError("Type the interest to match, for example mohiniyattam.")
+        row.dimension_code, row.value_code = code, value
+    elif rule == "learning_state":
+        code = (form.get("state") or "").strip()
+        if not db.execute(select(DimLearningState.id).where(DimLearningState.code == code)).first():
+            raise ValidationError("Choose the learning stage.")
+        row.dimension_code, row.value_code = "learning_state", code
+    elif rule == "country":
+        code = (form.get("country") or "").strip().upper()
+        if not db.execute(select(DimCountry.id).where(DimCountry.alpha_2 == code)).first():
+            raise ValidationError("Choose the country.")
+        row.dimension_code, row.value_code = "country", code
+    existing = list(db.execute(select(DiscountAudience).where(DiscountAudience.discount_id == discount.id)).scalars())
+    if any((r.rule, r.item_id, r.dimension_code, r.value_code) == (row.rule, row.item_id, row.dimension_code,
+                                                                 row.value_code) for r in existing):
+        raise ValidationError("The discount already has that rule.")
+    clash = {"new_customer": "returning_customer", "returning_customer": "new_customer"}.get(rule)
+    if clash and any(r.rule == clash for r in existing):
+        raise ValidationError("A customer can't be both new and returning. Remove the other rule first.")
+    if row.item_id and any(r.item_id == row.item_id and r.rule != rule for r in existing):
+        raise ValidationError("The discount already has the opposite rule for that item.")
+    db.add(row)
+    audit(db, actor, "discount.audience_add", "discount", discount.id, after={"rule": describe_audience(db, row)})
+    db.commit()
+
+
+def remove_discount_audience(db: Session, actor: Account, discount: Discount, rule_id: int | None) -> None:
+    row = db.get(DiscountAudience, rule_id) if rule_id else None
+    if row is None or row.discount_id != discount.id:
+        raise ValidationError("The discount doesn't have that rule.")
+    words = describe_audience(db, row)
+    db.delete(row)
+    audit(db, actor, "discount.audience_remove", "discount", discount.id, after={"rule": words})
+    db.commit()
+
+
+# When in the week it works (txn_discount_window), in India time.
+
+WEEKDAYS = [(1, "Mon"), (2, "Tue"), (4, "Wed"), (8, "Thu"), (16, "Fri"), (32, "Sat"), (64, "Sun")]
+
+
+def describe_window(window: DiscountWindow) -> str:
+    days = "Every day" if window.weekdays == 127 else ", ".join(n for bit, n in WEEKDAYS if window.weekdays & bit)
+    return f"{days}, {window.start_time:%H:%M} to {window.end_time:%H:%M}"
+
+
+def discount_windows(db: Session, discount_id: int) -> list[DiscountWindow]:
+    return list(db.execute(select(DiscountWindow).where(DiscountWindow.discount_id == discount_id)
+                           .order_by(DiscountWindow.id)).scalars())
+
+
+def _clock(value: str, label: str) -> time:
+    try:
+        return datetime.strptime((value or "").strip()[:5], "%H:%M").time()
+    except ValueError:
+        raise ValidationError(f"Enter the {label} time, for example 18:00.") from None
+
+
+def add_discount_window(db: Session, actor: Account, discount: Discount, form) -> None:
+    """form: day (one value per ticked weekday: 1, 2, 4 ... 64), start, end."""
+    days = 0
+    for value in form.getlist("day"):
+        if str(value).isdigit() and int(value) in dict(WEEKDAYS):
+            days |= int(value)
+    if not days:
+        raise ValidationError("Tick at least one day.")
+    start, end = _clock(form.get("start"), "start"), _clock(form.get("end"), "end")
+    if end == time(23, 59):
+        end = time(23, 59, 59)
+    if end <= start:
+        raise ValidationError("The end time must be after the start time. A window can't cross midnight; "
+                              "add two windows instead.")
+    window = DiscountWindow(discount_id=discount.id, weekdays=days, start_time=start, end_time=end)
+    db.add(window)
+    audit(db, actor, "discount.window_add", "discount", discount.id, after={"window": describe_window(window)})
+    db.commit()
+
+
+def remove_discount_window(db: Session, actor: Account, discount: Discount, window_id: int | None) -> None:
+    window = db.get(DiscountWindow, window_id) if window_id else None
+    if window is None or window.discount_id != discount.id:
+        raise ValidationError("The discount doesn't have that time.")
+    words = describe_window(window)
+    db.delete(window)
+    audit(db, actor, "discount.window_remove", "discount", discount.id, after={"window": words})
     db.commit()
 
 # ---------- shipments ----------

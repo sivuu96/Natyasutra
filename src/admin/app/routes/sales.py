@@ -220,7 +220,11 @@ def discount_fields() -> list[Field]:
         Field("valid_from", "Can be used from", "datetime"),
         Field("valid_to", "Can be used until", "datetime", help="Leave empty for no end date."),
         Field("min_order_inr", "Cart must total at least, in rupees", "decimal", min=0),
+        Field("min_order_usd", "Cart must total at least, in dollars", "decimal", min=0,
+              help="For dollar orders. Leave empty for no minimum."),
         Field("min_quantity", "Cart must have at least this many items", "int", min=1, max=1000),
+        Field("min_distinct_items", "Cart must have at least this many different items", "int", min=1, max=1000,
+              help="For example 3 for \"any three classes\". Only items the discount covers count."),
         Field("max_uses_total", "Most uses in all", "int", min=1, max=10000000, help="Leave empty for no limit."),
         Field("max_uses_per_account", "Most uses per customer", "int", min=1, max=1000),
         Field("max_per_order", "Most times in one order", "int", min=1, max=20),
@@ -344,7 +348,12 @@ def discount_detail(request: Request, discount_id: int, q: str = "", me: Account
     return page(request, "discount_edit.html", me=me, discount=discount, fields=discount_fields(), values=values,
                 uses=sales.discount_uses(db, discount.id), code=code,
                 discount_items=sales.discount_items(db, discount.id), people=sales.discount_people(db, discount.id),
-                choices=items.sellable_items(db, q, limit=60), q=q, orders=orders)
+                choices=items.sellable_items(db, q, limit=60), q=q, orders=orders,
+                categories=sales.discount_categories(db, discount.id), category_choices=sales.category_choices(db),
+                audience=sales.discount_audience(db, discount.id), audience_rules=sales.AUDIENCE_RULES,
+                audience_choices=sales.audience_choices(db), windows=[(w, sales.describe_window(w)) for w in
+                                                                      sales.discount_windows(db, discount.id)],
+                weekdays=sales.WEEKDAYS)
 
 
 @router.post("/discounts/{discount_id}")
@@ -387,6 +396,46 @@ def discount_give(request: Request, discount_id: int, form: FormData = Depends(p
     return run(request, db, f"/discounts/{discount_id}",
                lambda: sales.add_discount_person(db, me, discount, form.get("email") or ""),
                "Customer can now use this discount. Tell them the code, if there is one.")
+
+
+@router.post("/discounts/{discount_id}/categories/{action}")
+def discount_categories_change(request: Request, discount_id: int, action: str, form: FormData = Depends(posted),
+                               me: Account = Depends(require("coupon.manage")), db: Session = Depends(get_db)):
+    discount = _discount(db, discount_id)
+    category_id = int_or_none(form.get("category_id"))
+    if action == "add":
+        change = lambda: sales.set_discount_category(db, me, discount, category_id, form.get("mode") or "include")
+    elif action == "remove":
+        change = lambda: sales.remove_discount_category(db, me, discount, category_id)
+    else:
+        raise not_found("page")
+    return run(request, db, f"/discounts/{discount_id}", change, "Saved.")
+
+
+@router.post("/discounts/{discount_id}/audience/{action}")
+def discount_audience_change(request: Request, discount_id: int, action: str, form: FormData = Depends(posted),
+                             me: Account = Depends(require("coupon.manage")), db: Session = Depends(get_db)):
+    discount = _discount(db, discount_id)
+    if action == "add":
+        change = lambda: sales.add_discount_audience(db, me, discount, form)
+    elif action == "remove":
+        change = lambda: sales.remove_discount_audience(db, me, discount, int_or_none(form.get("rule_id")))
+    else:
+        raise not_found("page")
+    return run(request, db, f"/discounts/{discount_id}", change, "Saved.")
+
+
+@router.post("/discounts/{discount_id}/windows/{action}")
+def discount_windows_change(request: Request, discount_id: int, action: str, form: FormData = Depends(posted),
+                            me: Account = Depends(require("coupon.manage")), db: Session = Depends(get_db)):
+    discount = _discount(db, discount_id)
+    if action == "add":
+        change = lambda: sales.add_discount_window(db, me, discount, form)
+    elif action == "remove":
+        change = lambda: sales.remove_discount_window(db, me, discount, int_or_none(form.get("window_id")))
+    else:
+        raise not_found("page")
+    return run(request, db, f"/discounts/{discount_id}", change, "Saved.")
 
 # ---------- shipments ----------
 

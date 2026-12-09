@@ -5,10 +5,10 @@ so the DDL stays the single source of truth. tests/test_models_match_ddl.py chec
 table and column named here exists in the DDL, so a typo fails the tests, not production.
 """
 
-from datetime import date, datetime
+from datetime import date, datetime, time
 
 from sqlalchemy import (JSON, BigInteger, Boolean, Date, DateTime, ForeignKey, Integer, LargeBinary, Numeric, SmallInteger,
-                        String, Text, UniqueConstraint)
+                        String, Text, Time, UniqueConstraint)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 # SQLite (used in tests) needs INTEGER for autoincrement; MySQL uses BIGINT UNSIGNED.
@@ -850,6 +850,30 @@ class DiscountAccount(Base):
     added_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
 
+class DiscountAudience(Base):
+    """A rule about the customer. A discount with no rules is open to everyone; several rules combine with AND."""
+    __tablename__ = "txn_discount_audience"
+
+    id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    discount_id: Mapped[int] = mapped_column(BigId, ForeignKey("txn_discount.id"))
+    rule: Mapped[str] = mapped_column(String(30))
+    item_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("cnt_item.id"), nullable=True)
+    dimension_code: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    value_code: Mapped[str | None] = mapped_column(String(120), nullable=True)
+
+
+class DiscountWindow(Base):
+    """When in the week the discount works. No rows means at any time. weekdays: Monday 1, Tuesday 2 ... Sunday 64."""
+    __tablename__ = "txn_discount_window"
+
+    id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    discount_id: Mapped[int] = mapped_column(BigId, ForeignKey("txn_discount.id"))
+    weekdays: Mapped[int] = mapped_column(SmallInteger, default=127)
+    start_time: Mapped[time] = mapped_column(Time, default=time(0, 0))
+    end_time: Mapped[time] = mapped_column(Time, default=time(23, 59, 59))
+    timezone: Mapped[str] = mapped_column(String(40), default="Asia/Kolkata")
+
+
 class OrderDiscount(Base):
     """A discount an order used, with what it took off."""
     __tablename__ = "txn_order_discount"
@@ -1170,6 +1194,17 @@ class CmsCtaStyle(Base):
 # ======================================================================
 # 013 visitors, intent and profile (read by Insights)
 # ======================================================================
+
+class DimIntentDimension(Base):
+    """The kinds of interest the site tracks, for example dance_form (013_context_intent.sql)."""
+    __tablename__ = "dim_intent_dimension"
+
+    id: Mapped[int] = mapped_column(SmallId, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(60))
+    name: Mapped[str] = mapped_column(String(80))
+    example_values: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
 
 class DimLearningState(Base):
     __tablename__ = "dim_learning_state"

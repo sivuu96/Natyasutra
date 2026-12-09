@@ -33,6 +33,61 @@
     {% endif %}
   </div>
   <div class="card stack">
+    <h2>Categories</h2>
+    {% if categories %}<ul class="plain-list">{% for cat, mode in categories %}<li>{{ 'Covers' if mode == 'include' else 'Leaves out' }}: {{ cat.label }} <span class="muted">({{ cat.domain }})</span> {% if 'coupon.manage' in perms %}{{ ui.post_button('/discounts/' ~ discount.id ~ '/categories/remove', 'Remove', 'btn-danger', '', {'category_id': cat.id}) }}{% endif %}</li>{% endfor %}</ul>
+    {% else %}<p class="muted">No categories. It covers only the items above.</p>{% endif %}
+    <p class="hint">A covered category adds every item in it, for example every Kathak class. A left-out category removes its items, unless an item is listed above on its own.</p>
+    {% if 'coupon.manage' in perms %}
+    <form method="post" action="/discounts/{{ discount.id }}/categories/add" class="stack">{{ ui.csrf_input() }}
+      <label for="dc-cat">Category</label>
+      <select id="dc-cat" name="category_id" required><option value="">Choose</option>
+        {% for domain, cats in category_choices|groupby('domain') %}<optgroup label="{{ domain|capitalize }}">{% for c in cats %}<option value="{{ c.id }}">{{ c.label }}</option>{% endfor %}</optgroup>{% endfor %}
+      </select>
+      <label for="dc-mode">This category is</label>
+      <select id="dc-mode" name="mode"><option value="include">Covered</option><option value="exclude">Left out</option></select>
+      <button class="btn" type="submit">Add category</button></form>
+    {% endif %}
+  </div>
+  <div class="card stack">
+    <h2>Customer rules</h2>
+    {% if audience %}<ul class="plain-list">{% for rule, words in audience %}<li>{{ words }} {% if 'coupon.manage' in perms %}{{ ui.post_button('/discounts/' ~ discount.id ~ '/audience/remove', 'Remove', 'btn-danger', '', {'rule_id': rule.id}) }}{% endif %}</li>{% endfor %}</ul>
+    <p class="muted">A customer must meet every rule.</p>
+    {% else %}<p class="muted">No rules, so any customer can use it.</p>{% endif %}
+    {% if 'coupon.manage' in perms %}
+    <form method="post" action="/discounts/{{ discount.id }}/audience/add" class="stack">{{ ui.csrf_input() }}
+      <label for="da-rule">Rule</label>
+      <select id="da-rule" name="rule" required><option value="">Choose</option>{% for code, text in audience_rules.items() %}<option value="{{ code }}">{{ text }}</option>{% endfor %}</select>
+      <p class="hint">Then fill in only what the rule needs.</p>
+      <label for="da-item">Item (for "has bought" and "has not bought")</label>
+      <select id="da-item" name="item_id"><option value="">Choose</option>{% for it in choices %}<option value="{{ it.id }}">{{ it.title }}</option>{% endfor %}</select>
+      <label for="da-dim">Kind of interest</label>
+      <select id="da-dim" name="dimension_code"><option value="">Choose</option>{% for d in audience_choices.dimensions %}<option value="{{ d.code }}">{{ d.name }}{% if d.example_values %} (for example {{ d.example_values }}){% endif %}</option>{% endfor %}</select>
+      <label for="da-val">Interest to match</label>
+      <input id="da-val" name="value" maxlength="120" placeholder="mohiniyattam">
+      <label for="da-state">Learning stage</label>
+      <select id="da-state" name="state"><option value="">Choose</option>{% for s in audience_choices.states %}<option value="{{ s.code }}">{{ s.state_no }}. {{ s.name }}</option>{% endfor %}</select>
+      <label for="da-country">Country</label>
+      <select id="da-country" name="country"><option value="">Choose</option>{% for c in audience_choices.countries %}<option value="{{ c.alpha_2 }}">{{ c.name }}</option>{% endfor %}</select>
+      <button class="btn" type="submit">Add rule</button></form>
+    {% endif %}
+  </div>
+  <div class="card stack">
+    <h2>Times</h2>
+    {% if windows %}<ul class="plain-list">{% for w, words in windows %}<li>{{ words }} {% if 'coupon.manage' in perms %}{{ ui.post_button('/discounts/' ~ discount.id ~ '/windows/remove', 'Remove', 'btn-danger', '', {'window_id': w.id}) }}{% endif %}</li>{% endfor %}</ul>
+    <p class="muted">It works only at these times, in India time, between its start and end dates.</p>
+    {% else %}<p class="muted">Any time between its start and end dates.</p>{% endif %}
+    {% if 'coupon.manage' in perms %}
+    <form method="post" action="/discounts/{{ discount.id }}/windows/add" class="stack">{{ ui.csrf_input() }}
+      <fieldset><legend>Days</legend><div class="inline-row">{% for bit, name in weekdays %}<label class="check"><input type="checkbox" name="day" value="{{ bit }}" checked> {{ name }}</label>{% endfor %}</div></fieldset>
+      <div class="two-up">
+        <div><label for="dw-start">From</label><input id="dw-start" name="start" type="time" value="00:00" required></div>
+        <div><label for="dw-end">Until</label><input id="dw-end" name="end" type="time" value="23:59" required></div>
+      </div>
+      <p class="hint">India time. For a window past midnight, add two: one until 23:59 and one from 00:00.</p>
+      <button class="btn" type="submit">Add time</button></form>
+    {% endif %}
+  </div>
+  <div class="card stack">
     <h2>Who can use it</h2>
     {% if people %}<ul class="plain-list">{% for acct in people %}<li>{{ acct.email }}</li>{% endfor %}</ul>
     <p class="muted">Only these customers can use it.</p>
