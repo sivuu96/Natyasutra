@@ -17,7 +17,7 @@ from app.content import ValidationError
 class Field:
     name: str
     label: str
-    kind: str = "text"   # text textarea int decimal bool choice multi date datetime email url json
+    kind: str = "text"   # text textarea int decimal bool choice multi date datetime email url json picture
     required: bool = False
     max: int | None = None           # characters for text, or the largest number
     min: float | None = None
@@ -52,6 +52,9 @@ def parse_one(f: Field, raw, raw_list: list[str] | None = None):
         if f.kind == "email" and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", text):
             raise ValidationError(f"{label} must be an email address, for example name@example.com.")
         return text.lower() if f.kind == "email" else text
+    if f.kind == "picture":  # a link, or a picture uploaded from the computer (app/uploads.py)
+        from app.uploads import picture_value
+        return picture_value(text, label)
     if f.kind == "url":
         parsed = urlparse(text)
         allowed = ("https",) if f.https_only else ("https", "http")

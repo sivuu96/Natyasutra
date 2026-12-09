@@ -28,8 +28,17 @@
 
 <h2>Payments</h2>
 {% if payments %}<table class="table"><thead><tr><th>When</th><th>How</th><th>Reference</th><th>Amount</th><th>Status</th></tr></thead><tbody>
-  {% for p in payments %}<tr><td>{{ p.created_at|when }}</td><td>{{ p.gateway|capitalize }}</td><td>{{ p.gateway_payment_id or p.gateway_order_id or '—' }}</td><td>{{ cur(p.amount, p.currency, 2) }}</td><td>{{ label(PAYMENT_STATUS, p.status) }}</td></tr>{% endfor %}
+  {% for p in payments %}<tr><td>{{ p.created_at|when }}</td><td>{{ gateway_label(p.gateway) }}</td><td>{{ p.gateway_payment_id or p.gateway_order_id or '—' }}</td><td>{{ cur(p.amount, p.currency, 2) }}</td><td>{{ label(PAYMENT_STATUS, p.status) }}</td></tr>{% endfor %}
 </tbody></table>{% else %}<p class="muted">No payment yet.</p>{% endif %}
+
+{% if refunds %}
+<h2>Refunds</h2>
+<table class="table"><thead><tr><th>When</th><th>Amount</th><th>Why</th><th>Reference</th><th>By</th></tr></thead><tbody>
+  {% for r, by in refunds %}<tr><td class="nowrap">{{ r.created_at|when }}</td><td class="nowrap">{{ cur(r.amount, r.currency, 2) }}</td>
+    <td>{{ r.reason }}{% if r.took_access %} <span class="muted small">(access taken away)</span>{% endif %}</td>
+    <td>{{ r.reference or '—' }}</td><td>{{ by.email if by else 'The old site' }}</td></tr>{% endfor %}
+</tbody></table>
+{% endif %}
 
 <h2>Access given</h2>
 {% if access %}<ul class="plain-list">{% for e, it in access %}<li>{{ it.title }}: {{ e.access_start|day }} to {{ e.access_end|day if e.access_end else 'for life' }} · {{ label(ENTITLEMENT_STATUS, e.status) }}</li>{% endfor %}</ul>
@@ -69,6 +78,8 @@
   <form method="post" action="/orders/{{ order.id }}/refund" class="card stack" onsubmit="return confirm('Record this refund?');">{{ ui.csrf_input() }}
     <h2>Refund</h2>
     <label for="amt">Amount (empty for the rest: {{ cur(total - refunded, order.currency, 2) }})</label><input id="amt" name="amount" inputmode="decimal">
+    <label for="refund-reason">Why is it refunded?</label><textarea id="refund-reason" name="reason" rows="2" maxlength="500" required></textarea>
+    <label for="refund-ref">Refund reference <span class="muted">(from the gateway or bank, if there is one)</span></label><input id="refund-ref" name="reference" maxlength="100">
     <label class="check"><input type="checkbox" name="take_access" value="1"> Also take away access</label>
     <p class="hint">This records the refund. Send the money back through the gateway or bank too.</p>
     <button class="btn-danger" type="submit">Record refund</button></form>

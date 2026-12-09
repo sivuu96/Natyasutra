@@ -9,3 +9,6 @@ jinja2==3.1.*
 python-multipart==0.0.*
 itsdangerous==2.2.*
 pydantic-settings==2.4.*
+# Uploaded pictures: S3 (boto3, signed by the server's AWS role) and their web sizes (Pillow).
+boto3==1.35.*
+pillow==11.*

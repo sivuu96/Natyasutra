@@ -24,7 +24,7 @@ FIELDS = [
     Field("path", "Address on the site", required=True, max=190),
     Field("meta_title", "Title for search engines", max=255),
     Field("meta_description", "Description for search engines", "textarea", max=500),
-    Field("share_image_key", "Share picture", max=500),
+    Field("share_image_key", "Share picture", "picture", max=500),
     Field("sort_order", "Order in the list", "int", min=0, max=9999),
 ]
 PATH = re.compile(r"^/[a-z0-9\-_/.]*$")
@@ -62,9 +62,6 @@ def save(db: Session, actor: Account, page: SitePage | None, form) -> tuple[Site
                                                  SitePage.id != (page.id if page else 0))).first()
     if clash:
         raise ValidationError("Another page already has that address.")
-    share = data["share_image_key"]
-    if share and not share.startswith(("https://", "http://")):
-        raise ValidationError("The share picture must be a link starting with https://.")
     for key in ("meta_title", "meta_description", "share_image_key"):
         data[key] = data[key] or None
     data["sort_order"] = data["sort_order"] or 0

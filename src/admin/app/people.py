@@ -189,15 +189,15 @@ def profile_fields() -> list[Field]:
     return [
         Field("short_bio", "Short biography (shown on the site)", "textarea", max=500),
         Field("website", "Website", "url", max=500),
-        Field("profile_image_key", "Profile picture (link or storage key)", max=500),
-        Field("banner_image_key", "Banner picture (link or storage key)", max=500),
+        Field("profile_image_key", "Profile picture", "picture", max=500),
+        Field("banner_image_key", "Banner picture", "picture", max=500),
         Field("email", "Email (private)", "email", max=255),
         Field("mobile", "Mobile (private)", max=20),
         Field("whatsapp", "WhatsApp (private)", max=20),
         Field("address", "Address (private)", "textarea", max=500),
         Field("meta_title", "Title for search engines", max=255),
         Field("meta_description", "Description for search engines", "textarea", max=500),
-        Field("share_image_key", "Share picture (link or storage key)", max=500),
+        Field("share_image_key", "Share picture", "picture", max=500),
     ]
 
 

@@ -13,7 +13,9 @@
   <label for="title">Title</label><input id="title" name="title" value="{{ item.title }}" maxlength="255" required>
   <p class="hint">A video that is Not live can't be watched, even in a class that is live. Publish it with the card on the right.</p>
   <div class="two-up">{{ ui.fields(fields, values) }}</div>
-  {% if media.source == 'upload' %}<p class="muted">Uploaded file: {{ media.storage_key or '—' }} {{ media.mime_type or '' }}{% if media.width %} · {{ media.width }}×{{ media.height }}{% endif %}</p>{% endif %}
+  {% if media.source == 'upload' %}{% set seen = picture_view(media.storage_key, 800) if media.media_type == 'photo' and media.width else none %}
+  {% if seen %}<p><a class="picture-preview large" href="{{ picture_view(media.storage_key) }}" target="_blank" rel="noopener"><img src="{{ seen }}" alt="{{ media.alt_text or '' }}"></a></p>{% endif %}
+  <p class="muted">Uploaded file: {{ media.storage_key or '—' }} {{ media.mime_type or '' }}{% if media.width %} · {{ media.width }}×{{ media.height }}{% endif %}{% if not seen and media.storage_key and media.storage_key.startswith('legacy/') %} · still on the old site's server{% endif %}</p>{% endif %}
   {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save</button> {{ ui.save_back() }}</div>{% endif %}
 </form>
 <h2>History</h2>

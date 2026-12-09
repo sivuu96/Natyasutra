@@ -341,3 +341,17 @@ fieldset.period legend { font-weight: 600; padding: 0 0.3rem; }
 .period-row select { width: auto; }
 fieldset.period > * + * { margin-top: 0.6rem; }
 fieldset.period .hint { margin-top: 0.3rem; }
+
+/* Uploading a picture (2026-12-09) */
+.upload-box { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; margin: .35rem 0 .5rem;
+  padding: .6rem .75rem; border: 1px dashed var(--line); border-radius: 6px; background: var(--paper); }
+.upload-box.dropping { border-color: var(--brand); background: #fff4e8; }
+.upload-status { color: var(--muted); font-size: .9rem; }
+.upload-status.error { color: var(--error); }
+.upload-progress { width: 10rem; }
+.upload-preview { flex-basis: 100%; max-width: 240px; max-height: 160px; object-fit: contain; border-radius: 4px; }
+.picture-preview { display: inline-block; margin: .25rem 0; }
+.picture-preview img { max-width: 200px; max-height: 120px; border-radius: 4px; border: 1px solid var(--line); }
+.picture-preview.large img { max-width: 480px; max-height: 360px; }
+.picture-row { display: inline-flex; align-items: center; gap: .5rem; }
+.picture-row img { width: 64px; height: 48px; object-fit: cover; border-radius: 3px; }

@@ -420,13 +420,19 @@ def add_image(db: Session, item: Item, actor: Account, role: str, media_id: int 
     from app.fmt import IMAGE_ROLES, ROLE_MEDIA_TYPES
     role = require_choice(role, IMAGE_ROLES, "where the image is used")
     if media_id is None:
+        from app import uploads
         url = (url or "").strip()
-        if not url.startswith("https://"):
-            raise ValidationError("Paste a link to the image that starts with https://, or choose one from the library.")
+        if url.startswith(uploads.UPLOADED):
+            where = uploads.media_columns(uploads.claim(url))
+        elif url.startswith("https://"):
+            where = {"source": "external", "external_ref": url[:500]}
+        else:
+            raise ValidationError("Paste a link to the image that starts with https://, upload one from your computer, "
+                                  "or choose one from the library.")
         photo = create_item(db, actor, "media", alt_text or f"{item.title} {role}", status="published",
                             visibility="public")
-        db.add(Media(item_id=photo.id, media_type=ROLE_MEDIA_TYPES.get(role, "photo"), source="external",
-                     external_ref=url[:500], alt_text=(alt_text or None)))
+        db.add(Media(item_id=photo.id, media_type=ROLE_MEDIA_TYPES.get(role, "photo"), alt_text=(alt_text or None),
+                     **where))
         db.flush()
         media_id = photo.id
     media = db.get(Media, media_id)

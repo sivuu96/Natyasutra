@@ -3,9 +3,9 @@
 Products: a book, a planner or merchandise. Needs a stock code (SKU) and a price to go live, and
 should have a cover image. Delivery is handled on the order (Sales > Shipments).
 
-Media library: every video, track, photo, audio file and document, wherever it is used. Files are
-added by link (YouTube, Vimeo, an embed link or a file link). Uploading files needs object storage,
-which is not set up yet, so it is not offered.
+Media library: every video, track, photo, audio file and document, wherever it is used. Most are
+added by link (YouTube, Vimeo, an embed link or a file link). Photos can also be uploaded from the
+computer to file storage (app/uploads.py, 2026-12-09).
 """
 
 from __future__ import annotations
@@ -155,6 +155,22 @@ def create_media(db: Session, actor: Account, title: str, data: dict) -> Item:
     item = items.create_item(db, actor, "media", title, status="draft", visibility="public")
     db.add(Media(item_id=item.id, **{k: v for k, v in data.items()}))
     log_change(db, item, actor, {"title": (None, item.title), "link": (None, data["external_ref"])}, action="create")
+    db.commit()
+    return item
+
+
+def upload_photo(db: Session, actor: Account, title: str, key: str, alt_text: str) -> Item:
+    """A photo uploaded from the computer into the library (app/uploads.py). Starts Not live."""
+    from app import uploads
+    from app.content import require_text
+    title = require_text(title, "Title", 255)
+    alt_text = require_text(alt_text, "Description for people who can't see it", 255)
+    if not (key or "").startswith(uploads.UPLOADED):
+        raise ValidationError("Please upload a photo first.")
+    picture = uploads.claim(key)
+    item = items.create_item(db, actor, "media", title, status="draft", visibility="public")
+    db.add(Media(item_id=item.id, media_type="photo", alt_text=alt_text, **uploads.media_columns(picture)))
+    log_change(db, item, actor, {"title": (None, item.title), "file": (None, picture.key)}, action="create")
     db.commit()
     return item
 

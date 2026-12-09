@@ -36,6 +36,13 @@ class Settings(BaseSettings):
     # added or shown. Losing it means the stored numbers can't be read again.
     bank_data_key: str = ""
 
+    # Pictures uploaded from the admin (app/uploads.py). MEDIA_BUCKET: the S3 bucket's name; the
+    # server's AWS role gives access, so no key is set here. Empty on a developer's machine: a folder
+    # (MEDIA_DIR, default admin/.media) stands in. Empty in production: uploads are off.
+    media_bucket: str = ""
+    media_region: str = "ap-southeast-1"
+    media_dir: str = ""
+
     @property
     def cookie_secure(self) -> bool:
         return self.app_env == "production"

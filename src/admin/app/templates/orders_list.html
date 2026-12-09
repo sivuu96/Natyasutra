@@ -17,18 +17,22 @@
     {% for k, v in ORDER_STATUS.items() %}<option value="{{ k }}" {% if status == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
   <div><label for="currency">Paid in</label><select id="currency" name="currency"><option value="">Either</option>
     {% for k, v in CURRENCIES.items() %}<option value="{{ k }}" {% if currency == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+  <div><label for="gateway">Paid through</label><select id="gateway" name="gateway"><option value="">Any</option>
+    {% for k, v in GATEWAYS.items() %}<option value="{{ k }}" {% if gateway == k %}selected{% endif %}>{{ v }}</option>{% endfor %}
+    <option value="other" {% if gateway == 'other' %}selected{% endif %}>Something else</option></select></div>
   <div><label for="df">From</label><input id="df" name="date_from" type="date" value="{{ date_from }}"></div>
   <div><label for="dt">To</label><input id="dt" name="date_to" type="date" value="{{ date_to }}"></div>
   <button class="btn-primary" type="submit">Show</button>
 </form>
 {% if paged.rows %}
 <table class="table">
-  <thead><tr><th>Date</th><th>Order</th><th>Customer</th><th>What</th><th>Total</th><th>Status</th></tr></thead>
+  <thead><tr><th>Date</th><th>Order</th><th>Customer</th><th>What</th><th>Total</th><th>Paid through</th><th>Status</th></tr></thead>
   <tbody>{% for o, c in paged.rows %}
     <tr><td class="nowrap">{{ o.created_at|when }}</td><td><a href="/orders/{{ o.id }}"><strong>{{ o.order_number }}</strong></a></td>
       <td>{% if 'customer.view' in perms %}<a href="/customers/{{ c.id }}">{{ c.email }}</a>{% else %}{{ mask_email(c.email) }}{% endif %}</td>
       <td>{{ titles.get(o.id, [])|join(', ')|truncate(80) }}</td>
       <td class="nowrap">{{ cur(o.total_usd if o.currency == 'USD' else o.total_inr, o.currency, 2) }}</td>
+      <td>{{ paid_by.get(o.id, '—') }}</td>
       <td>{{ label(ORDER_STATUS, o.status) }}</td></tr>
   {% endfor %}</tbody>
 </table>

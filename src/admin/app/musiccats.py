@@ -139,7 +139,7 @@ def save(db: Session, actor: Account, category: DimCategory, form) -> dict:
                   Field("description", "Description", "textarea", max=500),
                   Field("meta_title", "Title for search engines", max=255),
                   Field("meta_description", "Description for search engines", "textarea", max=500),
-                  Field("share_image_key", "Share picture", max=500),
+                  Field("share_image_key", "Share picture", "picture", max=500),
                   Field("sort_order", "Order in lists", "int", min=0, max=9999),
                   Field("is_active", "Can be chosen", "bool")], form)
     data["parent_id"] = _parent(db, form.get("parent_id"), category)
@@ -153,8 +153,6 @@ def save(db: Session, actor: Account, category: DimCategory, form) -> dict:
     data["sort_order"] = data["sort_order"] or 0
     for key in ("description", "meta_title", "meta_description", "share_image_key"):
         data[key] = data[key] or None
-    if data["share_image_key"] and not data["share_image_key"].startswith(("https://", "http://")):
-        raise ValidationError("The share picture must be a link starting with https://.")
     changed = {k: (getattr(category, k), v) for k, v in data.items() if getattr(category, k) != v}
     for key, (_, value) in changed.items():
         setattr(category, key, value)

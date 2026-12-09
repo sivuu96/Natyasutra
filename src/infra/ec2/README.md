@@ -354,6 +354,55 @@ The app sends by **SMTP**, not with a Brevo API key.
    others, and keep at least two superadmins. If no email arrives:
    `sudo journalctl -u natyasutra-admin -n 30 --no-pager`.
 
+## 8. Picture storage (S3)
+
+Pictures uploaded in the admin go from the browser straight to a private S3 bucket
+(`admin/app/uploads.py`). The admin server signs each upload with the instance's role, so no
+AWS key is stored anywhere. Without `MEDIA_BUCKET`, uploads are off in production and the
+picture fields take links only.
+
+1. **S3, Create bucket**: name `natyasutra-dev-media` (names are global: add a suffix if it is
+   taken), region `ap-southeast-1`, **Block all public access** on, encryption SSE-S3, tag
+   `Project = natyasutra-dev`.
+2. The bucket's **Permissions, Cross-origin resource sharing (CORS)**, so the admin page may
+   send files to it:
+
+   ```json
+   [
+     { "AllowedOrigins": ["https://admin-dev.natyasutraonline.com"],
+       "AllowedMethods": ["POST"], "AllowedHeaders": ["*"], "MaxAgeSeconds": 3000 }
+   ]
+   ```
+
+3. **IAM, Roles, `natyasutra-dev-ec2`**, Add permissions, Create inline policy, JSON, named
+   `media-bucket`:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       { "Effect": "Allow", "Action": ["s3:PutObject", "s3:GetObject"],
+         "Resource": "arn:aws:s3:::BUCKET_NAME/*" },
+       { "Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::BUCKET_NAME" }
+     ]
+   }
+   ```
+
+   `s3:ListBucket` lets the app tell a missing file from a forbidden one.
+4. On the instance, set the bucket's name and restart:
+
+   ```bash
+   read -p "Bucket name: " B; echo "MEDIA_BUCKET=$B" | sudo tee -a /etc/natyasutra-admin.env >/dev/null; unset B
+   sudo systemctl restart natyasutra-admin; systemctl is-active natyasutra-admin
+   ```
+
+   Then the Images tab of a class shows **Upload from this computer**.
+
+**The old site's pictures** are recorded under `legacy/…` but are still only on the old server.
+Copy them once with `db/copy_legacy_files.py`: put the old site's uploads folder (unzipped) on
+the instance, run the script without `--apply` to see what it finds, then with `--apply`. Its
+docstring has the commands. It copies pictures only, unless `--all`.
+
 ## Looking at the database
 
 RDS MySQL has no table browser in the AWS console (the RDS Query Editor works only with
@@ -560,8 +609,7 @@ sudo certbot certificates
 
 ### Still to do on dev
 
-- Review `/home/natya/migration-report.json`, then drop `natya_legacy` and remove
-  `LEGACY_DATABASE_URL` from `/etc/natyasutra-migrate.env`.
+- Set up picture storage (step 8) and copy the old site's pictures into it.
 - Authenticate `natyasutraonline.com` in Brevo and switch the sender (step 7).
 
 ## Plan: Cloudflare Tunnel and Access (for production)

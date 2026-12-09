@@ -456,3 +456,122 @@
     form.addEventListener("change", function (event) { if (event.target.name === "access") { show(); } });
   });
 })();
+
+// Uploading a picture (app/uploads.py, 2026-12-09). Each picture field marked data-upload gets an
+// "Upload from this computer" button (and takes a dropped file). The file goes straight from the
+// browser to file storage, with a short-lived upload form from /uploads/start; then the field holds
+// the uploaded file's key, and saving the form as usual keeps it (the server checks it and makes its
+// web sizes). Without JavaScript the field takes a link, as before.
+(function () {
+  "use strict";
+  var TYPES = ["image/jpeg", "image/png", "image/webp"];
+  var MAX = 20 * 1024 * 1024;
+
+  function enhance(input) {
+    var form = input.form;
+    var only = input.hasAttribute("data-upload-only");
+    var box = document.createElement("div");
+    box.className = "upload-box";
+    box.innerHTML = '<button type="button" class="btn upload-choose">Upload from this computer</button>' +
+      '<input type="file" accept="' + TYPES.join(",") + '" hidden>' +
+      '<button type="button" class="link upload-undo" hidden>Use a link instead</button>' +
+      '<span class="upload-status" role="status" aria-live="polite"></span>' +
+      '<img class="upload-preview" alt="" hidden>' +
+      '<progress class="upload-progress" max="100" value="0" hidden></progress>';
+    input.insertAdjacentElement("afterend", box);
+    if (only) {
+      input.classList.add("sr-only");
+      input.tabIndex = -1;
+      box.querySelector(".upload-choose").textContent = "Choose a photo";
+      box.querySelector(".upload-undo").remove();
+    }
+    var picker = box.querySelector('input[type="file"]');
+    var status = box.querySelector(".upload-status");
+    var preview = box.querySelector(".upload-preview");
+    var progress = box.querySelector(".upload-progress");
+    var undo = box.querySelector(".upload-undo");
+    var originalType = input.type;
+    var busy = false;
+
+    function say(text, bad) {
+      status.textContent = text;
+      status.classList.toggle("error", !!bad);
+    }
+
+    function send(file) {
+      if (!file) { return; }
+      if (TYPES.indexOf(file.type) < 0) { say("Please choose a JPEG, PNG or WebP picture.", true); return; }
+      if (file.size > MAX) { say("Please choose a picture up to 20 MB.", true); return; }
+      var token = form && form.querySelector('input[name="csrf_token"]');
+      var body = new URLSearchParams({ csrf_token: token ? token.value : "", filename: file.name,
+                                       content_type: file.type, size: String(file.size) });
+      busy = true;
+      say("Uploading " + file.name + "…");
+      progress.hidden = false;
+      progress.value = 0;
+      fetch("/uploads/start", { method: "POST", body: body, credentials: "same-origin",
+                                headers: { "X-Natya-Fetch": "1" } })
+        .then(function (r) { return r.json().catch(function () { return { ok: false }; }); })
+        .then(function (answer) {
+          if (!answer.ok) { throw new Error(answer.message || "The upload could not start. Please try again."); }
+          var data = new FormData();
+          Object.keys(answer.fields).forEach(function (name) { data.append(name, answer.fields[name]); });
+          data.append("file", file);  // last, as S3 requires
+          return new Promise(function (resolve, reject) {
+            var xhr = new XMLHttpRequest();
+            xhr.open("POST", answer.url);
+            xhr.upload.addEventListener("progress", function (e) {
+              if (e.lengthComputable) { progress.value = Math.round(e.loaded * 100 / e.total); }
+            });
+            xhr.onload = function () {
+              if (xhr.status >= 200 && xhr.status < 300) { resolve(answer.key); }
+              else { reject(new Error("The upload did not finish. Please try again.")); }
+            };
+            xhr.onerror = function () { reject(new Error("The upload did not finish. Please check the connection and try again.")); };
+            xhr.send(data);
+          });
+        })
+        .then(function (key) {
+          input.type = "text";
+          input.value = key;
+          input.readOnly = true;
+          preview.src = URL.createObjectURL(file);
+          preview.hidden = false;
+          if (undo) { undo.hidden = false; }
+          say("Uploaded " + file.name + ". Save to keep it.");
+        })
+        .catch(function (err) { say(err.message, true); })
+        .then(function () { busy = false; progress.hidden = true; picker.value = ""; });
+    }
+
+    box.querySelector(".upload-choose").addEventListener("click", function () { picker.click(); });
+    picker.addEventListener("change", function () { send(picker.files[0]); });
+    if (undo) {
+      undo.addEventListener("click", function () {
+        input.value = "";
+        input.readOnly = false;
+        input.type = originalType;
+        preview.hidden = true;
+        undo.hidden = true;
+        say("");
+        input.focus();
+      });
+    }
+    [input, box].forEach(function (zone) {
+      zone.addEventListener("dragover", function (e) { e.preventDefault(); box.classList.add("dropping"); });
+      zone.addEventListener("dragleave", function () { box.classList.remove("dropping"); });
+      zone.addEventListener("drop", function (e) {
+        e.preventDefault();
+        box.classList.remove("dropping");
+        if (e.dataTransfer.files.length) { send(e.dataTransfer.files[0]); }
+      });
+    });
+    if (form) {
+      form.addEventListener("submit", function (e) {
+        if (busy) { e.preventDefault(); say("Please wait until the upload has finished.", true); }
+      });
+    }
+  }
+
+  document.querySelectorAll("input[data-upload]").forEach(enhance);
+})();

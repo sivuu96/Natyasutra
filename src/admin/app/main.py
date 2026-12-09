@@ -22,7 +22,7 @@ from app import catalogue as catalogue_svc
 from app.config import get_settings
 from app.db import get_db
 from app.models import Account, AccountRole, Contributor, Order, Profile
-from app.routes import artforms, catalogue, community, insights, money, people, sales, settings as settings_routes
+from app.routes import artforms, catalogue, community, files, insights, money, people, sales, settings as settings_routes
 from app.web import (
     HERE, FormData, can, csrf_token, current_admin, flash, page, posted, redirect, safe_next, stepup_fresh, templates,
 )
@@ -41,7 +41,7 @@ app.add_middleware(
 )
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 
-for module in (catalogue, artforms, people, sales, money, community, insights, settings_routes):
+for module in (catalogue, artforms, people, sales, money, community, insights, settings_routes, files):
     app.include_router(module.router)
 
 

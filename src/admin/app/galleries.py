@@ -7,8 +7,8 @@ and its place on the gallery page (sort_order, lower first; a new section goes t
 old site showed its newest first).
 
 A section holds photos, or videos, in order (cnt_membership), each with a title and a description
-(the media item's title and short description). A photo is added by its picture's link: uploading
-needs file storage, which is not set up yet. A video is a YouTube link or an Instagram reel.
+(the media item's title and short description). A photo is uploaded from the computer to file
+storage (app/uploads.py), or added by its picture's link. A video is a YouTube link or an Instagram reel.
 The old site's galleries (tb_pgallery, tb_vgallery) are the sections.
 """
 
@@ -141,9 +141,13 @@ def add(db: Session, actor: Account, section: Item, url: str | None, title: str 
         description: str | None) -> Item:
     """A new photo or video at the end of the section. It is live with the section when the section is live."""
     from app.publishing import india_now
+    from app import uploads
     kind = _section(db, section).kind
     url = (url or "").strip()
-    source = _check_link(kind, url)
+    if kind == "photo_gallery" and url.startswith(uploads.UPLOADED):
+        where = uploads.media_columns(uploads.claim(url))
+    else:
+        where = {"source": _check_link(kind, url), "external_ref": url}
     title = require_text(title, "Title", 255)
     description = (description or "").strip()
     if len(description) > 500:
@@ -153,8 +157,8 @@ def add(db: Session, actor: Account, section: Item, url: str | None, title: str 
     member.published_from = india_now() if live else None
     member.short_description = description or None
     photo = kind == "photo_gallery"
-    db.add(Media(item_id=member.id, media_type="photo" if photo else "video", source=source, external_ref=url,
-                 alt_text=title if photo else None))
+    db.add(Media(item_id=member.id, media_type="photo" if photo else "video", alt_text=title if photo else None,
+                 **where))
     order = (db.execute(select(func.max(Membership.display_order))
                         .where(Membership.collection_item_id == section.id)).scalar() or 0) + 1
     db.add(Membership(collection_item_id=section.id, item_id=member.id, display_order=order))
@@ -200,9 +204,13 @@ def update(db: Session, actor: Account, section: Item, member_id: int, title: st
 
 
 def picture_url(media: Media | None) -> str | None:
-    """A picture's address to show it in the admin; None for a file still on the old server."""
+    """A picture's address to show it in the admin (its small web size, for a stored file); None for a
+    file still only on the old server."""
+    from app import uploads
     if media is None:
         return None
+    if media.storage_key and media.width:  # uploaded, or an old site's file copied to storage
+        return uploads.view_url(media.storage_key, uploads.WIDTHS[0])
     ref = media.external_ref or ""
     return ref if ref.startswith("https://") else None
 

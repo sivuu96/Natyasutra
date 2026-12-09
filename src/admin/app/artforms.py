@@ -297,7 +297,7 @@ def save_programme(db: Session, actor: Account, level: DimLevel, form) -> dict:
                   Field("description", "Description", "textarea", max=20000),
                   Field("meta_title", "Title for search engines", max=255),
                   Field("meta_description", "Description for search engines", "textarea", max=500),
-                  Field("share_image_key", "Share picture", max=500),
+                  Field("share_image_key", "Share picture", "picture", max=500),
                   Field("sort_order", "Order in lists", "int", min=0, max=9999),
                   Field("is_active", "Can be chosen", "bool")], form)
     if db.execute(select(DimLevel.id).where(func.lower(DimLevel.label) == data["label"].lower(),
@@ -308,8 +308,6 @@ def save_programme(db: Session, actor: Account, level: DimLevel, form) -> dict:
     data["description"] = richtext.clean(data["description"]) or None
     for key in ("meta_title", "meta_description", "share_image_key"):
         data[key] = data[key] or None
-    if data["share_image_key"] and not data["share_image_key"].startswith(("https://", "http://")):
-        raise ValidationError("The share picture must be a link starting with https://.")
     changed = {k: (getattr(level, k), v) for k, v in data.items() if getattr(level, k) != v}
     for key, (_, value) in changed.items():
         setattr(level, key, value)

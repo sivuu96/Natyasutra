@@ -49,10 +49,10 @@
 <h2 id="add">Add a {{ ctype.member_noun }}</h2>
 <form method="post" action="/gallery-sections/{{ item.id }}/add" class="card stack">
   {{ ui.csrf_input() }}
-  <label for="new-url">{{ 'Picture link' if photo else 'YouTube or Instagram link' }}</label>
-  <input id="new-url" name="url" type="url" maxlength="500" required value="{{ typed.url or '' }}"
+  <label for="new-url">{{ 'Photo' if photo else 'YouTube or Instagram link' }}</label>
+  <input id="new-url" name="url" type="url" maxlength="500" required value="{{ typed.url or '' }}" {% if photo and uploads_on() %}data-upload{% endif %}
          placeholder="{{ 'https://…/photo.jpg' if photo else 'https://www.youtube.com/watch?v=… or https://www.instagram.com/reel/…' }}">
-  {% if photo %}<p class="hint">The picture's address, starting with https://. Uploading pictures here comes when file storage is set up.</p>{% endif %}
+  {% if photo %}<p class="hint">{% if uploads_on() %}Upload the photo from your computer, or paste{% else %}Paste{% endif %} the picture's address, starting with https://.</p>{% endif %}
   <label for="new-title">Title</label>
   <input id="new-title" name="title" maxlength="255" required value="{{ typed.title or '' }}">
   <label for="new-description">Description</label>

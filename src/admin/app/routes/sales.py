@@ -34,9 +34,12 @@ def _date(value):
 
 @router.get("/orders", response_class=HTMLResponse)
 def orders_list(request: Request, q: str = "", status: str = "", currency: str = "", date_from: str = "",
-                date_to: str = "", p: str = "1", me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
-    paged = paginate(db, sales.orders_query(q, status, currency, _date(date_from), _date(date_to)), p, scalars=False)
+                date_to: str = "", gateway: str = "", p: str = "1", me: Account = Depends(require(VIEW)),
+                db: Session = Depends(get_db)):
+    paged = paginate(db, sales.orders_query(q, status, currency, _date(date_from), _date(date_to), gateway=gateway),
+                     p, scalars=False)
     ids = [o.id for o, _ in paged.rows] or [0]
+    paid_by = sales.paid_through(db, ids)
     titles: dict[int, list[str]] = {}
     from app.models import OrderItem
     for order_id, title in db.execute(select(OrderItem.order_id, Item.title).join(Item, Item.id == OrderItem.item_id)
@@ -45,7 +48,7 @@ def orders_list(request: Request, q: str = "", status: str = "", currency: str =
     stale = db.execute(select(func.count()).select_from(sales.stale_checkouts(db).subquery())).scalar_one()
     return page(request, "orders_list.html", me=me, paged=paged, titles=titles, q=q, status=status,
                 currency=currency, date_from=date_from, date_to=date_to, stale=stale, hours=sales.checkout_hours(db),
-                CURRENCIES=sales.CURRENCIES)
+                CURRENCIES=sales.CURRENCIES, gateway=gateway, GATEWAYS=sales.GATEWAYS, paid_by=paid_by)
 
 
 @router.post("/orders/close-abandoned")
@@ -97,7 +100,7 @@ def order_detail(request: Request, order_id: int, me: Account = Depends(require(
         order = sales.get_order(db, order_id)
     except LookupError:
         raise not_found("order")
-    return page(request, "order_detail.html", me=me, UNPAID=sales.UNPAID, **sales.order_detail(db, order))
+    return page(request, "order_detail.html", me=me, UNPAID=sales.UNPAID, gateway_label=sales.gateway_label, **sales.order_detail(db, order))
 
 
 def _order_action(request, db, order_id, fn, ok):
@@ -126,7 +129,7 @@ def order_refund(request: Request, order_id: int, form: FormData = Depends(poste
                  me: Account = Depends(require("refund.create")), db: Session = Depends(get_db)):
     def do(order):
         amount = pricing.money_input(form.get("amount"), "The refund amount", required=False)
-        sales.refund(db, order, me, amount, form.get("take_access") == "1")
+        sales.refund(db, order, me, amount, form.get("take_access") == "1", form.get("reason"), form.get("reference"))
     return _order_action(request, db, order_id, do,
                          "Refund recorded. Send the money back through the payment gateway or bank if not done yet.")
 

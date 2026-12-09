@@ -6,7 +6,8 @@ Definitions (shown on the pages too):
 - Revenue is the order total, per currency. Rupees and dollars are never added together, because
   there is no exchange rate in the data (open question 16).
 - India and abroad are told apart by the order currency: rupee orders are India, dollar orders abroad.
-- The period is by the date the order was placed.
+- The period is by the date the order was placed. A refund is counted by the date it was made
+  (txn_refund, 2026-12-09), so a refund this month on last month's order is this month's refund.
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ from app import sales as sales_svc
 from app.models import (
     Account, Collection, Contributor, Coupon, DeductionHead, DimCategory, DimCountry, DimLearningState,
     DimReferralSource, Entitlement, Feedback, Item, ItemCategory, ItemMedia, LearnerProfile, Media, Membership,
-    Order, OrderItem, Payout, Profile, RatingReview, RevenueEntry, RevenueLine, Shipment, Visit,
+    Order, OrderItem, Payout, Profile, RatingReview, Refund, RevenueEntry, RevenueLine, Shipment, Visit,
 )
 
 SOLD = ("paid", "refunded")
@@ -95,17 +96,33 @@ def headline(db: Session, period: Period) -> dict:
         func.sum(case((Order.currency == "USD", Order.total_usd), else_=0)),
         func.sum(case((Order.currency == "INR", 1), else_=0)),
         func.sum(case((Order.currency == "USD", 1), else_=0)),
-        func.sum(case((Order.currency == "INR", Order.refunded_inr), else_=0)),
-        func.sum(case((Order.currency == "USD", Order.refunded_usd), else_=0)),
-        func.sum(case((Order.refunded_inr + func.coalesce(Order.refunded_usd, 0) > 0, 1), else_=0)),
         func.sum(case((and_(Order.total_inr == 0, func.coalesce(Order.total_usd, 0) == 0), 1), else_=0)),
     ).where(Order.status.in_(SOLD), _in(period))).one()
     items = db.execute(select(func.coalesce(func.sum(OrderItem.quantity), 0)).join(Order, Order.id == OrderItem.order_id)
                        .where(Order.status.in_(SOLD), _in(period))).scalar_one()
+    refunds = refund_totals(db, period)
     return {"orders": row[0] or 0, "inr": Decimal(row[1] or 0), "usd": Decimal(row[2] or 0),
-            "india": int(row[3] or 0), "abroad": int(row[4] or 0), "refund_inr": Decimal(row[5] or 0),
-            "refund_usd": Decimal(row[6] or 0), "refunded_orders": int(row[7] or 0), "free": int(row[8] or 0),
+            "india": int(row[3] or 0), "abroad": int(row[4] or 0), "refund_inr": refunds["inr"],
+            "refund_usd": refunds["usd"], "refunded_orders": refunds["orders"], "free": int(row[5] or 0),
             "items": int(items or 0)}
+
+
+def refund_totals(db: Session, period: Period) -> dict:
+    """Refunds made in the period, by the refund's own date: how many, rupees, dollars, and orders."""
+    row = db.execute(select(
+        func.count(),
+        func.sum(case((Refund.currency == "INR", Refund.amount), else_=0)),
+        func.sum(case((Refund.currency == "USD", Refund.amount), else_=0)),
+        func.count(func.distinct(Refund.order_id)),
+    ).where(Refund.created_at >= period.start, Refund.created_at < period.end)).one()
+    return {"count": row[0] or 0, "inr": Decimal(row[1] or 0), "usd": Decimal(row[2] or 0), "orders": row[3] or 0}
+
+
+def latest_refunds(db: Session, limit: int = 5) -> list:
+    """The latest refunds, with their order and who recorded them."""
+    return list(db.execute(select(Refund, Order, Account).join(Order, Order.id == Refund.order_id)
+                           .outerjoin(Account, Account.id == Refund.actor_id)
+                           .order_by(Refund.created_at.desc(), Refund.id.desc()).limit(limit)).all())
 
 
 def area_of(item_kind: str, collection_kind: str | None) -> str:
@@ -348,7 +365,9 @@ def todo(db: Session, perms: set[str], me_id: int) -> list[dict]:
 def month_sales(db: Session) -> dict:
     current, previous = period_for("this_month")
     now_h, before_h = headline(db, current), headline(db, previous)
-    return {"now": now_h, "before": before_h, "period": current, "previous": previous}
+    return {"now": now_h, "before": before_h, "period": current, "previous": previous,
+            "refunds": refund_totals(db, current), "refunds_before": refund_totals(db, previous),
+            "latest_refunds": latest_refunds(db)}
 
 
 def categories_by_domain(db: Session) -> dict[str, list[DimCategory]]:

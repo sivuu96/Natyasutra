@@ -13,11 +13,11 @@
   <div class="metric"><span class="metric-label">Orders</span><span class="metric-value">{{ now.orders }}</span>{{ delta(changes.orders) }}
     <span class="metric-note">{{ now.india }} in rupees, {{ now.abroad }} in dollars</span></div>
   <div class="metric"><span class="metric-label">Sales in rupees</span><span class="metric-value">{{ now.inr|inr }}</span>{{ delta(changes.inr, 'inr') }}
-    <span class="metric-note">before refunds of {{ now.refund_inr|inr }}</span></div>
+    <span class="metric-note">before refunds of {{ now.refund_inr|inr }} made in this period</span></div>
   <div class="metric"><span class="metric-label">Sales in dollars</span><span class="metric-value">{{ now.usd|usd }}</span>{{ delta(changes.usd, 'usd') }}
-    <span class="metric-note">before refunds of {{ now.refund_usd|usd }}</span></div>
+    <span class="metric-note">before refunds of {{ now.refund_usd|usd }} made in this period</span></div>
   <div class="metric"><span class="metric-label">Items sold</span><span class="metric-value">{{ now['items'] }}</span>{{ delta(changes['items']) }}
-    <span class="metric-note">{{ now.free }} free orders · {{ now.refunded_orders }} with a refund</span></div>
+    <span class="metric-note">{{ now.free }} free orders · {{ now.refunded_orders }} refunded in this period</span></div>
 </div>
 
 <h2>By area</h2>

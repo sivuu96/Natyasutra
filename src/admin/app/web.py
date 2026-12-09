@@ -16,7 +16,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import auth, content, fmt, perms, publishing, trail
+from app import auth, content, fmt, perms, publishing, trail, uploads
 from app import classes as classes_svc
 from app.db import get_db
 from app.forms import as_text
@@ -52,6 +52,8 @@ templates.env.globals.update(
     MODE_LABELS=classes_svc.MODE_LABELS,
     WHEN_LABELS=classes_svc.WHEN_LABELS,
     as_text=as_text,
+    uploads_on=uploads.enabled,
+    picture_view=uploads.view_url,
     text_from_html=items_text_from_html,
     section_text=section_text,
     HEADING_LEVELS=HEADING_LEVELS,

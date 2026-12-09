@@ -112,11 +112,11 @@ def test_early_renewal_extends_from_the_current_end(db, world):
 
 def test_partial_then_full_refund(db, world):
     order = world["order"]
-    sales.refund(db, order, world["boss"], Decimal("500"), take_access=False)
+    sales.refund(db, order, world["boss"], Decimal("500"), take_access=False, reason="Paid twice")
     assert order.status == "paid" and order.refunded_inr == Decimal("500")
     with pytest.raises(ValidationError):
-        sales.refund(db, order, world["boss"], Decimal("1001"), take_access=False)
-    sales.refund(db, order, world["boss"], None, take_access=True)
+        sales.refund(db, order, world["boss"], Decimal("1001"), take_access=False, reason="Too much")
+    sales.refund(db, order, world["boss"], None, take_access=True, reason="Could not attend")
     assert order.status == "refunded"
     entry = db.execute(select(RevenueEntry).where(RevenueEntry.order_item_id.in_(
         [l.id for l, _ in sales.order_lines(db, order.id)]))).scalar_one()

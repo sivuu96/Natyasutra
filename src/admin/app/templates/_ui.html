@@ -1,5 +1,12 @@
 {# Shared pieces. Import with: {% import "_ui.html" as ui with context %} #}
 
+{# A small look at a picture field's current picture: a link, or a stored file's small web size. #}
+{% macro picture_preview(value) -%}
+{% set shown = picture_view(value, 320, true) if value and not value.startswith('http') else value %}
+{% if shown %}<a class="picture-preview" href="{{ picture_view(value) if not value.startswith('http') else value }}" target="_blank" rel="noopener"><img src="{{ shown }}" alt="The picture now" loading="lazy"></a>
+{% elif value %}<p class="hint">{{ value }} (a file from the old site, not copied to storage yet)</p>{% endif %}
+{%- endmacro %}
+
 {% macro csrf_input() -%}<input type="hidden" name="csrf_token" value="{{ csrf }}">{%- endmacro %}
 
 {% macro field(f, value=None, prefix='') -%}
@@ -26,7 +33,9 @@
   {% else %}
     <input id="{{ fid }}" name="{{ f.name }}" value="{{ as_text(value, f.kind) }}"
       {% if f.kind == 'int' %}inputmode="numeric"{% elif f.kind == 'decimal' %}inputmode="decimal"{% elif f.kind == 'date' %}type="date"{% elif f.kind == 'datetime' %}type="datetime-local"{% elif f.kind == 'email' %}type="email"{% elif f.kind == 'url' %}type="url"{% endif %}
-      {% if f.max and f.kind in ('text', 'email', 'url') %}maxlength="{{ f.max }}"{% endif %} {% if f.required %}required{% endif %} placeholder="{{ f.placeholder }}">
+      {% if f.max and f.kind in ('text', 'email', 'url', 'picture') %}maxlength="{{ f.max }}"{% endif %} {% if f.required %}required{% endif %} placeholder="{{ f.placeholder or ('https://' if f.kind == 'picture' else '') }}"
+      {% if f.kind == 'picture' and uploads_on() %}data-upload{% endif %}>
+    {% if f.kind == 'picture' %}{{ picture_preview(value) }}{% endif %}
   {% endif %}
 {% endif %}
 {% if f.help %}<p class="hint">{{ f.help }}</p>{% endif %}
@@ -84,8 +93,9 @@
   <label for="{{ prefix }}-md">Description for search engines <span class="muted">(about 155 characters)</span></label>
   <textarea id="{{ prefix }}-md" name="meta_description" rows="2" maxlength="500">{{ description or '' }}</textarea>
   {% if share is not false %}
-  <label for="{{ prefix }}-share">Share picture <span class="muted">(link)</span></label>
-  <input id="{{ prefix }}-share" name="share_image_key" value="{{ share or '' }}" maxlength="500" placeholder="https://">
+  <label for="{{ prefix }}-share">Share picture <span class="muted">(link{% if uploads_on() %}, or upload one{% endif %})</span></label>
+  <input id="{{ prefix }}-share" name="share_image_key" value="{{ share or '' }}" maxlength="500" placeholder="https://" {% if uploads_on() %}data-upload{% endif %}>
+  {{ picture_preview(share) }}
   <p class="hint">Shown when the page is shared on WhatsApp or Facebook. 1200 × 630 pixels works best.</p>
   {% else %}
   <p class="hint">Its share picture, shown when the page is shared on WhatsApp or Facebook, is set on its Pictures tab (Social share).</p>

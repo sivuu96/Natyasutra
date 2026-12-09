@@ -98,7 +98,22 @@
 {% endif %}
 
 {% if tab == 'signins' %}
-<h2>Sign-ins</h2>
+<h2>Signed in on the site now</h2>
+<p class="muted">{% if one_device %}A customer can be signed in on one machine at a time: signing in on another machine signs the first one out.{% else %}Customers can be signed in on several machines at once.{% endif %}
+  {% if 'settings.manage' in perms %}<a href="/settings/lists#signin">Change this</a>{% endif %}</p>
+{% if sessions_now %}<table class="table"><thead><tr><th>Signed in</th><th>Last used</th><th>Browser</th><th></th></tr></thead><tbody>
+  {% for s in sessions_now %}<tr><td class="nowrap">{{ s.started_at|when }}</td><td class="nowrap">{{ s.last_seen_at|when }}</td>
+    <td class="small">{{ (s.user_agent or 'Not known')|truncate(70) }}</td>
+    <td>{% if 'customer.update' in perms %}{{ ui.post_button('/customers/' ~ account.id ~ '/sessions/' ~ s.id ~ '/end', 'Sign out', 'btn-danger', 'Sign this customer out on that machine?') }}{% endif %}</td></tr>{% endfor %}
+</tbody></table>{% else %}<p class="muted">Not signed in anywhere.</p>{% endif %}
+{% if sessions_ended %}
+<h3>Ended recently</h3>
+<table class="table"><thead><tr><th>Signed in</th><th>Ended</th><th>How</th><th>Browser</th></tr></thead><tbody>
+  {% for s in sessions_ended %}<tr><td class="nowrap">{{ s.started_at|when }}</td><td class="nowrap">{{ s.ended_at|when }}</td>
+    <td>{{ END_REASONS.get(s.end_reason, s.end_reason) }}</td><td class="small">{{ (s.user_agent or 'Not known')|truncate(70) }}</td></tr>{% endfor %}
+</tbody></table>
+{% endif %}
+<h2>Sign-in attempts</h2>
 {% if signins %}<table class="table"><thead><tr><th>When</th><th>Result</th><th>Browser</th></tr></thead><tbody>
   {% for s in signins %}<tr><td>{{ s.created_at|when }}</td><td>{{ s.outcome|replace('_', ' ') }}</td><td class="small">{{ (s.user_agent or '')|truncate(70) }}</td></tr>{% endfor %}
 </tbody></table>{% else %}<p class="muted">No sign-ins recorded.</p>{% endif %}

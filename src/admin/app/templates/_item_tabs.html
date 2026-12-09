@@ -11,7 +11,10 @@
   {% for link, media_item, media in images %}
     <tr>
       <td>{{ label(IMAGE_ROLES, link.role) }}</td>
-      <td>{% if media.external_ref %}<a href="{{ media.external_ref }}" target="_blank" rel="noopener">{{ media_item.title }}</a>{% else %}{{ media_item.title }}{% endif %}</td>
+      <td>{# a stored file shows once it is in storage: an upload, or an old site's file copied (it then has a width) #}
+        {% set stored = media.storage_key if media.width else none %}
+        {% set seen = media.external_ref or picture_view(stored) %}{% set small = media.external_ref or picture_view(stored, 320) %}
+        {% if seen %}<a class="picture-row" href="{{ seen }}" target="_blank" rel="noopener">{% if media.media_type == 'photo' and small %}<img src="{{ small }}" alt="" loading="lazy">{% endif %}{{ media_item.title }}</a>{% else %}{{ media_item.title }}{% endif %}</td>
       <td>{{ media.alt_text or '—' }}</td>
       <td>{% if 'programme.update' in perms %}{{ ui.post_button('/items/' ~ item.id ~ '/images/remove', 'Remove', 'btn-danger', 'Remove this image from here?', {'media_id': media_item.id, 'role': link.role}) }}{% endif %}</td>
     </tr>
@@ -26,8 +29,8 @@
   <h3>Add an image</h3>
   <label for="img-role">Where it shows</label>
   <select id="img-role" name="role">{% for k, v in IMAGE_ROLES.items() if k != 'audio' %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
-  <label for="img-url">Image link (https://…)</label>
-  <input id="img-url" name="url" type="url" required>
+  <label for="img-url">Image link (https://…){% if uploads_on() %}, or upload one from your computer{% endif %}</label>
+  <input id="img-url" name="url" type="url" required {% if uploads_on() %}data-upload{% endif %}>
   <label for="img-alt">Description for people who can't see it</label>
   <input id="img-alt" name="alt_text" maxlength="255" required>
   <div class="actions"><button class="btn-primary" type="submit">Add image</button></div>

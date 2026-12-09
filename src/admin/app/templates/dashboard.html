@@ -67,7 +67,21 @@
   <div class="metric"><span class="metric-label">Orders</span><span class="metric-value">{{ month.now.orders }}</span>{{ delta({'diff': month.now.orders - month.before.orders, 'up': month.now.orders > month.before.orders, 'down': month.now.orders < month.before.orders}) }}<span class="metric-note">same days last month: {{ month.before.orders }}</span></div>
   <div class="metric"><span class="metric-label">Rupees</span><span class="metric-value">{{ month.now.inr|inr }}</span><span class="metric-note">last month: {{ month.before.inr|inr }}</span></div>
   <div class="metric"><span class="metric-label">Dollars</span><span class="metric-value">{{ month.now.usd|usd }}</span><span class="metric-note">last month: {{ month.before.usd|usd }}</span></div>
+  {% set rf = month.refunds %}
+  <div class="metric"><span class="metric-label">Refunds</span><span class="metric-value">{{ rf.count }}</span>
+    <span class="metric-note">{% if rf.count %}{{ rf.inr|inr }}{% if rf.usd %} and {{ rf.usd|usd }}{% endif %} given back{% else %}none this month{% endif %} · same days last month: {{ month.refunds_before.count }}</span></div>
 </div>
+{% if month.latest_refunds %}
+<h3>Latest refunds</h3>
+<table class="table">
+  <thead><tr><th>When</th><th>Order</th><th>Amount</th><th>Why</th><th>By</th></tr></thead>
+  <tbody>{% for r, o, by in month.latest_refunds %}
+    <tr><td class="nowrap">{{ r.created_at|when }}</td><td><a href="/orders/{{ o.id }}">{{ o.order_number }}</a></td>
+      <td class="nowrap">{{ cur(r.amount, r.currency, 2) }}</td><td>{{ r.reason|truncate(80) }}</td>
+      <td>{{ by.email if by else 'The old site' }}</td></tr>
+  {% endfor %}</tbody>
+</table>
+{% endif %}
 {% endif %}
 
 {% if recent %}

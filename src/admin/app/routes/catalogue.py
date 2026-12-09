@@ -1219,6 +1219,19 @@ def media_new(request: Request, form: FormData = Depends(posted), me: Account = 
     return redirect(f"/media/{item.id}")
 
 
+@router.post("/media/upload")
+def media_upload(request: Request, form: FormData = Depends(posted), me: Account = Depends(require(EDIT)),
+                 db: Session = Depends(get_db)):
+    try:
+        item = catalogue.upload_photo(db, me, form.get("title") or "", form.get("upload") or "", form.get("alt_text") or "")
+    except ValidationError as exc:
+        db.rollback()
+        flash(request, str(exc), "error")
+        return page(request, "media_new.html", me=me, fields=catalogue.media_fields(db), values=typed(form))
+    flash(request, "Photo added to the library as Not live. Publish it when it is ready.")
+    return redirect(f"/media/{item.id}")
+
+
 @router.get("/media/{item_id}", response_class=HTMLResponse)
 def media_detail(request: Request, item_id: int, me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
     try:

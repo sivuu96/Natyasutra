@@ -4,7 +4,18 @@
 {% block content %}
 {% call ui.back() %}<p><a href="/media">&larr; Media library</a></p>{% endcall %}
 <h1>Add to the media library</h1>
-<p class="lead">Add a video, track, photo or document by its link. Uploading files is not available yet: put the file on Vimeo, YouTube or the file store, then paste its link here.</p>
+<p class="lead">Add a video, track, photo or document by its link{% if uploads_on() %}, or upload a photo from your computer{% endif %}. Videos go on Vimeo or YouTube first.</p>
+{% if uploads_on() %}
+<h2>Upload a photo</h2>
+<form method="post" action="/media/upload" class="stack card">
+  {{ ui.csrf_input() }}
+  <label for="up-title">Title</label><input id="up-title" name="title" maxlength="255" required value="{{ values.get('title', '') }}">
+  <label for="up-file">Photo</label><input id="up-file" name="upload" required readonly data-upload data-upload-only placeholder="Choose a photo below">
+  <label for="up-alt">Description for people who can't see it</label><input id="up-alt" name="alt_text" maxlength="255" required>
+  <div class="actions"><button class="btn-primary" type="submit">Add the photo</button></div>
+</form>
+<h2>Add by link</h2>
+{% endif %}
 <form method="post" action="/media/new" class="stack card">
   {{ ui.csrf_input() }}
   <label for="title">Title</label><input id="title" name="title" maxlength="255" required autofocus value="{{ values.get('title', '') }}">

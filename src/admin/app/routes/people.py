@@ -241,11 +241,25 @@ def customer_detail(request: Request, account_id: int, tab: str = "profile",
         tab = "profile"
     detail = svc.customer_detail(db, account, tab)
     fields = svc.customer_profile_fields(db)
-    from app import sales
+    from app import customer_sessions, sales
+    if tab == "signins":
+        detail["sessions_now"], detail["sessions_ended"] = customer_sessions.sessions_for(db, account.id)
+        detail["one_device"] = customer_sessions.one_device(db)
+        detail["END_REASONS"] = customer_sessions.END_REASONS
     return page(request, "customer_detail.html", me=me, tab=tab, tabs=CUSTOMER_TABS, base=f"/customers/{account.id}",
                 fields=fields, values=values_from(detail["profile"], fields), ACCOUNT_ACTIONS=svc.ACCOUNT_ACTIONS,
                 access_state=sales.access_state, choices=items.sellable_items(db, "", limit=200) if tab == "access" else [],
                 **detail)
+
+
+@router.post("/customers/{account_id}/sessions/{session_id}/end")
+def customer_session_end(request: Request, account_id: int, session_id: int, form: FormData = Depends(posted),
+                         me: Account = Depends(require("customer.update")), db: Session = Depends(get_db)):
+    from app import customer_sessions
+    account = _customer(db, account_id)
+    return run(request, db, f"/customers/{account_id}?tab=signins",
+               lambda: customer_sessions.end_by_staff(db, me, account.id, session_id),
+               "Signed out on that machine. They can sign in again.")
 
 
 @router.post("/customers/{account_id}/profile")

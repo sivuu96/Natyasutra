@@ -8,7 +8,8 @@ Rules:
   (app/revenue.py). Access starts now. A renewal bought while access is still running extends it from
   the current end date, so nobody loses days by renewing early. This follows open question 13's
   likely answer and is easy to change in grant_access().
-- A refund is an amount in the order's currency. A full refund marks the order refunded and reverses
+- A refund is an amount in the order's currency, with a reason and the gateway's reference, kept as its
+  own dated row (txn_refund, 2026-12-09). A full refund marks the order refunded and reverses
   its revenue. Taking away access is a separate choice, made on the same form.
 - Every change is written to the order's status history and to the admin activity log.
 - A checkout that is never paid is an abandoned checkout, as on most shops (business answer,
@@ -24,7 +25,7 @@ import secrets
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app import pricing
@@ -32,9 +33,13 @@ from app.content import ValidationError
 from app.fmt import cur
 from app.models import (
     Account, AccountRole, Collection, Coupon, CouponAccount, CouponItem, DeliveryAddress, Entitlement, Item, Order,
-    OrderItem, OrderStatusLog, Payment, Price, Profile, Setting, Shipment,
+    OrderItem, OrderStatusLog, Payment, Price, Profile, Refund, Setting, Shipment,
 )
 from app.web import audit
+
+# How an order was paid (txn_payment.gateway): the old site's gateways, and the ways a sale is recorded here.
+GATEWAYS = {"paypal": "PayPal", "razorpay": "Razorpay", "payumoney": "PayUmoney", "bank_transfer": "Bank transfer",
+            "offline": "Recorded here", "manual": "Marked paid here", "free": "Free"}
 
 UNPAID = ("initiated", "at_gateway", "failed", "abandoned")
 OPEN_CHECKOUT = ("initiated", "at_gateway")
@@ -117,8 +122,17 @@ def order_refunded(order: Order) -> Decimal:
 # ---------- lists ----------
 
 def orders_query(q: str = "", status: str = "", currency: str = "", date_from: date | None = None,
-                 date_to: date | None = None, account_id: int | None = None):
+                 date_to: date | None = None, account_id: int | None = None, gateway: str = ""):
     stmt = select(Order, Account).join(Account, Account.id == Order.account_id)
+    paid_by = select(Payment.order_id)
+    if gateway == "free":  # the old site's free sign-ups have no payment at all
+        stmt = stmt.where(or_(Order.id.in_(paid_by.where(Payment.gateway == "free")),
+                              and_(Order.id.not_in(paid_by), Order.total_inr == 0,
+                                   func.coalesce(Order.total_usd, 0) == 0)))
+    elif gateway == "other":
+        stmt = stmt.where(Order.id.in_(paid_by.where(Payment.gateway.not_in(list(GATEWAYS)))))
+    elif gateway in GATEWAYS:
+        stmt = stmt.where(Order.id.in_(paid_by.where(Payment.gateway == gateway)))
     if q.strip():
         like = f"%{q.strip()}%"
         stmt = stmt.where(or_(Order.order_number.like(like), Account.email.like(like)))
@@ -139,6 +153,21 @@ def orders_query(q: str = "", status: str = "", currency: str = "", date_from: d
     if account_id:
         stmt = stmt.where(Order.account_id == account_id)
     return stmt.order_by(Order.created_at.desc(), Order.id.desc())
+
+
+def gateway_label(code: str | None) -> str:
+    return GATEWAYS.get(code or "", (code or "").replace("_", " ").capitalize())
+
+
+def paid_through(db: Session, order_ids: list[int]) -> dict[int, str]:
+    """How each order was paid: its first completed (or refunded) payment's gateway."""
+    result: dict[int, str] = {}
+    for order_id, gateway in db.execute(select(Payment.order_id, Payment.gateway)
+                                        .where(Payment.order_id.in_(order_ids or [0]),
+                                               Payment.status.in_(("completed", "refunded")))
+                                        .order_by(Payment.id)).all():
+        result.setdefault(order_id, gateway_label(gateway))
+    return result
 
 
 def get_order(db: Session, order_id: int) -> Order:
@@ -166,6 +195,8 @@ def order_detail(db: Session, order: Order) -> dict:
         "profile": db.get(Profile, order.account_id),
         "lines": lines,
         "payments": list(db.execute(select(Payment).where(Payment.order_id == order.id).order_by(Payment.id)).scalars()),
+        "refunds": list(db.execute(select(Refund, Account).outerjoin(Account, Account.id == Refund.actor_id)
+                                   .where(Refund.order_id == order.id).order_by(Refund.created_at, Refund.id)).all()),
         "history": history,
         "coupon": db.get(Coupon, order.coupon_id) if order.coupon_id else None,
         "address": db.get(DeliveryAddress, order.delivery_address_id) if order.delivery_address_id else None,
@@ -305,10 +336,19 @@ def cancel(db: Session, order: Order, actor: Account) -> None:
     db.commit()
 
 
-def refund(db: Session, order: Order, actor: Account, amount: Decimal | None, take_access: bool) -> None:
+def refund(db: Session, order: Order, actor: Account, amount: Decimal | None, take_access: bool,
+           reason: str | None = None, reference: str | None = None) -> None:
+    """Record a refund: its own row (txn_refund, dated now, with a reason) and the order's running total."""
     from app import revenue
     if order.status not in ("paid", "refunded"):
         raise ValidationError("Only a paid order can be refunded.")
+    reason, reference = (reason or "").strip(), (reference or "").strip()
+    if not reason:
+        raise ValidationError("Please say why the order is refunded.")
+    if len(reason) > 500:
+        raise ValidationError("Please keep the reason to 500 characters.")
+    if len(reference) > 100:
+        raise ValidationError("Please keep the refund reference to 100 characters.")
     total, already = order_total(order), order_refunded(order)
     left = total - already
     if amount is None:
@@ -321,6 +361,8 @@ def refund(db: Session, order: Order, actor: Account, amount: Decimal | None, ta
         order.refunded_usd = Decimal(order.refunded_usd or 0) + amount
     else:
         order.refunded_inr = Decimal(order.refunded_inr or 0) + amount
+    db.add(Refund(order_id=order.id, amount=amount, currency=order.currency, reason=reason,
+                  reference=reference or None, took_access=take_access, actor_id=actor.id, created_at=now()))
     full = already + amount >= total
     if full and order.status != "refunded":
         log_status(db, order, "refunded", actor)
@@ -336,7 +378,8 @@ def refund(db: Session, order: Order, actor: Account, amount: Decimal | None, ta
             entitlement.status = "revoked"
             entitlement.revoked_by = actor.id
     audit(db, actor, "order.refund", "order", order.id,
-          after={"amount": cur(amount, order.currency, 2), "full": full, "access_taken_away": take_access})
+          after={"amount": cur(amount, order.currency, 2), "full": full, "access_taken_away": take_access,
+                 "reason": reason, "reference": reference or None})
     db.commit()
 
 
