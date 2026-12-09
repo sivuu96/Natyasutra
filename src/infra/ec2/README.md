@@ -399,9 +399,24 @@ picture fields take links only.
    Then the Images tab of a class shows **Upload from this computer**.
 
 **The old site's pictures** are recorded under `legacy/…` but are still only on the old server.
-Copy them once with `db/copy_legacy_files.py`: put the old site's uploads folder (unzipped) on
-the instance, run the script without `--apply` to see what it finds, then with `--apply`. Its
-docstring has the commands. It copies pictures only, unless `--all`.
+Copy them once with `db/copy_legacy_files.py`. It reads the zip of the old site's `uploads`
+folder as it is, gives each picture the key of its exact old file (the old site kept a class's
+cover, share and home pictures in separate folders under the same name), and copies them with
+their web sizes:
+
+1. S3 console, the media bucket, Upload the zip as `transfer/uploads.zip`.
+2. On the instance, fetch it (the role can read the bucket):
+
+   ```bash
+   /opt/natyasutra/src/admin/.venv/bin/python -c "import boto3; boto3.client('s3', region_name='ap-southeast-1').download_file('BUCKET_NAME', 'transfer/uploads.zip', '/tmp/uploads.zip')"
+   ```
+
+3. A dry run, then the copy, as in the script's docstring (`--folder /tmp/uploads.zip`). The
+   report lists the records whose file the old site no longer has (`missing`), and a few
+   pictures whose old folder was a best guess (`check_by_eye`).
+4. Delete `transfer/uploads.zip` in the console, and `/tmp/uploads.zip` on the instance.
+
+It copies pictures only, unless `--all`.
 
 ## Looking at the database
 
