@@ -251,6 +251,13 @@ def _discount_data(form) -> dict:
     return data
 
 
+@router.get("/coupons")
+@router.get("/coupons/{rest:path}")
+def coupons_redirect(rest: str = ""):
+    """Coupons became discounts (031). Old links go to the list: a coupon's number is not its discount's."""
+    return redirect("/discounts")
+
+
 @router.get("/discounts", response_class=HTMLResponse)
 def discounts_list(request: Request, q: str = "", status: str = "", p: str = "1",
                    me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):

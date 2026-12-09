@@ -143,3 +143,10 @@ def test_a_time_window_is_added_checked_and_removed(db, world):
     _post(f"/discounts/{discount.id}/windows/remove", {"window_id": str(window_id)})
     db.expire_all()
     assert db.get(DiscountWindow, window_id) is None
+
+
+def test_old_coupon_addresses_go_to_the_discounts(db, world):
+    sign_in("sudheesh@invis.in")
+    for old in ("/coupons", "/coupons/5", "/coupons/new"):
+        page = client.get(old, follow_redirects=False)
+        assert page.status_code == 303 and page.headers["location"] == "/discounts", old
