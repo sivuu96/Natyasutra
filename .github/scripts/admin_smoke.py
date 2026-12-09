@@ -80,7 +80,7 @@ def main(base: str, log_path: str, email: str) -> None:
                  "/photo-gallery", "/video-gallery", "/art-forms", "/programmes",
                  "/people?kind=dance", "/people?kind=music", "/people?kind=producer", "/free/albums",
                  "/collections", "/products", "/media", "/media?unused=1", "/customers", "/orders", "/orders/new",
-                 "/access", "/coupons", "/shipments", "/carts", "/revenue", "/revenue/rules", "/payouts", "/reviews",
+                 "/access", "/discounts", "/discounts/new", "/shipments", "/carts", "/revenue", "/revenue/rules", "/payouts", "/reviews",
                  "/feedback", "/certificates", "/insights/sales", "/insights/sales?period=this_year",
                  "/insights/catalogue", "/insights/visitors", "/site", "/settings/lists",
                  "/settings/lists/categories", "/settings/lists/countries", "/activity",
@@ -96,7 +96,7 @@ def main(base: str, log_path: str, email: str) -> None:
                              ("/collections", r'href="(/collections/\d+)"'), ("/products", r'href="(/products/\d+)"'),
                              ("/media", r'href="(/media/\d+)"'), ("/people", r'href="(/people/\d+)"'),
                              ("/customers", r'href="(/customers/\d+)"'), ("/orders", r'href="(/orders/\d+)"'),
-                             ("/coupons", r'href="(/coupons/\d+)"'), ("/payouts?status=", r'href="(/payouts/\d+)"'),
+                             ("/discounts", r'href="(/discounts/\d+)"'), ("/payouts?status=", r'href="(/payouts/\d+)"'),
                              ("/revenue/rules?active=", r'href="(/revenue/rules/\d+)"'),
                              ("/site", r'href="(/site/blocks/\d+)"'), ("/feedback?status=", r'href="(/feedback/\d+)"')):
         found = re.search(pattern, client.get(listing).text)

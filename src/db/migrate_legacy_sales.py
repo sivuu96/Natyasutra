@@ -82,8 +82,11 @@ class Sales:
         self.ctx = ctx
         self.merged = dict(target.execute(text(
             "SELECT id, merged_into_id FROM usr_contributors WHERE merged_into_id IS NOT NULL")).all())
-        self.coupons = {int(i): c for i, c in target.execute(text(
-            "SELECT legacy_id, id FROM txn_coupon WHERE legacy_id IS NOT NULL"))}
+        # legacy tb_coupon id -> (discount id, code id); migrate_legacy_rest.py loads coupons as discounts (031)
+        self.coupons = {int(li): (d, c) for li, d, c in target.execute(text(
+            "SELECT d.legacy_coupon_id, d.id, MIN(dc.id) FROM txn_discount d "
+            "JOIN txn_discount_code dc ON dc.discount_id = d.id "
+            "WHERE d.legacy_coupon_id IS NOT NULL GROUP BY d.legacy_coupon_id, d.id"))}
         self.price_kind = dict(target.execute(text("SELECT id, price_kind FROM cnt_price")).all())
         self.heads = {int(li): (hid, stage, bool(payee)) for li, hid, stage, payee in target.execute(text(
             "SELECT legacy_id, id, stage, is_payee_line FROM rev_deduction_head WHERE legacy_id IS NOT NULL"))}
@@ -214,16 +217,16 @@ def load_orders(legacy: Connection, target: Connection, sales: Sales, rep: Repor
         order_id = insert(
             target,
             "INSERT INTO txn_order (account_id, order_number, status, currency, subtotal_inr, subtotal_usd, "
-            "discount_inr, discount_usd, total_inr, total_usd, refunded_inr, refunded_usd, coupon_id, "
+            "discount_inr, discount_usd, total_inr, total_usd, refunded_inr, refunded_usd, "
             "delivery_address_id, legacy_status_code, legacy_id, created_at, updated_at) VALUES (:a, :n, :s, :c, "
-            ":si, :su, :di, :du, :ti, :tu, :ri, :ru, :cp, :da, :lc, :li, :ca, :ua)",
+            ":si, :su, :di, :du, :ti, :tu, :ri, :ru, :da, :lc, :li, :ca, :ua)",
             a=account, n=number, s=status, c=currency,
             si=_money(o["actual_amount_inr"]) if o["actual_amount_inr"] is not None else _money(o["total_payable_amount"]),
             su=_money(o["actual_amount_usd"]) if o["actual_amount_usd"] is not None else _money(o["total_payable_amount_usd"]),
             di=_money(o["offer_amount_inr"]) or 0, du=_money(o["offer_amount_usd"]),
             ti=_money(o["total_payable_amount"]) or 0, tu=_money(o["total_payable_amount_usd"]),
             ri=refund if refund and currency == "INR" else 0, ru=refund if refund and currency == "USD" else None,
-            cp=sales.coupons.get(_int(o["coupon_id"]) or -1), da=address_of.get(oid),
+            da=address_of.get(oid),
             lc=_int(o["transaction_status"]), li=oid, ca=created,
             ua=r.legacy_datetime(o["refund_entered_on"]) or r.legacy_datetime(o["last_updated_on"]) or created)
         sales.orders[oid] = (order_id, status, currency)
@@ -232,7 +235,25 @@ def load_orders(legacy: Connection, target: Connection, sales: Sales, rep: Repor
             rep.counts[f"order_{status}_free"] += 1
         if str(o["transaction_status"]) == "5":
             rep.counts["order_status_5_kept_as_abandoned"] += 1
-        if _int(o["coupon_id"]) and _int(o["coupon_id"]) not in sales.coupons:
+        coupon = sales.coupons.get(_int(o["coupon_id"]) or -1)
+        if coupon:
+            # The order used the coupon. A paid order counts as a use of it; a refunded order's use is reversed.
+            discount_id, code_id = coupon
+            redemption = None
+            if status in ("paid", "refunded"):
+                redemption = insert(
+                    target,
+                    "INSERT INTO txn_discount_redemption (discount_id, code_id, order_id, account_id, amount_inr, "
+                    "amount_usd, status, created_at) VALUES (:d, :c, :o, :a, :i, :u, :s, :ca)",
+                    d=discount_id, c=code_id, o=order_id, a=account, i=_money(o["offer_amount_inr"]) or 0,
+                    u=_money(o["offer_amount_usd"]), s="reversed" if status == "refunded" else "applied", ca=created)
+            target.execute(text(
+                "INSERT INTO txn_order_discount (order_id, discount_id, redemption_id, amount_inr, amount_usd) "
+                "VALUES (:o, :d, :r, :i, :u)"),
+                {"o": order_id, "d": discount_id, "r": redemption, "i": _money(o["offer_amount_inr"]) or 0,
+                 "u": _money(o["offer_amount_usd"])})
+            rep.counts["order_discount"] += 1
+        elif _int(o["coupon_id"]):
             rep.flag("tb_purchase_new", oid, f"coupon {o['coupon_id']} was not loaded; the discount is kept")
 
         loaded_lines = 0
@@ -643,7 +664,7 @@ def run(legacy_url: str, target_url: str) -> Report:
     rep = Report()
     with create_engine(legacy_url).connect() as legacy, create_engine(target_url).begin() as target:
         legacy.execute(text("SET SESSION sql_mode = 'NO_AUTO_VALUE_ON_ZERO'"))
-        if not target.execute(text("SELECT COUNT(*) FROM txn_coupon WHERE legacy_id IS NOT NULL")).scalar() and \
+        if not target.execute(text("SELECT COUNT(*) FROM txn_discount WHERE legacy_coupon_id IS NOT NULL")).scalar() and \
                 not target.execute(text("SELECT COUNT(*) FROM rev_split_rule WHERE legacy_id IS NOT NULL")).scalar():
             raise RuntimeError("Run migrate_legacy.py and migrate_legacy_rest.py first.")
         if already_loaded(target):
@@ -656,6 +677,11 @@ def run(legacy_url: str, target_url: str) -> Report:
         load_banks(legacy, target, sales, rep)
         load_addresses(legacy, target, sales, rep)
         load_orders(legacy, target, sales, rep)
+        # Each code's use count, from the paid orders that used it (capped at the code's own limit).
+        target.execute(text(
+            "UPDATE txn_discount_code dc JOIN (SELECT code_id, COUNT(*) AS uses FROM txn_discount_redemption "
+            "WHERE status = 'applied' GROUP BY code_id) u ON u.code_id = dc.id "
+            "SET dc.times_used = LEAST(u.uses, COALESCE(dc.max_uses, u.uses))"))
         load_shipments(legacy, target, sales, rep)
         load_revenue(legacy, target, sales, rep)
         shares_from(legacy, target, sales, rep)
