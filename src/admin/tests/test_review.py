@@ -135,9 +135,9 @@ def test_a_free_video_playlist_takes_only_youtube_videos_and_lists_under_free(db
         items.add_member(db, playlist, admin, vimeo.id, ("video",))
     db.rollback()
     items.add_member(db, playlist, admin, youtube.id, ("video",))
-    rows = items.free_videos(db, refs["dance"])
-    assert [(r["video"].id, r["playlist"].id) for r in rows] == [(youtube.id, playlist.id)]
-    assert items.free_videos(db, refs["music"]) == []
+    assert [m.id for _, m, _ in items.members(db, playlist.id)] == [youtube.id]
+    assert [p.id for p, _ in items.free_playlists(db, refs["dance"])] == [playlist.id]
+    assert items.free_playlists(db, refs["music"]) == []
     assert items.item_url(db, playlist) == f"/playlists/{playlist.id}"
     assert svc.list_classes(db, area_id=refs["dance"]) == []  # a playlist is not a class
 

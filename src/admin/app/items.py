@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from app import richtext
 from app.content import VISIBILITY_LABELS, ValidationError, log_change, move_in, require_choice, require_text
 from app.models import (
-    Account, Article, Collection, ContentSection, Contributor, DiscountItem, DimCategory, DimLanguage,
+    Account, Collection, ContentSection, Contributor, DiscountItem, DimCategory, DimLanguage,
     DimRole, DimSectionType, Entitlement, Item, ItemCategory, ItemContributor, ItemMedia, ItemTag, Media,
     Membership, OrderItem, Payout, Product, RatingReview, Tag,
 )
@@ -135,8 +135,10 @@ def get_collection(db: Session, item_id: int, ckind: str) -> tuple[Item, Collect
 _slug_re = re.compile(r"[^a-z0-9]+")
 
 
-def unique_slug(db: Session, kind: str, title: str, exclude_id: int | None = None) -> str:
-    base = (_slug_re.sub("-", title.lower()).strip("-") or kind)[:180]
+def unique_slug(db: Session, kind: str, title: str, exclude_id: int | None = None, empty: str | None = None) -> str:
+    """A web address from the title, unique among items of this kind. empty: the word to use when the title has
+    no letters or numbers in English (the kind, if not given)."""
+    base = (_slug_re.sub("-", title.lower()).strip("-") or empty or kind)[:180]
     slug, n = base, 2
     while True:
         stmt = select(Item.id).where(Item.kind == kind, Item.slug == slug)
@@ -148,9 +150,9 @@ def unique_slug(db: Session, kind: str, title: str, exclude_id: int | None = Non
 
 
 def create_item(db: Session, actor: Account, kind: str, title: str, status: str = "draft",
-                visibility: str = "public") -> Item:
+                visibility: str = "public", slug: str | None = None) -> Item:
     title = require_text(title, "Title", 255)
-    item = Item(kind=kind, slug=unique_slug(db, kind, title), title=title, status=status, visibility=visibility,
+    item = Item(kind=kind, slug=slug or unique_slug(db, kind, title), title=title, status=status, visibility=visibility,
                 created_by=actor.id, updated_by=actor.id)
     db.add(item)
     db.flush()
@@ -596,9 +598,8 @@ def add_member(db: Session, collection: Item, actor: Account, item_id: int,
                                   "they go in a class.")
     if db.get(Membership, (collection.id, item_id)) is not None:
         raise ValidationError("That is already in here.")
-    order = db.execute(select(func.coalesce(func.max(Membership.display_order), 0))
-                       .where(Membership.collection_item_id == collection.id)).scalar_one() + 1
-    db.add(Membership(collection_item_id=collection.id, item_id=item_id, is_preview=False, display_order=order))
+    db.add(Membership(collection_item_id=collection.id, item_id=item_id, is_preview=False,
+                      display_order=next_member_position(db, collection.id)))
     db.flush()
     log_change(db, collection, actor, {"members": (None, member.title)})
     db.commit()
@@ -608,7 +609,6 @@ def new_member(db: Session, collection: Item, actor: Account, title: str | None,
     """A new track or video made right here, from its title and link (there is no separate media library).
     It follows its album or playlist: live with it when that is live, otherwise Not live until it is published."""
     from app.catalogue import YOUTUBE
-    from app.publishing import india_now
     ckind = collection_kind(db, collection.id)
     ctype = COLLECTION_TYPES.get(ckind)
     if ctype is None or not ctype.member_types:
@@ -624,30 +624,30 @@ def new_member(db: Session, collection: Item, actor: Account, title: str | None,
         if not url.startswith("https://"):
             raise ValidationError("Give the link to the file. It must start with https://.")
         source = "external"
-    live = collection.status == "published"
-    member = create_item(db, actor, "media", title, status="published" if live else "draft")
-    member.published_from = india_now() if live else None
-    db.add(Media(item_id=member.id, media_type=media_type, source=source, external_ref=url[:500]))
-    db.flush()
-    log_change(db, member, actor, {"title": (None, member.title), "link": (None, url)}, action="create")
+    member = new_media_for(db, collection, actor, title, media_type, source, url)
     add_member(db, collection, actor, member.id, ctype.member_types)
     return member
 
 
-def _membership(db: Session, collection_id: int, item_id: int) -> Membership:
+def remove_member(db: Session, collection: Item, actor: Account, item_id: int) -> None:
+    unlink_member(db, collection, actor, item_id, "That is not in here.", "members")
+
+
+def move_member(db: Session, collection: Item, actor: Account, item_id: int, direction: str) -> None:
+    move_linked_member(db, collection, actor, item_id, direction, "That is not in here.", "order")
+
+
+# ---------- ordered lists ----------
+# Two kinds of ordered list share these: a collection's members (cnt_membership: a class's videos, an album's
+# tracks, a playlist's videos) and an item's media in one role (cnt_item_media: a class's audio, an album's
+# videos). Each caller gives its own wording: the message when something isn't in the list, and the name the
+# change has in the history.
+
+def _membership(db: Session, collection_id: int, item_id: int, missing: str = "That is not in here.") -> Membership:
     link = db.get(Membership, (collection_id, item_id))
     if link is None:
-        raise ValidationError("That is not in here.")
+        raise ValidationError(missing)
     return link
-
-
-def remove_member(db: Session, collection: Item, actor: Account, item_id: int) -> None:
-    link = _membership(db, collection.id, item_id)
-    db.delete(link)
-    db.flush()
-    renumber(db, collection.id)
-    log_change(db, collection, actor, {"members": (db.get(Item, item_id).title, None)})
-    db.commit()
 
 
 def renumber(db: Session, collection_id: int) -> list[Membership]:
@@ -658,15 +658,97 @@ def renumber(db: Session, collection_id: int) -> list[Membership]:
     return links
 
 
-def move_member(db: Session, collection: Item, actor: Account, item_id: int, direction: str) -> None:
+def next_member_position(db: Session, collection_id: int) -> int:
+    return db.execute(select(func.coalesce(func.max(Membership.display_order), 0))
+                      .where(Membership.collection_item_id == collection_id)).scalar_one() + 1
+
+
+def unlink_member(db: Session, collection: Item, actor: Account, item_id: int, missing: str, label: str) -> None:
+    db.delete(_membership(db, collection.id, item_id, missing))
+    db.flush()
+    renumber(db, collection.id)
+    log_change(db, collection, actor, {label: (db.get(Item, item_id).title, None)})
+    db.commit()
+
+
+def move_linked_member(db: Session, collection: Item, actor: Account, item_id: int, direction: str, missing: str,
+                       label: str) -> None:
     links = renumber(db, collection.id)
-    index = next((i for i, l in enumerate(links) if l.item_id == item_id), None)
-    target = move_in(links, index, direction)
+    index = next((i for i, link in enumerate(links) if link.item_id == item_id), None)
+    target = move_in(links, index, direction, missing)
     if target is not None:
         for position, link in enumerate(links, start=1):
             link.display_order = position
-        log_change(db, collection, actor, {"order": (index + 1, target + 1)})
+        log_change(db, collection, actor, {label: (index + 1, target + 1)})
     db.commit()
+
+
+def linked_media(db: Session, item_id: int, role: str) -> list[tuple[ItemMedia, Item, Media]]:
+    return [tuple(r) for r in db.execute(
+        select(ItemMedia, Item, Media).join(Item, Item.id == ItemMedia.media_id)
+        .join(Media, Media.item_id == ItemMedia.media_id)
+        .where(ItemMedia.item_id == item_id, ItemMedia.role == role, Item.deleted_at.is_(None))
+        .order_by(ItemMedia.display_order, ItemMedia.media_id)).all()]
+
+
+def media_links(db: Session, item_id: int, role: str) -> list[ItemMedia]:
+    """The item's links in this role, numbered 1, 2, 3 ... in their order."""
+    links = list(db.execute(select(ItemMedia).where(ItemMedia.item_id == item_id, ItemMedia.role == role)
+                            .order_by(ItemMedia.display_order, ItemMedia.media_id)).scalars())
+    for position, link in enumerate(links, start=1):
+        link.display_order = position
+    return links
+
+
+def link_media(db: Session, item: Item, media_id: int, role: str) -> None:
+    """Add a media item at the end of the item's list in this role."""
+    order = db.execute(select(func.coalesce(func.max(ItemMedia.display_order), 0)).where(
+        ItemMedia.item_id == item.id, ItemMedia.role == role)).scalar_one() + 1
+    db.add(ItemMedia(item_id=item.id, media_id=media_id, role=role, display_order=order))
+    db.flush()
+
+
+def unlink_media(db: Session, item: Item, actor: Account, media_id: int, role: str, missing: str,
+                 label: str) -> None:
+    link = db.get(ItemMedia, (item.id, media_id, role))
+    if link is None:
+        raise ValidationError(missing)
+    db.delete(link)
+    db.flush()
+    media_links(db, item.id, role)
+    log_change(db, item, actor, {label: (db.get(Item, media_id).title, None)})
+    db.commit()
+
+
+def move_media(db: Session, item: Item, actor: Account, media_id: int, role: str, direction: str, missing: str,
+               label: str) -> None:
+    links = media_links(db, item.id, role)
+    index = next((i for i, link in enumerate(links) if link.media_id == media_id), None)
+    target = move_in(links, index, direction, missing)
+    if target is not None:
+        for position, link in enumerate(links, start=1):
+            link.display_order = position
+        log_change(db, item, actor, {label: (index + 1, target + 1)})
+    db.commit()
+
+
+def status_following(parent: Item) -> tuple[str, datetime | None]:
+    """(status, live from) for something new in a class, album or playlist: live with it when it is live."""
+    from app.publishing import india_now
+    return ("published", india_now()) if parent.status == "published" else ("draft", None)
+
+
+def new_media_for(db: Session, parent: Item, actor: Account, title: str | None, media_type: str, source: str,
+                  url: str) -> Item:
+    """A new video or audio made for a class, album or playlist. It follows its parent: live with it when the
+    parent is live, otherwise Not live until the parent is published (its Publish card publishes it too)."""
+    status, since = status_following(parent)
+    media = create_item(db, actor, "media", title or "", status=status)
+    media.published_from = since
+    db.add(Media(item_id=media.id, media_type=media_type, source=source, external_ref=url[:500]))
+    db.flush()
+    log_change(db, media, actor, {"title": (None, media.title), "link": (None, url)}, action="create")
+    return media
 
 
 def toggle_preview(db: Session, collection: Item, actor: Account, item_id: int) -> None:
@@ -747,15 +829,6 @@ def free_albums(db: Session, removed: bool | None = False) -> list[Item]:
     return list(db.execute(stmt.order_by(Item.status != "published", Item.title)).scalars())
 
 
-def search_items(db: Session, q: str, kinds: tuple[str, ...] | None = None, limit: int = 30) -> list[Item]:
-    if not q.strip():
-        return []
-    stmt = select(Item).where(Item.deleted_at.is_(None), Item.title.like(f"%{q.strip()}%"))
-    if kinds:
-        stmt = stmt.where(Item.kind.in_(kinds))
-    return list(db.execute(stmt.order_by(Item.title).limit(limit)).scalars())
-
-
 def sellable_items(db: Session, q: str = "", limit: int = 40) -> list[Item]:
     """Classes, albums and products: the things an order line or coupon can point at."""
     stmt = (select(Item).outerjoin(Collection, Collection.item_id == Item.id)
@@ -768,10 +841,6 @@ def sellable_items(db: Session, q: str = "", limit: int = 40) -> list[Item]:
 
 def product_of(db: Session, item_id: int) -> Product | None:
     return db.get(Product, item_id)
-
-
-def article_of(db: Session, item_id: int) -> Article | None:
-    return db.get(Article, item_id)
 
 
 def now() -> datetime:
@@ -794,95 +863,33 @@ def free_playlists(db: Session, area_id: int, removed: bool = False) -> list[tup
         .order_by(Item.status != "published", Item.title)).all()]
 
 
-def free_videos(db: Session, area_id: int, playlist_id: int | None = None, q: str = "") -> list[dict]:
-    """A section's free videos: the YouTube videos in its free video playlists, in playlist order.
-    Each row has the video, its media, its playlist, the playlist's main guru and main category."""
-    playlists = {p.id: p for p, _ in free_playlists(db, area_id)}
-    if playlist_id:
-        playlists = {k: v for k, v in playlists.items() if k == playlist_id}
-    if not playlists:
-        return []
-    stmt = (select(Item, Media, Membership.collection_item_id).join(Media, Media.item_id == Item.id)
-            .join(Membership, Membership.item_id == Item.id)
-            .where(Membership.collection_item_id.in_(list(playlists)), Item.deleted_at.is_(None),
-                   Media.media_type == "video"))
-    if q.strip():
-        stmt = stmt.where(Item.title.like(f"%{q.strip()}%"))
-    rows = db.execute(stmt.order_by(Membership.collection_item_id, Membership.display_order, Item.id)).all()
-    teachers = dict(db.execute(
-        select(ItemContributor.item_id, Contributor.display_name)
-        .join(Contributor, Contributor.id == ItemContributor.contributor_id)
-        .join(DimRole, DimRole.id == ItemContributor.role_id)
-        .where(ItemContributor.item_id.in_(list(playlists)), DimRole.code == "primary")).all())
-    forms = dict(db.execute(
-        select(ItemCategory.item_id, DimCategory.label).join(DimCategory, DimCategory.id == ItemCategory.category_id)
-        .where(ItemCategory.item_id.in_(list(playlists)), ItemCategory.is_primary.is_(True))).all())
-    ordered = sorted(rows, key=lambda r: (playlists[r[2]].title.lower(), r[2]))
-    return [{"video": video, "media": media, "playlist": playlists[pid], "teacher": teachers.get(pid),
-             "category": forms.get(pid)} for video, media, pid in ordered]
-
-
 # ---------- an album's videos ----------
 # A music album can have videos (cnt_item_media role 'video'), in order. They are YouTube links and
 # free to watch; buying an album buys its tracks.
 
 def album_videos(db: Session, album_id: int) -> list[tuple[ItemMedia, Item, Media]]:
-    return [tuple(r) for r in db.execute(
-        select(ItemMedia, Item, Media).join(Item, Item.id == ItemMedia.media_id)
-        .join(Media, Media.item_id == ItemMedia.media_id)
-        .where(ItemMedia.item_id == album_id, ItemMedia.role == "video", Item.deleted_at.is_(None))
-        .order_by(ItemMedia.display_order, ItemMedia.media_id)).all()]
-
-
-def _album_video_links(db: Session, album_id: int) -> list[ItemMedia]:
-    links = list(db.execute(select(ItemMedia).where(ItemMedia.item_id == album_id, ItemMedia.role == "video")
-                            .order_by(ItemMedia.display_order, ItemMedia.media_id)).scalars())
-    for position, link in enumerate(links, start=1):
-        link.display_order = position
-    return links
+    return linked_media(db, album_id, "video")
 
 
 def add_album_video(db: Session, album: Item, actor: Account, title: str | None, url: str | None) -> Item:
     """A new YouTube video on the album. It is live with the album when the album is live."""
     from app.catalogue import YOUTUBE
-    from app.publishing import india_now
     if collection_kind(db, album.id) != "album":
         raise ValidationError("Videos are added to a music album here.")
     url = (url or "").strip()
     if not YOUTUBE.match(url):
         raise ValidationError("Give a YouTube link (https://www.youtube.com/...). An album's videos are free, "
                               "so they are on YouTube.")
-    live = album.status == "published"
-    video = create_item(db, actor, "media", title or "", status="published" if live else "draft")
-    video.published_from = india_now() if live else None
-    db.add(Media(item_id=video.id, media_type="video", source="youtube", external_ref=url[:500]))
-    db.flush()
-    order = len(_album_video_links(db, album.id)) + 1
-    db.add(ItemMedia(item_id=album.id, media_id=video.id, role="video", display_order=order))
-    db.flush()
-    log_change(db, video, actor, {"title": (None, video.title), "link": (None, url)}, action="create")
+    video = new_media_for(db, album, actor, title, "video", "youtube", url)
+    link_media(db, album, video.id, "video")
     log_change(db, album, actor, {"videos": (None, video.title)})
     db.commit()
     return video
 
 
 def remove_album_video(db: Session, album: Item, actor: Account, video_id: int) -> None:
-    link = db.get(ItemMedia, (album.id, video_id, "video"))
-    if link is None:
-        raise ValidationError("That video is not on this album.")
-    db.delete(link)
-    db.flush()
-    _album_video_links(db, album.id)
-    log_change(db, album, actor, {"videos": (db.get(Item, video_id).title, None)})
-    db.commit()
+    unlink_media(db, album, actor, video_id, "video", "That video is not on this album.", "videos")
 
 
 def move_album_video(db: Session, album: Item, actor: Account, video_id: int, direction: str) -> None:
-    links = _album_video_links(db, album.id)
-    index = next((i for i, link in enumerate(links) if link.media_id == video_id), None)
-    target = move_in(links, index, direction, "That video is not on this album.")
-    if target is not None:
-        for position, link in enumerate(links, start=1):
-            link.display_order = position
-        log_change(db, album, actor, {"video order": (index + 1, target + 1)})
-    db.commit()
+    move_media(db, album, actor, video_id, "video", direction, "That video is not on this album.", "video order")
