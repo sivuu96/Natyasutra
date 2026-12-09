@@ -1,7 +1,7 @@
 """Checks the schema files in db/ddl without a MySQL server.
 
 - Every file splits into statements that start with CREATE, ALTER, INSERT or UPDATE (UPDATE only to
-  correct seeded rows, such as a permission's description).
+  correct seeded rows, such as a permission's description). DROP TABLE only in a file named *_drop_*.sql.
 - Each table is created once, across all files.
 - Each foreign key points at a table created in an earlier file, or earlier in the same file.
 - Foreign key names are unique across the whole schema (MySQL requires this).
@@ -24,6 +24,7 @@ FILES = sorted(DDL_DIR.glob("*.sql"))
 CREATE = re.compile(r"^CREATE TABLE (\w+)", re.I)
 REFERENCES = re.compile(r"REFERENCES (\w+)")
 FK_NAME = re.compile(r"CONSTRAINT (\w+) FOREIGN KEY")
+DROP = re.compile(r"^DROP TABLE (\w+)", re.I)
 
 
 def statements_by_file():
@@ -34,7 +35,8 @@ def test_every_statement_is_a_schema_statement():
     for name, statements in statements_by_file().items():
         assert statements, f"{name} has no statements"
         for statement in statements:
-            assert re.match(r"^(CREATE|ALTER|INSERT|UPDATE)\b", statement, re.I), f"{name}: {statement[:60]!r}"
+            allowed = "CREATE|ALTER|INSERT|UPDATE|DROP TABLE" if "_drop_" in name else "CREATE|ALTER|INSERT|UPDATE"
+            assert re.match(rf"^({allowed})\b", statement, re.I), f"{name}: {statement[:60]!r}"
 
 
 def test_each_table_is_created_once():
@@ -59,6 +61,8 @@ def test_foreign_keys_point_at_earlier_tables():
                     if target != table:
                         assert target in created, f"{name}: {table} references {target}, which is not created yet"
                 created.add(table)
+            elif DROP.match(statement):
+                created.discard(DROP.match(statement).group(1))
             elif statement.upper().startswith("ALTER TABLE"):
                 for target in REFERENCES.findall(statement):
                     assert target in created, f"{name}: ALTER references {target}, which is not created yet"
@@ -99,10 +103,29 @@ def test_orders_carry_tax_on_the_order_and_on_each_line():
     assert "tax_rate_percent" in line and "tax_label" in line
 
 
-def test_coupon_types_are_percent_and_fixed_amount():
-    coupon = _table_sql("txn_coupon")
-    assert "ENUM('percent','amount')" in coupon
-    assert "discount_percent" in coupon and "discount_amount_inr" in coupon
+def test_dropped_tables_are_not_used_after_their_drop():
+    """032 drops the coupon tables of 007 (031 replaced them with discounts). No later schema file, and no
+    code, may use them, or txn_order.coupon_id."""
+    dropped: dict[str, str] = {}
+    for name, statements in statements_by_file().items():
+        for statement in statements:
+            match = DROP.match(statement)
+            if match:
+                dropped[match.group(1)] = name
+    assert {"txn_coupon", "txn_coupon_item", "txn_coupon_account"} <= set(dropped)
+    for name, statements in statements_by_file().items():
+        if name <= max(dropped.values()):
+            continue
+        for statement in statements:
+            for table in dropped:
+                assert not re.search(rf"\b{table}\b", statement), f"{name} uses {table}, dropped earlier"
+    src = DDL_DIR.parents[1]
+    for path in [*src.glob("admin/app/**/*.py"), *src.glob("admin/app/templates/**/*.html"), *src.glob("db/*.py")]:
+        code = path.read_text(encoding="utf-8")
+        for table in dropped:
+            assert not re.search(rf"\b{table}\b", code), f"{path.relative_to(src)} uses {table}"
+        # legacy_coupon_id is the discount's column; row["coupon_id"] reads the old site's own tables.
+        assert not re.search(r'(?<!legacy_)\bcoupon_id\b(?!["\']\])', code), f"{path.relative_to(src)} uses coupon_id"
 
 
 def _column_names(statement: str) -> set[str]:

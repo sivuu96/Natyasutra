@@ -26,7 +26,7 @@ Companion documents: `content-model.md` and `auth-rbac.md` (the reasoning behind
 | `013_context_intent.sql` | 7 | 14 | 5 lookup lists, `ctx_visitors`, `ctx_visits`, `ctx_intent_state`, `ctx_intent_dimension`, `ctx_conversation_exchange`, `ctx_conversation_signal`, `usr_learner_profile`, `usr_profile_interest`, `usr_profile_journey` |
 | `014_context_seed.sql` | 7 | 0 |
 | `031_discounts.sql` | Discounts | 10 | `txn_discount`, `txn_discount_code`, `txn_discount_item`, `txn_discount_category`, `txn_discount_audience`, `txn_discount_account`, `txn_discount_window`, `txn_discount_redemption`, `txn_order_discount`, `txn_order_item_discount`. Replaces the coupon tables |
-| `032_drop_coupons.sql` | Discounts | 0 | Drops `txn_coupon`, `txn_coupon_item`, `txn_coupon_account` and `txn_order.coupon_id` | 6 learning states, 6 experiences, 10 intent dimensions, 6 conversion triggers, 5 referral sources |
+| `032_drop_coupons.sql` | Discounts | 0 | Drops `txn_coupon`, `txn_coupon_item`, `txn_coupon_account` and `txn_order.coupon_id`, after copying any coupons, their items, customers and orders into the discount tables |
 
 Foreign keys that point at a table created in a later file are added by that later file:
 `eng_events` gets its block and slot keys in `010` and its visit and visitor keys in `013`.

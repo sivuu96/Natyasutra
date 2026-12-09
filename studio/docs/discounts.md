@@ -1,7 +1,9 @@
 # Product discounts
 
-Status: **built, not yet applied to MySQL.** The tables are in `src/db/ddl/031_discounts.sql`. `032_drop_coupons.sql`
-removes the coupon tables from `007_commerce.sql`, and the admin app's coupon pages now manage discounts.
+Status: **built and run on MySQL 8.4 (a fresh load and a copy of a database loaded before 031).** The tables are in `src/db/ddl/031_discounts.sql`. `032_drop_coupons.sql`
+copies any coupon still in the old tables (with its code, items, customers and the orders that used it) into the
+discount tables, then removes the coupon tables from `007_commerce.sql`. The admin app's coupon pages now manage
+discounts. The sales loader records an old order's coupon as an order discount, and a paid order as a use of it.
 
 ## What a discount is
 
