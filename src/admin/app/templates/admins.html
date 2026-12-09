@@ -5,7 +5,7 @@
 <h1>Admins and policies</h1>
 <p class="lead">Who can sign in to this admin, and what each person may do.</p>
 <div class="card">
-  <p><strong>How access works.</strong> A superadmin can do everything. An admin with no policy can do everything except the sensitive things marked ⚠ below. Give an admin one or more policies to limit them to exactly those permissions.</p>
+  <p><strong>How access works.</strong> A superadmin can do everything. An admin with no policy can only look: see the catalogue, customers, orders, money, feedback, reports and the activity log. To change anything, give them one or more policies; they then have exactly those permissions.</p>
 </div>
 
 <h2>Current admins</h2>
@@ -14,7 +14,7 @@
   <tbody>{% for a in admins %}
     <tr><td><a href="/admins/{{ a.account.id }}"><strong>{{ a.account.email }}</strong></a>{% if a.account.id == me.id %} <span class="muted">(you)</span>{% endif %}</td>
       <td>{{ 'Superadmin' if a.superadmin else 'Admin' }}</td>
-      <td>{{ a.policies|join(', ') if a.policies else ('Everything' if a.superadmin else 'Everything except sensitive') }}</td>
+      <td>{{ a.policies|join(', ') if a.policies else ('Everything' if a.superadmin else '⚠ No policy: can only look') }}</td>
       <td>{% if a.account.id != me.id %}{{ ui.post_button('/admins/' ~ a.account.id ~ '/remove', 'Remove access', 'btn-danger', 'Remove admin access for ' ~ a.account.email ~ '?') }}{% else %}<span class="muted">This is you</span>{% endif %}</td></tr>
   {% endfor %}</tbody>
 </table>

@@ -25,7 +25,7 @@
     <div class="field"><label for="amount">Amount paid</label><input id="amount" name="amount" inputmode="decimal" placeholder="leave empty for the listed price"></div>
     <div class="field"><label for="reference">Payment reference</label><input id="reference" name="reference" maxlength="100" placeholder="bank reference or receipt number"></div>
   </div>
-  <label class="check"><input type="checkbox" name="free" value="1"> Given free (no payment)</label>
+  {% if 'order.mark_paid' in perms %}<label class="check"><input type="checkbox" name="free" value="1"> Given free (no payment)</label>{% endif %}
   <div class="actions"><button class="btn-primary" type="submit">Record the sale</button></div>
 </form>
 {% endblock %}

@@ -219,17 +219,12 @@ def test_confirm_never_redirects_off_site(db, world, monkeypatch):
 
 
 def test_a_policy_narrows_an_admin(db, world):
-    from app.models import Permission, Policy, PolicyAssignment, PolicyPermission
-    policy = db.execute(select(Policy)).scalars().first()
-    permission = Permission(code="feedback.view", resource="feedback", action="view", description="x")
-    db.add(permission)
-    db.flush()
-    db.add(PolicyPermission(policy_id=policy.id, permission_id=permission.id))
-    db.add(PolicyAssignment(account_id=world["admin"].id, policy_id=policy.id, scope="all",
-                            granted_by=world["boss"].id))
+    from tests.conftest import give_policy, make_account
+    narrow = make_account(db, "narrow@invis.in", "admin", policy=None)
+    give_policy(db, narrow, "moderator_only", ["feedback.view"])
     db.commit()
-    assert perms.effective_permissions(db, world["admin"].id) == {"feedback.view"}
-    sign_in("anitha@invis.in")
+    assert perms.effective_permissions(db, narrow.id) == {"feedback.view"}
+    sign_in("narrow@invis.in")
     assert client.get("/reviews").status_code == 200
     assert client.get("/orders").status_code == 403
 
@@ -237,12 +232,18 @@ def test_a_policy_narrows_an_admin(db, world):
 def test_permission_codes_match_the_seeded_list():
     from pathlib import Path
     ddl = Path(__file__).resolve().parents[2] / "db" / "ddl"
-    seeded = set()
-    for name in ("006_access_seed.sql", "015_admin_permissions.sql"):
-        text = (ddl / name).read_text(encoding="utf-8")
-        seeded |= set(re.findall(r"\('([a-z_]+\.[a-z_]+)',", text))
+    seeded, sensitive = set(), {}
+    for path in sorted(ddl.glob("*.sql")):  # in order, so a later file's change wins
+        text = path.read_text(encoding="utf-8")
+        for code, flag in re.findall(r"\('([a-z_]+\.[a-z_]+)',\s*'[a-z_]+',\s*'[a-z_]+',\s*([01])", text):
+            seeded.add(code)
+            sensitive[code] = flag == "1"
+        for flag, code in re.findall(r"SET is_sensitive = ([01]) WHERE code = '([a-z_.]+)'", text):
+            sensitive[code] = flag == "1"
     missing = set(perms.PERMISSIONS) - seeded
-    assert not missing, f"Add these to 015_admin_permissions.sql: {sorted(missing)}"
+    assert not missing, f"Seed these in a new db/ddl file: {sorted(missing)}"
+    wrong = {code for code, (_, flag) in perms.PERMISSIONS.items() if sensitive.get(code) != flag}
+    assert not wrong, f"The database's is_sensitive differs from perms.py for: {sorted(wrong)}"
 
 
 # ---------- bank details ----------

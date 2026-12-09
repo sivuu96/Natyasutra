@@ -13,7 +13,7 @@ os.environ.setdefault("APP_ENV", "development")
 import pytest  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
-from app import mailer  # noqa: E402
+from app import mailer, perms  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.models import Account, AccountRole, Base, Item  # noqa: E402
 
@@ -32,14 +32,41 @@ def db():
         yield session
 
 
-def make_account(db: Session, email: str, role: str | None, status: str = "active") -> Account:
+def make_account(db: Session, email: str, role: str | None, status: str = "active",
+                 policy: str | None = "staff") -> Account:
+    """An account. An admin gets the test policy "staff" (every permission that is not sensitive) unless
+    policy=None: an admin with no policy can only look (perms.py)."""
     account = Account(email=email, status=status)
     db.add(account)
     db.flush()
     if role:
         db.add(AccountRole(account_id=account.id, role=role))
+    if role == "admin" and policy:
+        give_policy(db, account, policy, [c for c in perms.PERMISSIONS if c not in perms.SENSITIVE])
     db.commit()
     return account
+
+
+def give_policy(db: Session, account: Account, code: str, permission_codes: list[str]) -> None:
+    """Give the account a policy with these permissions (made if it doesn't exist)."""
+    from app.models import Permission, Policy, PolicyAssignment, PolicyPermission
+    policy = db.query(Policy).filter_by(code=code).one_or_none()
+    if policy is None:
+        policy = Policy(code=code, name=code.replace("_", " ").capitalize(), actor_role="admin", max_scope="all")
+        db.add(policy)
+        db.flush()
+    for permission_code in permission_codes:
+        permission = db.query(Permission).filter_by(code=permission_code).one_or_none()
+        if permission is None:
+            resource, action = permission_code.split(".")
+            permission = Permission(code=permission_code, resource=resource, action=action,
+                                    is_sensitive=permission_code in perms.SENSITIVE)
+            db.add(permission)
+            db.flush()
+        if db.get(PolicyPermission, (policy.id, permission.id)) is None:
+            db.add(PolicyPermission(policy_id=policy.id, permission_id=permission.id))
+    db.add(PolicyAssignment(account_id=account.id, policy_id=policy.id, scope="all", granted_by=account.id))
+    db.flush()
 
 
 def make_item(db: Session, title: str = "Beginners Lessons", status: str = "draft") -> Item:

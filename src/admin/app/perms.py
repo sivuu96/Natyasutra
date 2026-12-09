@@ -6,11 +6,12 @@ them (usr_policies), and an admin holds policies through usr_policy_assignments.
 How an account's permissions are worked out:
 - A superadmin has every permission.
 - An admin with one or more active policies has exactly the permissions of those policies.
-- An admin with no policy has every permission that is not sensitive. This keeps today's admins
-  working as before, and lets a superadmin narrow someone down by giving them a policy.
+- An admin with no policy can only look: the view permissions (VIEW_ONLY). To change anything they
+  need a policy (decided 2026-12-10; before, no policy meant every permission that is not sensitive).
 
-Sensitive permissions (prices, refunds, payouts, bank details, revenue rules, access control)
-also need a recent confirmation: the admin signed in, or re-entered an emailed code, within the
+Sensitive permissions (prices, refunds, payouts, bank details, revenue rules, access control, giving
+access, a customer's email, marking an order paid) are never had by default, and also need a recent
+confirmation: the admin signed in, or re-entered an emailed code, within the
 last STEPUP_MINUTES. See web.require().
 """
 
@@ -39,14 +40,16 @@ PERMISSIONS: dict[str, tuple[str, bool]] = {
     # people
     "customer.view": ("See customer accounts", False),
     "customer.update": ("Edit customer details and account status", False),
+    "customer.email": ("Change a customer's email, or mark it verified by hand", True),
     "password_reset.initiate": ("Start a password reset for a customer", True),
     "bank_details.reveal": ("See a full bank account number", True),
     "bank_details.update": ("Add and change bank details", True),
     # sales
     "transaction.view": ("See orders, payments, discounts and shipments", False),
     "purchase.view": ("See what a customer bought and their access", False),
-    "order.update": ("Record offline sales, mark orders paid, cancel orders, ship products", False),
-    "entitlement.update": ("Give, extend and take away access", False),
+    "order.update": ("Record paid offline sales, cancel orders, ship products", False),
+    "order.mark_paid": ("Mark an order paid, or record a sale given free", True),
+    "entitlement.update": ("Give, extend and take away access", True),
     "coupon.manage": ("Create and change discounts and their codes", False),
     "refund.create": ("Refund an order", True),
     # money
@@ -68,7 +71,8 @@ PERMISSIONS: dict[str, tuple[str, bool]] = {
 }
 
 SENSITIVE = {code for code, (_, sensitive) in PERMISSIONS.items() if sensitive}
-DEFAULT_ADMIN = {code for code in PERMISSIONS if code not in SENSITIVE}
+VIEW_ONLY = {code for code in PERMISSIONS if code.endswith(".view")}
+DEFAULT_ADMIN = VIEW_ONLY  # what an admin with no policy has
 
 
 def is_superadmin(db: Session, account_id: int) -> bool:

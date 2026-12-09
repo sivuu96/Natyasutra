@@ -145,17 +145,23 @@ def require(permission: str):
 
     def dependency(request: Request, db: Session = Depends(get_db)) -> Account:
         account = _signed_in(request, db)
-        if permission not in request.state.perms:
-            raise HTTPException(status_code=403, detail=f"You don't have permission for this: "
-                                f"{perms.PERMISSIONS.get(permission, (permission,))[0].lower()}. "
-                                "Ask a superadmin if you need it.")
-        if permission in perms.SENSITIVE and request.method == "POST" and not stepup_fresh(request):
-            flash(request, "For safety, please confirm it's you, then do that again.", "error")
-            raise HTTPException(status_code=303, headers={
-                "Location": "/confirm?next=" + quote(_back_path(request), safe="")})
+        demand(request, permission)
         return account
 
     return dependency
+
+
+def demand(request: Request, permission: str) -> None:
+    """The checks require() makes, for use inside a route when only part of a form needs the permission
+    (for example, a sale recorded as free needs order.mark_paid). Call it before changing anything."""
+    if permission not in request.state.perms:
+        raise HTTPException(status_code=403, detail=f"You don't have permission for this: "
+                            f"{perms.PERMISSIONS.get(permission, (permission,))[0].lower()}. "
+                            "Ask a superadmin if you need it.")
+    if permission in perms.SENSITIVE and request.method == "POST" and not stepup_fresh(request):
+        flash(request, "For safety, please confirm it's you, then do that again.", "error")
+        raise HTTPException(status_code=303, headers={
+            "Location": "/confirm?next=" + quote(_back_path(request), safe="")})
 
 
 def can(request: Request, permission: str) -> bool:

@@ -18,7 +18,7 @@ from app.models import (
     Account, Cart, CartItem, Discount, DiscountCode, DiscountItem, Entitlement, Item, Order, OrderDiscount, Shipment,
 )
 from app.web import (
-    FormData, audit, flash, int_or_none, not_found, page, paginate, posted, redirect, require, run,
+    FormData, audit, demand, flash, int_or_none, not_found, page, paginate, posted, redirect, require, run,
 )
 
 router = APIRouter()
@@ -82,6 +82,8 @@ OFFLINE_FIELDS = [
 @router.post("/orders/new")
 def offline_sale(request: Request, form: FormData = Depends(posted), me: Account = Depends(require("order.update")),
                  db: Session = Depends(get_db)):
+    if form.get("free"):  # a sale given free gives access without payment, like marking an order paid
+        demand(request, "order.mark_paid")
     try:
         data = parse(OFFLINE_FIELDS, form)
         data["amount"] = pricing.money_input(form.get("amount"), "The amount paid", required=False)
@@ -115,7 +117,7 @@ def _order_action(request, db, order_id, fn, ok):
 
 @router.post("/orders/{order_id}/paid")
 def order_mark_paid(request: Request, order_id: int, form: FormData = Depends(posted),
-                    me: Account = Depends(require("order.update")), db: Session = Depends(get_db)):
+                    me: Account = Depends(require("order.mark_paid")), db: Session = Depends(get_db)):
     return _order_action(request, db, order_id, lambda o: sales.mark_paid(db, o, me, form.get("reference")),
                          "Marked as paid. The customer has access now.")
 

@@ -66,12 +66,14 @@
 </section>
 
 <aside class="class-side stack">
-{% if order.status in UNPAID and 'order.update' in perms %}
+{% if order.status in UNPAID and 'order.mark_paid' in perms %}
   <form method="post" action="/orders/{{ order.id }}/paid" class="card stack">{{ ui.csrf_input() }}
     <h2>Mark as paid</h2>
     <p class="hint">Only after checking the money arrived, at the gateway or in the bank.</p>
     <label for="ref">Payment reference</label><input id="ref" name="reference" required maxlength="100">
     <button class="btn-primary" type="submit">Mark as paid</button></form>
+{% endif %}
+{% if order.status in UNPAID and 'order.update' in perms %}
   <div class="card">{{ ui.post_button('/orders/' ~ order.id ~ '/cancel', 'Cancel the order', 'btn-danger', 'Cancel this unpaid order?') }}</div>
 {% endif %}
 {% if order.status in ('paid', 'refunded') and refunded < total and 'refund.create' in perms %}

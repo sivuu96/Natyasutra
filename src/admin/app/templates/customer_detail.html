@@ -23,24 +23,29 @@
 {% endif %}
 </section>
 <aside class="class-side">
-  {% if 'customer.update' in perms %}
+  {% if 'customer.update' in perms or 'customer.email' in perms %}
   <div class="card stack">
     <h2>Account</h2>
+    {% if 'customer.update' in perms %}
     <form method="post" action="/customers/{{ account.id }}/status" class="stack">
       {{ ui.csrf_input() }}
       <label for="act">Change</label>
       <select id="act" name="action" required><option value="">Choose</option>
-        {% for k, (text, needs, to) in ACCOUNT_ACTIONS.items() if (not needs or needs == account.status) and to != account.status %}<option value="{{ k }}">{{ text }}</option>{% endfor %}
+        {% for k, (text, needs, to) in ACCOUNT_ACTIONS.items() if (not needs or needs == account.status) and to != account.status and (k != 'verify' or 'customer.email' in perms) %}<option value="{{ k }}">{{ text }}</option>{% endfor %}
       </select>
       <label for="why">Why</label><input id="why" name="reason" maxlength="200" required>
       <button class="btn" type="submit">Save</button>
     </form>
+    {% endif %}
+    {% if 'customer.email' in perms %}
     <form method="post" action="/customers/{{ account.id }}/email" class="stack">
       {{ ui.csrf_input() }}
       <label for="ne">Change the email to</label><input id="ne" name="email" type="email" required>
       <label for="nw">Why</label><input id="nw" name="reason" maxlength="200" required>
       <button class="btn" type="submit">Change email</button>
     </form>
+    <p class="hint">Changing the email, or marking it verified, asks you to confirm it's you first.</p>
+    {% endif %}
     <p class="hint">Accounts are never deleted, so their orders stay. Close an account instead.</p>
   </div>
   {% endif %}

@@ -13,7 +13,7 @@ from app.db import get_db
 from app.forms import Field, parse, parse_one, values_from
 from app.models import Account, Contributor
 from app.security import BankKeyMissing, bank_key_available
-from app.web import FormData, can, flash, int_or_none, not_found, page, paginate, posted, redirect, require, run
+from app.web import FormData, can, demand, flash, int_or_none, not_found, page, paginate, posted, redirect, require, run
 
 router = APIRouter()
 PERSON_TABS = ("profile", "biography", "work", "bank", "login")
@@ -273,6 +273,8 @@ def customer_save(request: Request, account_id: int, form: FormData = Depends(po
 @router.post("/customers/{account_id}/status")
 def customer_status(request: Request, account_id: int, form: FormData = Depends(posted),
                     me: Account = Depends(require("customer.update")), db: Session = Depends(get_db)):
+    if form.get("action") == "verify":  # vouching for someone's email hands them the account
+        demand(request, "customer.email")
     account = _customer(db, account_id)
     return run(request, db, f"/customers/{account_id}", lambda: svc.account_action(
         db, me, account, form.get("action") or "", form.get("reason") or ""), "Account updated.")
@@ -280,7 +282,7 @@ def customer_status(request: Request, account_id: int, form: FormData = Depends(
 
 @router.post("/customers/{account_id}/email")
 def customer_email(request: Request, account_id: int, form: FormData = Depends(posted),
-                   me: Account = Depends(require("customer.update")), db: Session = Depends(get_db)):
+                   me: Account = Depends(require("customer.email")), db: Session = Depends(get_db)):
     account = _customer(db, account_id)
     return run(request, db, f"/customers/{account_id}", lambda: svc.change_email(
         db, me, account, form.get("email") or "", form.get("reason") or ""),
