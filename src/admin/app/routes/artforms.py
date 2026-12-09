@@ -11,7 +11,7 @@ from app import items, people, publishing
 from app.content import ValidationError
 from app.db import get_db
 from app.models import Account
-from app.routes.catalogue import publish_context, tab_context
+from app.routes.item_tabs import publish_context, tab_context
 from app.web import FormData, flash, not_found, page, posted, redirect, require, run
 
 router = APIRouter()

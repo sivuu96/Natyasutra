@@ -22,7 +22,8 @@ from app import catalogue as catalogue_svc
 from app.config import get_settings
 from app.db import get_db
 from app.models import Account, AccountRole, Contributor, Order, Profile
-from app.routes import artforms, catalogue, community, files, insights, money, people, sales, settings as settings_routes
+from app.routes import (artforms, articles, classes, community, files, galleries, insights, item_tabs, media, money,
+                        music_and_collections, people, products, sales, settings as settings_routes)
 from app.web import (
     HERE, FormData, can, csrf_token, current_admin, flash, page, posted, redirect, safe_next, stepup_fresh, templates,
 )
@@ -41,7 +42,9 @@ app.add_middleware(
 )
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 
-for module in (catalogue, artforms, people, sales, money, community, insights, settings_routes, files):
+# The catalogue's areas come first, in the order their routes were written in when they were one file.
+for module in (item_tabs, classes, music_and_collections, galleries, products, articles, media,
+               artforms, people, sales, money, community, insights, settings_routes, files):
     app.include_router(module.router)
 
 

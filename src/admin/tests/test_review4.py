@@ -191,7 +191,7 @@ def test_photos_have_a_title_and_description_and_a_section_needs_one_to_go_live(
     assert (db.get(Item, photo.id).title, db.get(Media, photo.id).alt_text, db.get(Media, photo.id).external_ref) == (
         "Theyyam of Kannur", "Theyyam of Kannur", "https://x.example/t2.jpg")
 
-    from app.routes.catalogue import publish_blockers, videos_not_live
+    from app.routes.item_tabs import publish_blockers, videos_not_live
     empty = galleries.create_section(db, admin, "photo_gallery", "Empty")
     assert publish_blockers(db, empty) == ["a photo"] and publish_blockers(db, section) == []
     assert [m.id for m in videos_not_live(db, section)] == [photo.id]  # published with the section

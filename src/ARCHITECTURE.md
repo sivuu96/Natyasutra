@@ -92,7 +92,8 @@ in turn.
 
 **Step 2: the app picks the function.** Every page is a function with a label saying which path
 and which action it handles. Sign-in, Home and search are in [admin/app/main.py](admin/app/main.py);
-the other pages are in [admin/app/routes/](admin/app/routes/), one file per sidebar group:
+the other pages are in [admin/app/routes/](admin/app/routes/), one file per sidebar group (the catalogue, the
+biggest group, has one file per area):
 
 ```python
 @router.get("/orders/{order_id}")             # when someone VIEWS an order, run this
@@ -109,9 +110,13 @@ FastAPI, the web framework, reads these labels at startup and builds a lookup ta
 | Paths | File | What the pages are for |
 |---|---|---|
 | `/`, `/search`, `/login`, `/login/code`, `/logout`, `/confirm` | `main.py` | Home (what needs you today), search, sign-in, confirming it's you |
-| `/classes`, `/music`, `/photo-gallery`, `/video-gallery`, `/collections`, `/products`, `/articles`, `/media`, `/items/{id}/...` | `routes/catalogue.py` | Everything that is shown or sold, with tabs for details, contents, prices, images, people, categories, sales, reviews and history |
+| `/items/{id}/...` | `routes/item_tabs.py` | The tabs every catalogue item shares: images, people, categories, more, sections, schedule, members, price, publishing, Latest, removing |
+| `/classes`, `/workshops`, `/free/...` | `routes/classes.py` | Classes, workshops and webinars, with their details, videos, audio and price |
+| `/music`, `/collections`, `/playlists` | `routes/music_and_collections.py` | Music albums, collections, projects and free video playlists |
+| `/photo-gallery`, `/video-gallery` | `routes/galleries.py` | The Photo gallery and the Video gallery, in sections |
+| `/products`, `/articles`, `/media` | `routes/products.py`, `routes/articles.py`, `routes/media.py` | Products, articles and pages, and the media library |
 | `/people`, `/customers` | `routes/people.py` | Artists by kind (profile and kinds, biography, credits, bank, site login) and customers (profile, orders, access, activity) |
-| `/orders`, `/access`, `/coupons`, `/shipments`, `/carts` | `routes/sales.py` | Orders, offline sales, refunds, access, coupons, parcels |
+| `/orders`, `/access`, `/discounts`, `/shipments`, `/carts` | `routes/sales.py` | Orders, offline sales, refunds, access, discounts, parcels |
 | `/revenue`, `/revenue/rules`, `/payouts` | `routes/money.py` | The revenue split, split rules, payouts |
 | `/reviews`, `/feedback`, `/certificates` | `routes/community.py` | Review moderation, replying to feedback |
 | `/insights/...` | `routes/insights.py` | Sales summary (and CSV), catalogue health, visitors |
