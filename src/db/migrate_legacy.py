@@ -538,7 +538,8 @@ def migrate_collections(legacy: Connection, target: Connection, programme_map: d
 
 
 def migrate_articles(legacy: Connection, target: Connection, maps: dict, programme_map: dict,
-                     superadmin: int, rep: Report) -> None:
+                     superadmin: int, rep: Report, collection_map: dict | None = None) -> None:
+    collection_map = collection_map or {}
     slugs: set[str] = set()
     for a in rows(legacy, "SELECT * FROM tb_latest_updates ORDER BY id"):
         aid = int(a["id"])
@@ -561,27 +562,44 @@ def migrate_articles(legacy: Connection, target: Connection, maps: dict, program
         add_section(target, item_id, "description", r.clean_html(a["description"]), 0)
         rep.counts["article"] += 1
 
-    # Pages: long-form editorial tree. Parent links become parent_item_id.
+    # Pages: the old site's tree of long reading (Gita Govinda: Epic and the pages under it, four levels deep).
+    # A page in the tree becomes a page (kind 'page', cnt_page) with its parent and the old order (by old id),
+    # and its old address (file_name) as its slug; a top page belongs to its collection. A page on its own,
+    # with no parent and nothing under it ("Women in Ramayana"), stays an article (Media coverage), as the
+    # business chose (2026-12-10).
+    pages = rows(legacy, "SELECT * FROM tb_pages ORDER BY id")
+    parent_of = {int(pg["id"]): int(pg["parent_id"] or 0) for pg in pages}
+    has_children = {parent for parent in parent_of.values() if parent}
+    page_slugs: set[str] = set()
     page_map: dict[int, int] = {}
-    for pg in rows(legacy, "SELECT * FROM tb_pages ORDER BY id"):
+    position: dict[int, int] = {}
+    for pg in pages:
         pid = int(pg["id"])
-        slug = r.unique_slug(r.slugify(pg["file_name"] or pg["title"], f"page-{pid}"), pid, slugs)
-        item_id = new_item(target, "article", (pg["title"] or "").strip(), slug,
+        in_tree = parent_of[pid] != 0 or pid in has_children
+        kind = "page" if in_tree else "article"
+        slug = r.unique_slug(r.slugify(pg["file_name"] or pg["title"], f"page-{pid}"), pid,
+                             page_slugs if in_tree else slugs)
+        item_id = new_item(target, kind, (pg["title"] or "").strip(), slug,
                            r.plain_text(pg["meta_description"]), pg["status"], None,
                            "tb_pages", pid, superadmin, meta_title=pg.get("meta_title"),
                            meta_description=pg.get("meta_description"))
-        target.execute(text("INSERT INTO cnt_article (item_id, article_type_id) "
-                            "VALUES (:i, (SELECT id FROM dim_article_type WHERE code = 'media'))"),
-                       {"i": item_id})
         add_section(target, item_id, "description", r.clean_html(pg["description"]), 0)
-        page_map[pid] = item_id
         if pg.get("youtube_link") not in (None, "", "NULL", "''"):
             rep.flag("tb_pages", pid, "has a YouTube link. Add it as a media row after review")
+        if not in_tree:
+            target.execute(text("INSERT INTO cnt_article (item_id, article_type_id) "
+                                "VALUES (:i, (SELECT id FROM dim_article_type WHERE code = 'media'))"),
+                           {"i": item_id})
+            rep.counts["page_kept_as_article"] += 1
+            continue
+        parent = page_map.get(parent_of[pid])  # ordered by id, so a parent is loaded before its pages
+        position[parent_of[pid]] = position.get(parent_of[pid], 0) + 1
+        collection = None if parent else collection_map.get(int(pg["collection_id"] or 0))
+        target.execute(text("INSERT INTO cnt_page (item_id, parent_item_id, collection_item_id, display_order) "
+                            "VALUES (:i, :p, :c, :o)"),
+                       {"i": item_id, "p": parent, "c": collection, "o": position[parent_of[pid]]})
+        page_map[pid] = item_id
         rep.counts["page"] += 1
-    for pg in rows(legacy, "SELECT id, parent_id FROM tb_pages WHERE parent_id IS NOT NULL AND parent_id <> 0"):
-        if int(pg["id"]) in page_map and int(pg["parent_id"]) in page_map:
-            target.execute(text("UPDATE cnt_article SET parent_item_id = :p WHERE item_id = :i"),
-                           {"p": page_map[int(pg["parent_id"])], "i": page_map[int(pg["id"])]})
 
 
 # --------------------------------------------------------------------------
@@ -607,9 +625,9 @@ def run(legacy_url: str, target_url: str) -> Report:
                 text("SELECT id FROM dim_track_type WHERE legacy_id = :i AND legacy_table = 'tb_video_track_type'"),
                 {"i": row["id"]}).scalar()
         programme_map = migrate_programmes(legacy, target, maps, guru_map, superadmin, rep)
-        migrate_collections(legacy, target, programme_map, superadmin, rep)
+        collection_map = migrate_collections(legacy, target, programme_map, superadmin, rep)
         migrate_videos(legacy, target, maps, programme_map, superadmin, rep)
-        migrate_articles(legacy, target, maps, programme_map, superadmin, rep)
+        migrate_articles(legacy, target, maps, programme_map, superadmin, rep, collection_map)
     return rep
 
 

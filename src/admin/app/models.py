@@ -338,8 +338,18 @@ class Article(Base):
     source_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     published_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     read_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    parent_item_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("cnt_article.item_id"), nullable=True)
     related_item_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("cnt_item.id"), nullable=True)
+
+
+class Page(Base):
+    """A page of the site's own long reading, in a tree (the Gita Govinda pages: Epic and the pages under it).
+    A top page can belong to a collection or project; the pages under it follow it."""
+    __tablename__ = "cnt_page"
+
+    item_id: Mapped[int] = mapped_column(BigId, ForeignKey("cnt_item.id"), primary_key=True)
+    parent_item_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("cnt_page.item_id"), nullable=True)
+    collection_item_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("cnt_collection.item_id"), nullable=True)
+    display_order: Mapped[int] = mapped_column(SmallInteger, default=0)
 
 
 class ContentSection(Base):

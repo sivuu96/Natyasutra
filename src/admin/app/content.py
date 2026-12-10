@@ -21,6 +21,7 @@ KIND_LABELS = {
     "collection": "Class",
     "media": "Video",
     "article": "Article",
+    "page": "Page",
     "product": "Product",
 }
 VISIBILITY_LABELS = {

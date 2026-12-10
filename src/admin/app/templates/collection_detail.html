@@ -36,6 +36,16 @@
   {% endif %}
   {% if 'programme.update' in perms and not read_only %}<div class="actions"><button class="btn-primary" type="submit">Save details</button> {{ ui.save_back() }}</div>{% endif %}
 </form>
+{% if collection.kind in ('collection', 'project') %}
+<h2 id="pages">Pages</h2>
+<div class="card stack">
+  {% if top_pages %}
+  <p class="muted">The site's own long reading for this {{ ctype.label|lower }}. Each page can have pages under it; they are arranged on the page itself.</p>
+  <ul>{% for p_item, p_page in top_pages %}<li><a href="/pages/{{ p_item.id }}">{{ p_item.title }}</a> {{ ui.item_badge(p_item) }}</li>{% endfor %}</ul>
+  {% else %}<p class="muted">No pages yet.</p>{% endif %}
+  {% if 'programme.update' in perms %}<div><a class="btn" href="/pages/new?collection={{ item.id }}">Add a page</a></div>{% endif %}
+</div>
+{% endif %}
 {% if ctype.dates_label %}
 <h2>{{ ctype.dates_label }}</h2>
 <form method="post" action="/items/{{ item.id }}/schedule" class="card stack">

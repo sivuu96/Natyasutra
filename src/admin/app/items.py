@@ -69,7 +69,7 @@ for _t in COLLECTION_TYPES.values():
     _t.tabs = ["details", "members"] + (["videos"] if _t.kind == "album" else []) \
         + ["images", "people", "categories"] + (["pricing", "sales"] if _t.priced else []) + ["more", "history"]
 
-KIND_PATHS = {"article": "/articles", "media": "/media", "product": "/products"}
+KIND_PATHS = {"article": "/articles", "page": "/pages", "media": "/media", "product": "/products"}
 
 
 def collection_kind(db: Session, item_id: int) -> str | None:

@@ -1,7 +1,7 @@
 """Publishing: the only way anything goes live on the site.
 
 Saving details never publishes. Everything on the site (classes, workshops, videos, playlists,
-articles and pages, albums, galleries, collections, products, and teacher and artist pages) has a
+articles, pages, albums, galleries, collections, products, and teacher and artist pages) has a
 Publish card: Publish now, Schedule for a date and time, or Unpublish.
 
 What the site shows, for a catalogue item (cnt_item):

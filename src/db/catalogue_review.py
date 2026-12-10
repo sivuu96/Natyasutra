@@ -23,13 +23,9 @@
    is set from its source: YouTube is a trailer, anything else a paid lesson.
 7. Trailers the business gave for classes that had none (NEW_TRAILERS), added as live YouTube videos
    at the end of the class, if the class has no video with that link yet.
-8. Long pages (second review). The old site's pages (tb_pages) were a tree: a collection's top page
-   ("Epic" for Gita Govinda), its articles, and their sub-pages and sub-sub-pages. The first load made
-   every page an article. Now each article keeps its sub-pages as its own titled sections, in the old
-   reading order: a sub-page is a heading (heading_level 1), a sub-sub-page a smaller heading (2).
-   The sub-pages' videos and images move onto the article, in the same order. The top page's text
-   becomes the collection's introduction (if it has none), the articles are listed in the
-   collection, and the top page and the sub-pages stop being articles (deleted: deleted_at).
+8. Long pages (second review): no longer done. It folded the old site's page tree into 3 long articles; on
+   2026-12-10 the business chose to keep the tree as Pages instead (migrate_legacy.py loads it so, and
+   035_pages.sql / 036_drop_page_copies.sql brought it back on databases that were folded).
 9. Latest (second review). The old site's What's new list (tb_whatsnew_home), as shown when the
    site moved (status 1), becomes the Latest list (cnt_latest), newest first, with its show-until
    dates. Only when Latest is still empty, so the team's own changes are never undone.
@@ -311,99 +307,6 @@ def india_now() -> datetime:
     return datetime.now(timezone(timedelta(hours=5, minutes=30))).replace(tzinfo=None, second=0, microsecond=0)
 
 
-def _page_item(target: Connection, page_id: int) -> int | None:
-    return target.execute(text("SELECT id FROM cnt_item WHERE legacy_table = 'tb_pages' AND legacy_id = :i "
-                               "AND deleted_at IS NULL"), {"i": page_id}).scalar()
-
-
-def _description(target: Connection, item_id: int) -> str:
-    return target.execute(text(
-        "SELECT s.html_text FROM cnt_content_section s JOIN dim_section_type t ON t.id = s.section_type_id "
-        "WHERE s.item_id = :i AND t.code = 'description' ORDER BY s.display_order LIMIT 1"), {"i": item_id}).scalar() or ""
-
-
-def _retire_page(target: Connection, item_id: int) -> None:
-    target.execute(text("UPDATE cnt_item SET status = 'archived', deleted_at = CURRENT_TIMESTAMP WHERE id = :i"),
-                   {"i": item_id})
-    target.execute(text("UPDATE cnt_article SET parent_item_id = NULL WHERE parent_item_id = :i"), {"i": item_id})
-
-
-def long_pages(legacy: Connection, target: Connection, counts: Counter) -> None:
-    pages = _rows(legacy, "SELECT id, parent_id, collection_id, title FROM tb_pages WHERE status <> 2 ORDER BY id")
-    children: dict[int, list[dict]] = defaultdict(list)
-    for p in pages:
-        children[int(p["parent_id"] or 0)].append(p)
-    extra = target.execute(text("SELECT id FROM dim_section_type WHERE code = 'extra'")).scalar()
-    description = target.execute(text("SELECT id FROM dim_section_type WHERE code = 'description'")).scalar()
-    for top in children[0]:
-        if not children[int(top["id"])]:
-            continue  # a page on its own (Women in Ramayana) stays as it is
-        top_item = _page_item(target, int(top["id"]))
-        collection = target.execute(text(
-            "SELECT id FROM cnt_item WHERE legacy_table = 'tb_collection' AND legacy_id = :i AND deleted_at IS NULL"),
-            {"i": int(top["collection_id"] or 0)}).scalar()
-        for article_page in children[int(top["id"])]:
-            article = _page_item(target, int(article_page["id"]))
-            if article is None:
-                continue
-            target.execute(text("UPDATE cnt_article SET parent_item_id = NULL WHERE item_id = :i"), {"i": article})
-            order = target.execute(text("SELECT COALESCE(MAX(display_order), -1) FROM cnt_content_section "
-                                        "WHERE item_id = :i AND section_type_id = :t"), {"i": article, "t": extra}).scalar()
-            media_order = target.execute(text("SELECT COALESCE(MAX(display_order), 0) FROM cnt_item_media "
-                                              "WHERE item_id = :i"), {"i": article}).scalar()
-
-            def walk(parent_id: int, level: int):
-                for p in children[parent_id]:
-                    yield p, level
-                    yield from walk(int(p["id"]), 2)
-            for page, level in walk(int(article_page["id"]), 1):
-                sub_item = _page_item(target, int(page["id"]))
-                if sub_item is None:
-                    continue  # moved already
-                order += 1
-                target.execute(text(
-                    "INSERT INTO cnt_content_section (item_id, section_type_id, title, heading_level, html_text, "
-                    "display_order) VALUES (:i, :t, :title, :lvl, :h, :o)"),
-                    {"i": article, "t": extra, "title": r.plain_text(page["title"], 255) or "Section", "lvl": level,
-                     "h": _description(target, sub_item), "o": order})
-                counts["page_made_a_section"] += 1
-                for media_id, role in target.execute(text(
-                        "SELECT media_id, role FROM cnt_item_media WHERE item_id = :i AND role IN ('video', 'cover') "
-                        "ORDER BY display_order, media_id"), {"i": sub_item}).all():
-                    new_role = "video" if role == "video" else "gallery"
-                    if not target.execute(text("SELECT 1 FROM cnt_item_media WHERE item_id = :i AND media_id = :m "
-                                               "AND role = :r"), {"i": article, "m": media_id, "r": new_role}).first():
-                        media_order += 1
-                        target.execute(text("INSERT INTO cnt_item_media (item_id, media_id, role, display_order) "
-                                            "VALUES (:i, :m, :r, :o)"),
-                                       {"i": article, "m": media_id, "r": new_role, "o": media_order})
-                        counts["page_media_moved_to_article"] += 1
-                _retire_page(target, sub_item)
-            if collection is not None and not target.execute(text(
-                    "SELECT 1 FROM cnt_membership WHERE collection_item_id = :c AND item_id = :i"),
-                    {"c": collection, "i": article}).first():
-                last = target.execute(text("SELECT COALESCE(MAX(display_order), 0) FROM cnt_membership "
-                                           "WHERE collection_item_id = :c"), {"c": collection}).scalar()
-                target.execute(text("INSERT INTO cnt_membership (collection_item_id, item_id, is_preview, display_order) "
-                                    "VALUES (:c, :i, 0, :o)"), {"c": collection, "i": article, "o": last + 1})
-                counts["article_listed_in_collection"] += 1
-        if top_item is not None:
-            intro = _description(target, top_item)
-            if collection is not None and intro and not _description(target, collection):
-                target.execute(text("INSERT INTO cnt_content_section (item_id, section_type_id, title, html_text, "
-                                    "display_order) VALUES (:i, :t, NULL, :h, 0)"),
-                               {"i": collection, "t": description, "h": intro})
-                counts["top_page_made_collection_intro"] += 1
-            for media_id, role in target.execute(text("SELECT media_id, role FROM cnt_item_media WHERE item_id = :i"),
-                                                 {"i": top_item}).all():
-                if collection is not None and not target.execute(text(
-                        "SELECT 1 FROM cnt_item_media WHERE item_id = :c AND role = :r"), {"c": collection, "r": role}).first():
-                    target.execute(text("INSERT INTO cnt_item_media (item_id, media_id, role, display_order) "
-                                        "VALUES (:c, :m, :r, 0)"), {"c": collection, "m": media_id, "r": role})
-            _retire_page(target, top_item)
-            counts["top_page_retired"] += 1
-
-
 LATEST_FROM = datetime(2026, 12, 6)  # when the old What's new list was copied in
 
 
@@ -665,7 +568,6 @@ def apply(legacy: Connection, target: Connection) -> Counter:
     trailer_links(target, counts)
     trailer_marks(target, counts)
     new_trailers(target, counts)
-    long_pages(legacy, target, counts)
     latest_from_old_site(legacy, target, counts)
     art_forms_and_programmes(legacy, target, counts)
     seo_from_old_site(legacy, target, counts)

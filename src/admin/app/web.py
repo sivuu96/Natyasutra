@@ -179,7 +179,7 @@ def safe_next(url: str | None, default: str = "/") -> str:
 def nav_current(nav, path: str) -> str | None:
     """The sidebar link for this page: the one whose address is the longest start of it.
 
-    /site/pages lights up "Pages and SEO" only, not also "Page blocks" (/site)."""
+    /site/pages lights up "Site SEO" only, not also "Page blocks" (/site)."""
     best = None
     for link in perms.nav_paths(nav):
         if path == link or (link != "/" and path.startswith(link + "/")):

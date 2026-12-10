@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}Pages{% endblock %}
+{% block content %}
+<div class="heading-row">
+  <div><h1>Pages</h1><p class="lead">The site's own long reading, such as the Gita Govinda pages: a page can have pages under it, each with its own web address. News and press are under Articles.</p></div>
+  {% if 'programme.update' in perms %}<a class="btn-primary" href="/pages/new">Add a page</a>{% endif %}
+</div>
+<form method="get" action="/pages" class="filters">
+  <div><label for="q">Search by title</label><input id="q" name="q" type="search" value="{{ q }}"></div>
+  <div><label for="status">Status</label>
+    <select id="status" name="status"><option value="">Any</option>
+    {% for code, text in STATUS_LABELS.items() %}<option value="{{ code }}" {% if status == code %}selected{% endif %}>{{ text }}</option>{% endfor %}</select></div>
+  <button class="btn-primary" type="submit">Show</button>
+</form>
+{% if q or status %}<p class="muted">Showing the pages that match, with the pages above them.</p>{% endif %}
+{% if rows %}
+<table class="table page-tree">
+  <thead><tr><th>Page</th><th>Web address</th><th>Part of</th><th>Status</th></tr></thead>
+  <tbody>
+  {% for row in rows %}
+    <tr><td><span class="page-indent" style="padding-left: {{ row.depth * 1.5 }}rem">{% if row.depth %}<span class="muted" aria-hidden="true">&#8627; </span>{% endif %}<a href="/pages/{{ row.item.id }}">{% if row.depth == 0 %}<strong>{{ row.item.title }}</strong>{% else %}{{ row.item.title }}{% endif %}</a></span></td>
+      <td class="muted">{{ row.item.slug }}</td>
+      <td>{% if row.page.collection_item_id and collections.get(row.page.collection_item_id) %}{% set c = collections[row.page.collection_item_id] %}<a href="/collections/{{ c.id }}">{{ c.title }}</a>{% endif %}</td>
+      <td>{{ ui.item_badge(row.item) }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}{{ ui.empty('No pages match. Try a different search.' if q or status else 'No pages yet.') }}{% endif %}
+{% endblock %}

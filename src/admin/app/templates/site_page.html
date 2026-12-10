@@ -2,7 +2,7 @@
 {% import "_ui.html" as ui with context %}
 {% block title %}{{ site_page.name }}{% endblock %}
 {% block content %}
-{% call ui.back() %}<p><a href="/site/pages">&larr; Pages and SEO</a></p>{% endcall %}
+{% call ui.back() %}<p><a href="/site/pages">&larr; Site SEO</a></p>{% endcall %}
 <h1>{{ site_page.name }}</h1>
 <p class="lead">A page of the site, at <code>{{ site_page.path }}</code></p>
 <form method="post" action="/site/pages/{{ site_page.id }}" class="stack card">

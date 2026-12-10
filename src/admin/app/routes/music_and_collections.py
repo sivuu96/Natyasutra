@@ -214,6 +214,9 @@ def _collection_detail(request, db, me, item_id, kinds, tab, q):
                    member_q=q)
     if tab == "details":
         ctx["description"] = items.description_text(db, item.id)
+        if collection.kind in ("collection", "project"):
+            from app import pages as pages_svc
+            ctx["top_pages"] = pages_svc.pages_of_collection(db, item.id)
         if collection.kind in ("album", "video_playlist"):
             ctx["delete_blockers"] = items.delete_blockers(db, item.id)
     if collection.kind == "album":

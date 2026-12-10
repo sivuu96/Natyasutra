@@ -114,7 +114,7 @@ FastAPI, the web framework, reads these labels at startup and builds a lookup ta
 | `/classes`, `/workshops`, `/free/...` | `routes/classes.py` | Classes, workshops and webinars, with their details, videos, audio and price |
 | `/music`, `/collections`, `/playlists` | `routes/music_and_collections.py` | Music albums, collections, projects and free video playlists |
 | `/photo-gallery`, `/video-gallery` | `routes/galleries.py` | The Photo gallery and the Video gallery, in sections |
-| `/products`, `/articles`, `/media` | `routes/products.py`, `routes/articles.py`, `routes/media.py` | Products, articles and pages, and the media library |
+| `/products`, `/articles`, `/pages`, `/media` | `routes/products.py`, `routes/articles.py`, `routes/pages.py`, `routes/media.py` | Products, articles (Latest updates, Media coverage), pages (the tree of the site's own long reading) and the media library |
 | `/people`, `/customers` | `routes/people.py` | Artists by kind (profile and kinds, biography, credits, bank, site login) and customers (profile, orders, access, activity) |
 | `/orders`, `/access`, `/discounts`, `/shipments`, `/carts` | `routes/sales.py` | Orders, offline sales, refunds, access, discounts, parcels |
 | `/revenue`, `/revenue/rules`, `/payouts` | `routes/money.py` | The revenue split, split rules, payouts |
@@ -517,8 +517,8 @@ Prefixes group the tables: `usr_` people and access, `cnt_` content, `dim_` fixe
 | [db/ddl/020_catalogue_review.sql](db/ddl/020_catalogue_review.sql) | Free video playlists (`cnt_collection.kind = 'video_playlist'`); the wait before buyers can download a class's practice audio (per section, 14 days, and per class); a class's single trailer column goes (a class can have several trailers); "Culture classes" named Culture; teacher and artist pages get a publish state and date | Audio tab, Free, Publish card, Settings > Lists > Class sections |
 | [db/ddl/021_second_review.sql](db/ddl/021_second_review.sql) | Headings and smaller headings in titled sections (`heading_level`); the hand-picked Latest list (`cnt_latest`) | Latest, an article's sections, a class's Latest card |
 | [db/ddl/022_programme_addresses.sql](db/ddl/022_programme_addresses.sql) | A programme's web address (`dim_level.slug`), kept from the old site's listing pages | Programmes |
-| [db/ddl/023_third_review.sql](db/ddl/023_third_review.sql) | Culture renamed Beyond Dance; Latest loses its hand-set order (newest first by `added_at`); search-engine title, description and share picture for gurus and artists and for programmes (whose description becomes long text); the site's fixed pages and their search-engine text (`cnt_site_page`) | Beyond Dance, a class's Latest card, a guru's Profile, Programmes, Pages and SEO |
-| [db/ddl/024_dance_music_galleries.sql](db/ddl/024_dance_music_galleries.sql) | Galleries split into Photo gallery and Video gallery sections (`photo_gallery`, `video_gallery`) with their order (`cnt_collection.sort_order`); Instagram as a video source; a music category's web address, search-engine text and share picture (`dim_category`); the two gallery pages in `cnt_site_page` | Photo gallery, Video gallery, Music > Categories, Pages and SEO |
+| [db/ddl/023_third_review.sql](db/ddl/023_third_review.sql) | Culture renamed Beyond Dance; Latest loses its hand-set order (newest first by `added_at`); search-engine title, description and share picture for gurus and artists and for programmes (whose description becomes long text); the site's fixed pages and their search-engine text (`cnt_site_page`) | Beyond Dance, a class's Latest card, a guru's Profile, Programmes, Site SEO |
+| [db/ddl/024_dance_music_galleries.sql](db/ddl/024_dance_music_galleries.sql) | Galleries split into Photo gallery and Video gallery sections (`photo_gallery`, `video_gallery`) with their order (`cnt_collection.sort_order`); Instagram as a video source; a music category's web address, search-engine text and share picture (`dim_category`); the two gallery pages in `cnt_site_page` | Photo gallery, Video gallery, Music > Categories, Site SEO |
 | [db/ddl/025_artists.sql](db/ddl/025_artists.sql) | Kinds of artist (`usr_contributor_area`: one row per section an artist works in, with their main category and, for dance, their guru level); a person merged into another (`usr_contributors.merged_into_id`); what a section calls its things (`dim_class_area.item_noun`, "series" in Beyond Dance); Music's list named "Music category" | Artists, a class section's list and Add form |
 
 `cnt_item` is the one table every piece of content has a row in (a class or course, a video
@@ -703,14 +703,14 @@ italic, links and bulleted or numbered lists, nothing else. The admin's editor (
 an address on the site), so the stored HTML is safe to show as it is. Short descriptions and
 search-engine text stay plain text. Old plain text is shown as paragraphs.
 
-**Long articles.** An article's text after its opening is titled sections; a section is a heading
-(`heading_level` 1) or a smaller heading under the one before (2). The old site's Gita Govinda pages
-(a top page, three articles, their sub-pages and sub-sub-pages) became three articles with headings
-and smaller headings; the top page's text is the Gita Govinda collection's introduction.
-The public site must redirect the old addresses (`gita-govinda/epic/...`, one per old page) to the
-right article, and to the heading within it: each old page is still a row in `cnt_item` (deleted,
-with its `legacy_id` in `tb_pages` and its old address as the slug), and its section has the old
-page's title.
+**Long text and Pages.** An item's text after its opening is titled sections; a section is a heading
+(`heading_level` 1) or a smaller heading under the one before (2). Articles are news only: Latest updates
+and Media coverage. Pages (2026-12-10) are the site's own long reading, in a tree (`cnt_page`: the parent
+page, the place among its neighbours, and for a top page the collection or project it belongs to). The
+old site's Gita Govinda pages are such a tree: Epic, under the Gita Govinda collection, and 35 pages
+under it, four levels deep, each with its old address (`gita-govinda/epic/<slug>`) as its slug. The
+public site must answer those old addresses with the same pages. (On 6 December they had been folded
+into three long articles; 035_pages.sql and 036_drop_page_copies.sql brought the tree back.)
 
 **Art forms and programmes.** Every class is filed under an art form and a programme, each managed
 on its own sidebar page (`app/artforms.py`). An art form (Kathak, Odissi...) is a `dim_category` row

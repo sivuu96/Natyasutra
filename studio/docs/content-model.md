@@ -259,7 +259,7 @@ CREATE TABLE cnt_media (
 - `source_name`, `source_url`: for pieces republished from elsewhere. Replaces `newspaper` and `website_url`.
 - `published_on`: the date shown to readers. Separate from `published_from` on the item, which controls visibility.
 - `read_minutes`: estimated reading time.
-- `parent_item_id`: optional parent article, for the editorial trees in legacy `tb_pages` (up to four levels). Null for flat articles such as news. Decided (decision 6, option A).
+- `parent_item_id`: dropped by 036 (2026-12-10). The `tb_pages` tree became Pages (`cnt_item.kind = 'page'`, `cnt_page` with the parent, the order and the collection); articles are a flat list of news.
 
 **Body text.** Article body is stored as `cnt_content_section` rows, not on this table. That keeps one way to store long text and lets an article have several sections.
 
@@ -1042,7 +1042,7 @@ The full list. Counts are from the dump. Rows marked **Pending** are covered in 
 | Legacy table | Rows | Target | Action |
 |---|---|---|---|
 | `tb_latest_updates` | 59 | `cnt_item` (kind article) + `cnt_article` + `cnt_content_section` | Migrate. `type_id` mapped to `latest_update` and `media`. `pgm_type` mapped (`d` sets `related_item_id`) |
-| `tb_pages` | 37 | `cnt_item` (kind article) + `cnt_article` (with `parent_item_id`) + `cnt_content_section` + `cnt_membership` | Decided (decision 6, option A). See section 6.7 |
+| `tb_pages` | 37 | `cnt_item` (kind page) + `cnt_page` + `cnt_content_section`; row 37 an article | Changed 2026-12-10: Pages. See section 6.7 |
 | `tb_whatsnew_home` | 86 | Retired | Hand-picked homepage list. Replaced by composer slots. Export for reference, then drop |
 
 ### 6.6 Pricing
@@ -1058,7 +1058,7 @@ The full list. Counts are from the dump. Rows marked **Pending** are covered in 
 | Legacy table | Rows | Where it goes | Note |
 |---|---|---|---|
 | `tb_banner` | 1 | `cms_block` (hero) | Composer |
-| `tb_pages` | 37 | `cnt_item` (kind article) + `cnt_article` (with `parent_item_id`) + `cnt_content_section` + `cnt_membership` into the Gita Govinda collection (36 rows) | Decided (decision 6, option A). Row 37 ("Women in Ramayana") has no collection and is migrated as a flat article. `youtube_link` becomes a media row. `file_name` becomes `slug` |
+| `tb_pages` | 37 | 36 `cnt_item` (kind page) + `cnt_page` (parent, order; Epic in the Gita Govinda collection) + `cnt_content_section` | Changed 2026-12-10: Pages, not articles. Row 37 ("Women in Ramayana") has no collection and is migrated as a flat article. `youtube_link` becomes a media row. `file_name` becomes `slug` |
 | `tb_menu` | 125 | Archived with the old CI admin panel (`cms_archive_*`), not migrated | Decided in ADR-002. All rows are the old admin sidebar. Public site navigation is open in ADR-004 |
 | `tb_common_settings` | 34 | App configuration | Image size and format specs. Not content (ADR-006) |
 | `tb_faq` | 0 | Drop unless planned | Empty |
@@ -1159,7 +1159,7 @@ These are the counts the migration must reproduce, from the dump:
 | `tb_programme` `sub_head_1` and `sub_head_2` | 73 + 73 `cnt_item_subtitle` rows | Placeholder values reviewed before load |
 | `tb_programme` `sub_head` | 22 `cnt_item_category` links to 7 `dim_category` themes | Decided (decision 14, option B) |
 | `tb_project` | 2 `cnt_collection` (kind project) | "Test Project" excluded and listed in the exclusion report |
-| `tb_pages` | 37 `cnt_article` | 36 in the Gita Govinda collection through `cnt_membership`. Parent links are checked against the tree |
+| `tb_pages` | 36 `cnt_page` + 1 `cnt_article` | Epic in the Gita Govinda collection (`cnt_page.collection_item_id`). Parent links are checked against the tree |
 | `tb_class_music_payment` | 8 `rev_` payment rows, each referencing a project | Counts checked against the revenue design |
 | `tb_music_album` | 43 `cnt_collection` (album) | |
 | `tb_music_track` | 8,988 `cnt_media` (track) | |
@@ -1246,7 +1246,7 @@ The numbers match the review, so references elsewhere in this document still wor
 | 3 | Collections | Decided | `collection` kind. 73 programme memberships. See 3.2 |
 | 4 | `tb_project` | Decided | `project` kind in content. Payments stay in `rev_` (ADR-001) |
 | 5 | `tb_menu` | Moved | Archived with the old admin panel (ADR-002) |
-| 6 | `tb_pages` | Decided | Articles with `parent_item_id`. 36 join the Gita Govinda collection. See 3.4 |
+| 6 | `tb_pages` | Changed 2026-12-10 | Pages (`cnt_page`), a tree apart from articles. Epic belongs to the Gita Govinda collection. See 3.4 |
 | 7 | `tb_product` vs the PDF's `products` | Moved | `tb_product` is the source for `prd_product` (ADR-003) |
 | 8 | Euro prices | Decided | Empty `price_eur` column, unused until euro is supported. See 3.12 |
 | 9 | Cost codes | Decided | `1` free, `2` paid, `3` one-time purchase, `0` private or deprecated. Package `f` = fresh purchase, `r` = renewal price. `valid_type` 0 and 1 days, 2 months, 3 years. Data checks open (see 12.2) |

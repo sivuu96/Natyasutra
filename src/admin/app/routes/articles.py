@@ -1,4 +1,4 @@
-"""Articles and pages: the list, adding one, and editing it."""
+"""Articles (Latest updates and Media coverage): the list, adding one, and editing it. Pages are in pages.py."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from app.routes.item_tabs import (
 router = APIRouter()
 
 
-# ---------- articles and pages ----------
+# ---------- articles ----------
 
 ARTICLE_TABS = ("details", "images", "people", "categories", "more", "history")
 

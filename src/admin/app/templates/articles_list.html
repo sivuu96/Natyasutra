@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui with context %}
-{% block title %}Articles and pages{% endblock %}
+{% block title %}Articles{% endblock %}
 {% block content %}
 <div class="heading-row">
-  <div><h1>Articles and pages</h1><p class="lead">Updates from NatyaSutra, coverage of us in other publications, and other pages of text.</p></div>
+  <div><h1>Articles</h1><p class="lead">Latest updates from NatyaSutra, and coverage of us in other publications. The site's own long reading is under <a href="/pages">Pages</a>.</p></div>
   {% if 'programme.update' in perms %}<a class="btn-primary" href="/articles/new">Add an article</a>{% endif %}
 </div>
 <form method="get" action="/articles" class="filters">

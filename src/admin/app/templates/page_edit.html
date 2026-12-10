@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% import "_item_tabs.html" as t with context %}
+{% block title %}{{ item.title if item else 'New page' }}{% endblock %}
+{% block content %}
+{% call ui.back() %}<p><a href="/pages">&larr; All pages</a>{% for above in trail %} &rsaquo; <a href="/pages/{{ above.id }}">{{ above.title }}</a>{% endfor %}</p>{% endcall %}
+<h1>{{ item.title if item else 'Add a page' }}</h1>
+{% if item %}<p class="lead">{{ ui.item_badge(item) }}{% if part_of %} &middot; Part of <a href="/collections/{{ part_of.id }}">{{ part_of.title }}</a>{% endif %}</p>{{ ui.tabs(base, tabs, tab) }}{% endif %}
+<div class="{{ 'class-layout' if item else '' }}">
+<section class="class-main">
+
+{% if tab == 'details' %}
+{% set chosen_parent = (pg.parent_item_id|string if pg and pg.parent_item_id else '') if item else draft.get('parent_id', '') %}
+{% set chosen_collection = (pg.collection_item_id|string if pg and pg.collection_item_id else '') if item else draft.get('collection_id', '') %}
+<form method="post" action="{{ '/pages/' ~ item.id if item else '/pages/new' }}" class="stack card">
+  {{ ui.csrf_input() }}
+  <label for="title">Title</label>
+  <input id="title" name="title" maxlength="255" required value="{{ item.title if item else draft.get('title', '') }}">
+  <label for="short_description">Short summary (shown on cards, up to 500 characters)</label>
+  <textarea id="short_description" name="short_description" rows="2" maxlength="500">{{ (item.short_description or '') if item else draft.get('short_description', '') }}</textarea>
+  <label for="description">Page text</label>
+  <textarea id="description" name="description" rows="10" data-rich>{{ description }}</textarea>
+  <div class="two-up">
+    <div class="field"><label for="parent_id">Goes under</label>
+      <select id="parent_id" name="parent_id"><option value="">Nothing: it is a top page</option>
+        {% for row in parents %}<option value="{{ row.item.id }}" {% if chosen_parent == row.item.id|string %}selected{% endif %}>{{ ' ' * row.depth }}{{ row.item.title }}</option>{% endfor %}
+      </select>
+      <p class="hint">A page under another one is listed on it, in the order set below that page.</p></div>
+    <div class="field"><label for="collection_id">Part of (top pages only)</label>
+      <select id="collection_id" name="collection_id"><option value="">No collection or project</option>
+        {% for c in collections %}<option value="{{ c.id }}" {% if chosen_collection == c.id|string %}selected{% endif %}>{{ c.title }}</option>{% endfor %}
+      </select>
+      <p class="hint">Such as Gita Govinda. The pages under a top page are part of it too.</p></div>
+    <div class="field"><label for="visibility">Who can see it?</label>
+      <select id="visibility" name="visibility">{% for code, text in VISIBILITY_LABELS.items() %}<option value="{{ code }}" {% if (item.visibility if item else draft.get('visibility', 'public')) == code %}selected{% endif %}>{{ text }}</option>{% endfor %}</select></div>
+  </div>
+  {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save page</button> {% if item %}{{ ui.save_back() }}{% endif %}</div>{% endif %}
+</form>
+
+{% if item %}
+<h2 id="under">Pages under this one</h2>
+<div class="card stack">
+  {% if under %}
+  <p class="muted">They are listed on this page in this order.</p>
+  <table class="table">
+  <tbody {% if 'programme.update' in perms %}data-reorder{% endif %}>{% for child, child_page in under %}
+    <tr><td class="move-num">{{ loop.index }}</td><td><a href="/pages/{{ child.id }}">{{ child.title }}</a></td>
+      <td>{{ ui.item_badge(child) }}</td>
+      {% if 'programme.update' in perms %}<td class="nowrap move-cell">{{ ui.move_buttons('/pages/' ~ child.id ~ '/move', {'back': '/pages/' ~ item.id ~ '#under'}) }}</td>{% endif %}</tr>
+  {% endfor %}</tbody>
+  </table>
+  {% else %}<p class="muted">None yet.</p>{% endif %}
+  {% if 'programme.update' in perms %}<div><a class="btn" href="/pages/new?parent={{ item.id }}">Add a page under this one</a></div>{% endif %}
+</div>
+
+{{ t.sections_block(item, sections, 'this page', 'The rest of the page') }}
+
+{% if 'programme.publish' in perms %}
+<h2>Delete this page</h2>
+<div class="card stack">
+  {% if delete_blockers %}
+  <p class="muted">It can't be deleted while it has {{ delete_blockers|join(', ') }}. Move them under another page, or delete them first. To take it off the site and keep it, unpublish it instead.</p>
+  {% else %}
+  <p><strong>Delete</strong> is for a page that should not exist. It disappears from the admin and the site; its history is kept. To take it off the site and keep it, unpublish it instead.</p>
+  <div>{{ ui.post_button('/pages/' ~ item.id ~ '/delete', 'Delete this page', 'btn-danger', 'Delete "' ~ item.title ~ '"? It will disappear from the admin and the site.') }}</div>
+  {% endif %}
+</div>
+{% endif %}
+{% endif %}
+{% endif %}
+
+{% if item %}
+{% if tab == 'images' %}{{ t.images_tab(item) }}{% endif %}
+{% if tab == 'people' %}{{ t.people_tab(item) }}{% endif %}
+{% if tab == 'categories' %}{{ t.categories_tab(item) }}{% endif %}
+{% if tab == 'more' %}{{ t.more_tab(item) }}{% endif %}
+{% if tab == 'history' %}{{ t.history_tab(item) }}{% endif %}
+{% endif %}
+</section>
+{% if item %}<aside class="class-side">{{ ui.publish_card('/items/' ~ item.id ~ '/publish', request.url.path ~ ('?' ~ request.url.query if request.url.query else ''), publishing, publish_blockers, videos_not_live, 'this page', india_now) }}</aside>{% endif %}
+</div>
+{% endblock %}

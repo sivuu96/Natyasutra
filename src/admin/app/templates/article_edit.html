@@ -3,7 +3,7 @@
 {% import "_item_tabs.html" as t with context %}
 {% block title %}{{ item.title if item else 'New article' }}{% endblock %}
 {% block content %}
-{% call ui.back() %}<p><a href="/articles">&larr; All articles and pages</a></p>{% endcall %}
+{% call ui.back() %}<p><a href="/articles">&larr; All articles</a></p>{% endcall %}
 <h1>{{ item.title if item else 'Add an article' }}</h1>
 {% if item %}<p class="lead">{{ ui.item_badge(item) }}</p>{{ ui.tabs(base, tabs, tab) }}{% endif %}
 <div class="{{ 'class-layout' if item else '' }}">

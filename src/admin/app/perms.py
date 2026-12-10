@@ -149,7 +149,8 @@ NAV: list[tuple[str, list[NavLink]]] = [
         NavLink("Video gallery", "/video-gallery", VIEW),
     ]),
     ("Content", [
-        NavLink("Articles and pages", "/articles", VIEW),
+        NavLink("Articles", "/articles", VIEW),
+        NavLink("Pages", "/pages", VIEW),
         NavLink("Products", "/products", VIEW),
         NavLink("Collections and projects", "/collections", VIEW),
     ]),
@@ -180,7 +181,7 @@ NAV: list[tuple[str, list[NavLink]]] = [
         NavLink("Visitors", "/insights/visitors", "report.view"),
     ]),
     ("Site", [
-        NavLink("Pages and SEO", "/site/pages", VIEW),
+        NavLink("Site SEO", "/site/pages", VIEW),
         NavLink("Page blocks", "/site", VIEW),
     ]),
     ("Settings", [

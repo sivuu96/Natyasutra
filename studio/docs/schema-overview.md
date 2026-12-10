@@ -29,6 +29,8 @@ Companion documents: `content-model.md` and `auth-rbac.md` (the reasoning behind
 | `032_drop_coupons.sql` | Discounts | 0 | Drops `txn_coupon`, `txn_coupon_item`, `txn_coupon_account` and `txn_order.coupon_id`, after copying any coupons, their items, customers and orders into the discount tables |
 | `033_permission_gaps.sql` | Access | 0 | `customer.email` and `order.mark_paid` (split from `customer.update` and `order.update`), and `entitlement.update`, become sensitive |
 | `034_drop_passwords.sql` | Auth | 0 | Drops `usr_accounts.password_hash` and the `password_reset.initiate` permission: everyone signs in with a code sent to their email |
+| `035_pages.sql` | Content | 1 | `cnt_page`, and the item kind `page`: the site's own long reading in a tree, apart from articles. Brings back the old site's 36 Gita Govinda pages as that tree |
+| `036_drop_page_copies.sql` | Content | 0 | Removes the copies the 6 December fold made (headings, pictures and videos on the 3 long articles, the collection's introduction), the pages' article rows and `cnt_article.parent_item_id` |
 
 Foreign keys that point at a table created in a later file are added by that later file:
 `eng_events` gets its block and slot keys in `010` and its visit and visitor keys in `013`.

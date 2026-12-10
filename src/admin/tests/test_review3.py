@@ -171,7 +171,7 @@ def test_gurus_programmes_and_art_forms_have_seo(db, refs, admin, client):
 
 
 def test_site_pages_have_seo_and_can_be_added_changed_and_taken_off(db, refs, admin, client):
-    assert ">Pages and SEO<" in client.get("/").text
+    assert ">Site SEO<" in client.get("/").text
     page = client.get("/site/pages").text
     token = csrf(page)
     added = client.post("/site/pages/new", data={"csrf_token": token, "name": "Gurus", "path": "Gurus/"},
