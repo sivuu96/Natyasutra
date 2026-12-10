@@ -35,6 +35,9 @@ Companion documents: `content-model.md` and `auth-rbac.md` (the reasoning behind
 | `038_drop_class_extras.sql` | Content | 0 | A class has two categories, art form and programme: removes the old extra category links on classes, calls the dance section's category "Art form", and takes deleted track uploads out of their album |
 | `039_tags_from_keywords.sql` | Content | 0 | The old site's meta keywords as tags (2,560 tags), by old item id, for a database whose old-site copy is gone; only items with no tags get them |
 | `040_drop_sections_into_description.sql` | Content | 0 | One description with headings: the old titled sections (a class's "More about this class", an art form page's Banner text, Mudra and Quote) are added to the end of the description, each title as a heading, and the sections go (364 on 114 items); catalogue_review runs the same file on a fresh load |
+| `041_drop_art_form_leftovers.sql` | Content | 0 | Art form pages: cuts the old Banner text, Mudra and Quote boxes that 040 added (18 pages; 10 left with no text lose their empty description) and makes each bold part title (History, Style, Today) a heading; catalogue_review runs the same file on a fresh load |
+| `042_art_form_quotes.sql` | Content | 1 | `cnt_art_form_quote`: an art form page's quote from each of its artists, with a picture and an order, shown together one artist after another |
+| `043_artist_delete.sql` | Content | 0 | `usr_contributors.deleted_at`: an artist deleted in the admin (only one with no earnings, payouts, bank account, revenue split or sign-in) |
 
 Foreign keys that point at a table created in a later file are added by that later file:
 `eng_events` gets its block and slot keys in `010` and its visit and visitor keys in `013`.

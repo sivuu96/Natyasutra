@@ -16,7 +16,7 @@ from app.web import FormData, flash, int_or_none, not_found, page, posted, redir
 
 router = APIRouter()
 VIEW, EDIT = "programme.view", "programme.update"
-ART_FORM_TABS = {"details": "Details and page text", "images": "Pictures", "classes": "Classes and workshops",
+ART_FORM_TABS = {"details": "Details and page text", "images": "Pictures", "classes": "Live classes",
                  "gurus": "Artists", "history": "History"}
 
 
@@ -74,14 +74,15 @@ def art_form_detail(request: Request, category_id: int, tab: str = "details", q:
                        tags=items.tags_text(db, page_item.id))
     if tab == "classes":
         f = {"q": request.query_params.get("q", ""), "type": request.query_params.get("type", ""),
-             "programme": request.query_params.get("programme", ""), "status": request.query_params.get("status", "")}
+             "programme": request.query_params.get("programme", "")}
         ctx.update(class_filters=f, programme_choices=svc.programmes(db),
-                   classes=svc.classes_of(db, category.id, f["q"], f["type"], int_or_none(f["programme"]), f["status"]),
+                   classes=svc.classes_of(db, category.id, f["q"], f["type"], int_or_none(f["programme"])),
                    any_classes=bool(svc.classes_of(db, category.id)) if any(f.values()) else None)
     if tab == "gurus":
         ctx["gurus"] = svc.gurus_of(db, category.id)
         ctx["GURU_LEVELS"] = people.GURU_LEVELS
         ctx["guru_states"] = {g.id: publishing.of_person(g) for g, _ in ctx["gurus"]}
+        ctx["quotes"] = svc.quotes_of(db, category.id)
     return page(request, "art_form.html", me=me, category=category, item=page_item, tab=tab, tabs=ART_FORM_TABS,
                 base=f"/art-forms/{category.id}", **ctx)
 
@@ -99,6 +100,18 @@ def art_form_save(request: Request, category_id: int, form: FormData = Depends(p
                   me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
     return _art_form_action(request, db, category_id, lambda c: svc.save_art_form(db, me, c, form),
                             lambda changed: "Saved." if changed else "Nothing was changed.")
+
+
+@router.post("/art-forms/{category_id}/quotes/{person_id}")
+def art_form_quote(request: Request, category_id: int, person_id: int, form: FormData = Depends(posted),
+                   me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
+    try:
+        category = svc.get_art_form(db, category_id)
+    except LookupError:
+        raise not_found("art form")
+    return run(request, db, f"/art-forms/{category_id}?tab=gurus#quote-{person_id}",
+               lambda: svc.save_quote(db, me, category, person_id, form),
+               lambda changed: "Quote saved." if changed else "Nothing was changed.")
 
 
 @router.post("/art-forms/{category_id}/page")

@@ -57,6 +57,7 @@ def test_a_new_art_form_gets_its_page_and_can_be_chosen_at_once(db, refs, dance,
 def test_saving_an_art_form_renames_its_page_and_hiding_keeps_it_on_its_classes(db, refs, dance, admin):
     form = artforms.create_art_form(db, admin, "Manipuri")
     cls = make_class(db, admin)
+    cls.status = "published"  # the art form lists only live classes
     db.add(ItemCategory(item_id=cls.id, category_id=form.id, is_primary=True))
     db.commit()
     artforms.save_art_form(db, admin, form, {"label": "Manipuri dance", "slug": "Manipuri Dance!",
@@ -127,9 +128,12 @@ def test_programmes_are_ordered_have_unique_addresses_and_list_their_classes(db,
     cls = make_class(db, admin)
     db.get(Collection, cls.id).level_id = advanced.id
     db.commit()
+    assert artforms.classes_in(db, advanced.id) == []  # not live: not listed or counted
+    assert next(r for r in artforms.programmes(db) if r.level.id == advanced.id).live_classes == 0
+    cls.status = "published"
+    db.commit()
     assert [i.id for i, _, _ in artforms.classes_in(db, advanced.id)] == [cls.id]
-    row = next(r for r in artforms.programmes(db) if r.level.id == advanced.id)
-    assert (row.classes, row.live_classes) == (1, 0)
+    assert next(r for r in artforms.programmes(db) if r.level.id == advanced.id).live_classes == 1
 
 
 def test_a_hidden_programme_stays_on_its_class_and_is_shown_as_hidden(db, refs, admin):

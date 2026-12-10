@@ -210,7 +210,7 @@ def contributors_query(q: str = "", kind: str = "", page: str = "", category_id:
                        now: datetime | None = None):
     """kind: a section's code, 'producer', or 'none' (an artist with no kind yet). page: 'live' or 'not_live'."""
     from app.publishing import india_now
-    stmt = select(Contributor).where(Contributor.merged_into_id.is_(None))
+    stmt = select(Contributor).where(Contributor.merged_into_id.is_(None), Contributor.deleted_at.is_(None))
     if q.strip():
         stmt = stmt.where(Contributor.display_name.like(f"%{q.strip()}%"))
     has_kind = select(ContributorArea.contributor_id).join(DimClassArea, DimClassArea.id == ContributorArea.area_id)
@@ -235,7 +235,7 @@ def kind_counts(db: Session) -> dict[str, int]:
         select(DimClassArea.code, func.count(ContributorArea.contributor_id))
         .join(ContributorArea, ContributorArea.area_id == DimClassArea.id)
         .join(Contributor, Contributor.id == ContributorArea.contributor_id)
-        .where(Contributor.merged_into_id.is_(None)).group_by(DimClassArea.code)).all()}
+        .where(Contributor.merged_into_id.is_(None), Contributor.deleted_at.is_(None)).group_by(DimClassArea.code)).all()}
     for name in (PRODUCER, NOT_SORTED):
         counts[name] = db.execute(select(func.count()).select_from(contributors_query(kind=name).subquery())).scalar()
     counts[""] = db.execute(select(func.count()).select_from(contributors_query().subquery())).scalar()
@@ -248,6 +248,7 @@ def teachers(db: Session, area_id: int | None = None) -> list[Contributor]:
     if area_id:
         kind = kind.where(ContributorArea.area_id == area_id)
     return list(db.execute(select(Contributor).where(Contributor.status == "active", Contributor.merged_into_id.is_(None),
+                                                     Contributor.deleted_at.is_(None),
                                                      Contributor.id.in_(kind))
                            .order_by(Contributor.display_name)).scalars())
 
@@ -262,9 +263,50 @@ def credit_counts(db: Session, ids: list[int]) -> dict[int, int]:
 
 def get_contributor(db: Session, contributor_id: int) -> Contributor:
     person = db.get(Contributor, contributor_id)
-    if person is None:
+    if person is None or person.deleted_at is not None:
         raise LookupError("person")
     return person
+
+
+# ---------- deleting an artist (eighth review, 2026-12-10) ----------
+# Like a class: only one the accounts don't need. Earnings, payouts, bank accounts and revenue splits stay
+# for the books, so an artist with any of them is taken off the site instead (Unpublish). Their class
+# credits are taken off; the row stays (deleted_at) with its history, and leaves every list and the site.
+
+def delete_blockers(db: Session, person: Contributor) -> list[str]:
+    from app.models import Payout, RevenueLine, SplitRuleLine
+
+    def count(model, *where) -> int:
+        return db.execute(select(func.count()).select_from(model).where(*where)).scalar_one()
+    checks = [
+        (count(RevenueLine, RevenueLine.contributor_id == person.id), "earning", "earnings"),
+        (count(Payout, Payout.contributor_id == person.id), "payout", "payouts"),
+        (count(BankAccount, BankAccount.contributor_id == person.id), "bank account", "bank accounts"),
+        (count(SplitRuleLine, SplitRuleLine.contributor_id == person.id), "revenue split", "revenue splits"),
+        (count(ContributorLink, ContributorLink.contributor_id == person.id), "sign-in", "sign-ins"),
+    ]
+    found = [f"{n} {one if n == 1 else many}" for n, one, many in checks if n]
+    if person.is_in_house:
+        found.insert(0, "the platform's own production credit")
+    return found
+
+
+def delete_contributor(db: Session, actor: Account, person: Contributor) -> None:
+    from app.models import ArtFormQuote
+    blockers = delete_blockers(db, person)
+    if blockers:
+        raise ValidationError(f"{person.display_name} can't be deleted: they have {', '.join(blockers)}. "
+                              "Take their page off the site instead (Unpublish); it is kept with its history.")
+    credits = list(db.execute(select(ItemContributor).where(ItemContributor.contributor_id == person.id)).scalars())
+    for credit in credits:
+        db.delete(credit)
+    for quote in db.execute(select(ArtFormQuote).where(ArtFormQuote.contributor_id == person.id)).scalars():
+        db.delete(quote)
+    before = {"status": person.status, "page": person.profile_status, "credits": len(credits)}
+    person.status, person.profile_status, person.deleted_at = "inactive", "draft", datetime.utcnow()
+    audit(db, actor, "contributor.delete", "contributor", person.id, before=before,
+          after={"deleted": True, "name": person.display_name})
+    db.commit()
 
 
 def create_contributor(db: Session, actor: Account, name: str, kind_codes: list[str], producer: bool = False) -> Contributor:
@@ -278,7 +320,7 @@ def create_contributor(db: Session, actor: Account, name: str, kind_codes: list[
     if not producer and not chosen:
         raise ValidationError("Tick at least one kind of artist, or choose Producer.")
     duplicate = db.execute(select(Contributor).where(Contributor.display_name == name,
-                                                     Contributor.merged_into_id.is_(None))).first()
+                                                     Contributor.merged_into_id.is_(None), Contributor.deleted_at.is_(None))).first()
     if duplicate:
         raise ValidationError("Someone with that name already exists. Open them from the list instead, "
                               "and tick another kind there if they are one.")

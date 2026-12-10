@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from sqlalchemy import case, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.artforms import slugify
@@ -30,19 +30,18 @@ DOMAIN = "music"
 @dataclass
 class CategoryRow:
     category: DimCategory
-    albums: int
-    live_albums: int
+    live_albums: int  # on the site now
     children: list["CategoryRow"] = field(default_factory=list)
 
 
-def _album_counts(db: Session) -> dict[int, tuple[int, int]]:
-    rows = db.execute(
-        select(ItemCategory.category_id, func.count(),
-               func.sum(case((Item.status == "published", 1), else_=0)))
+def _album_counts(db: Session) -> dict[int, int]:
+    """category id -> its live albums."""
+    from app import publishing
+    return {cid: int(n or 0) for cid, n in db.execute(
+        select(ItemCategory.category_id, func.count())
         .join(Item, Item.id == ItemCategory.item_id).join(Collection, Collection.item_id == Item.id)
-        .where(Collection.kind == "album", Item.deleted_at.is_(None))
-        .group_by(ItemCategory.category_id)).all()
-    return {cid: (total, int(live or 0)) for cid, total, live in rows}
+        .where(Collection.kind == "album", publishing.live_where())
+        .group_by(ItemCategory.category_id)).all()}
 
 
 def tree(db: Session, hidden: bool = False) -> list[CategoryRow]:
@@ -52,7 +51,7 @@ def tree(db: Session, hidden: bool = False) -> list[CategoryRow]:
         stmt = stmt.where(DimCategory.is_active.is_(True))
     cats = list(db.execute(stmt.order_by(DimCategory.sort_order, DimCategory.id)).scalars())
     counts = _album_counts(db)
-    rows = {c.id: CategoryRow(c, *counts.get(c.id, (0, 0))) for c in cats}
+    rows = {c.id: CategoryRow(c, counts.get(c.id, 0)) for c in cats}
     top = []
     for c in cats:
         if c.parent_id in rows:

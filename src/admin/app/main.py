@@ -92,7 +92,8 @@ def search(request: Request, q: str = "", me: Account = Depends(current_admin), 
             found["classes"], found["items"], media = (catalogue_found["classes"], catalogue_found["others"],
                                                        catalogue_found["media"])
             found["people"] = list(db.execute(select(Contributor).where(Contributor.display_name.like(like),
-                                                                         Contributor.merged_into_id.is_(None))
+                                                                         Contributor.merged_into_id.is_(None),
+                                                                         Contributor.deleted_at.is_(None))
                                               .order_by(Contributor.display_name).limit(20)).scalars())
         if can(request, "customer.view"):
             customers = select(AccountRole.account_id).where(AccountRole.role == "customer")

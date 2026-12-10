@@ -401,7 +401,8 @@ def roles(db: Session) -> list[DimRole]:
 
 
 def contributors(db: Session, types: tuple[str, ...] | None = None) -> list[Contributor]:
-    stmt = select(Contributor).where(Contributor.status == "active", Contributor.merged_into_id.is_(None))
+    stmt = select(Contributor).where(Contributor.status == "active", Contributor.merged_into_id.is_(None),
+                                     Contributor.deleted_at.is_(None))
     if types:
         stmt = stmt.where(Contributor.contributor_type.in_(types))
     return list(db.execute(stmt.order_by(Contributor.display_name)).scalars())
@@ -739,6 +740,18 @@ def delete_item(db: Session, item: Item, actor: Account) -> None:
     log_change(db, item, actor, {"status": (item.status, "archived"), "deleted": (None, "yes")}, action="delete")
     item.status, item.deleted_at = "archived", datetime.utcnow()
     db.commit()
+
+
+def delete_media(db: Session, item: Item, actor: Account) -> None:
+    """Delete a video, track or photo (eighth review, 2026-12-10): only once nothing uses it, so no class,
+    album or gallery loses one by surprise. Never sold, like any item that is deleted."""
+    used = used_in(db, item.id)
+    places = [g.title for g, _, _ in used["groups"]] + [g.title for g, _ in used["as_image"]]
+    if places:
+        shown = ", ".join(places[:5]) + (f" and {len(places) - 5} more" if len(places) > 5 else "")
+        raise ValidationError(f"This can't be deleted while it is used in {shown}. Take it out of "
+                              f"{'them' if len(places) > 1 else 'it'} first.")
+    delete_item(db, item, actor)
 
 
 def free_albums(db: Session, removed: bool | None = False) -> list[Item]:

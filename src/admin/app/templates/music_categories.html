@@ -28,18 +28,18 @@
 
 {% if rows %}
 <table class="table">
-  <thead><tr><th>Category</th><th>Web address</th><th>Albums (live)</th></tr></thead>
+  <thead><tr><th>Category</th><th>Web address</th><th>Live albums</th></tr></thead>
   <tbody>{% for r in rows %}
     <tr class="row-group">
       <td><a href="/music/categories/{{ r.category.id }}"><strong>{{ r.category.label }}</strong></a>{% if not r.category.is_active %} <span class="badge badge-draft">Hidden</span>{% endif %}</td>
       <td>{% if r.category.slug %}{{ r.category.slug }}{% else %}<span class="muted">Not set</span>{% endif %}</td>
-      <td>{% if r.albums %}{{ r.albums }} ({{ r.live_albums }}){% else %}<span class="muted">—</span>{% endif %}</td>
+      <td>{{ r.live_albums or '—' }}</td>
     </tr>
     {% for ch in r.children %}
     <tr>
       <td class="indent">↳ <a href="/music/categories/{{ ch.category.id }}">{{ ch.category.label }}</a>{% if not ch.category.is_active %} <span class="badge badge-draft">Hidden</span>{% endif %}</td>
       <td>{% if ch.category.slug %}{{ ch.category.slug }}{% else %}<span class="muted">Not set</span>{% endif %}</td>
-      <td>{% if ch.albums %}{{ ch.albums }} ({{ ch.live_albums }}){% else %}<span class="muted">—</span>{% endif %}</td>
+      <td>{{ ch.live_albums or '—' }}</td>
     </tr>
     {% endfor %}
   {% endfor %}</tbody>

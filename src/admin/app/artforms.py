@@ -19,13 +19,13 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from sqlalchemy import case, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import items, richtext
+from app import items, publishing, richtext
 from app.content import ValidationError, require_text
 from app.models import (
-    Account, Collection, Contributor, ContributorArea, DimCategory, DimLevel, Item, ItemCategory,
+    Account, ArtFormQuote, Collection, Contributor, ContributorArea, DimCategory, DimLevel, Item, ItemCategory,
 )
 from app.web import audit
 
@@ -43,9 +43,7 @@ def slugify(text: str) -> str:
 class ArtFormRow:
     category: DimCategory
     page: Item | None
-    classes: int
-    live_classes: int
-    workshops: int
+    live_classes: int  # classes, workshops and webinars on the site now
     gurus: int
 
 
@@ -86,18 +84,14 @@ def get_art_form(db: Session, category_id: int) -> DimCategory:
     return category
 
 
-def _class_counts(db: Session, category_ids: list[int]) -> dict[int, tuple[int, int, int]]:
-    """category id -> (classes, live classes, workshops and webinars)."""
-    rows = db.execute(
-        select(ItemCategory.category_id,
-               func.sum(case((Collection.format == "class", 1), else_=0)),
-               func.sum(case(((Collection.format == "class") & (Item.status == "published"), 1), else_=0)),
-               func.sum(case((Collection.format != "class", 1), else_=0)))
+def _class_counts(db: Session, category_ids: list[int]) -> dict[int, int]:
+    """category id -> its live classes, workshops and webinars."""
+    return {cid: int(n or 0) for cid, n in db.execute(
+        select(ItemCategory.category_id, func.count())
         .join(Item, Item.id == ItemCategory.item_id).join(Collection, Collection.item_id == Item.id)
         .where(ItemCategory.category_id.in_(category_ids or [0]), ItemCategory.is_primary.is_(True),
-               Collection.kind == "programme", Item.deleted_at.is_(None), Item.status != "archived")
-        .group_by(ItemCategory.category_id)).all()
-    return {cid: (int(a or 0), int(b or 0), int(c or 0)) for cid, a, b, c in rows}
+               Collection.kind == "programme", publishing.live_where())
+        .group_by(ItemCategory.category_id)).all()}
 
 
 def art_forms(db: Session, hidden: bool = False) -> list[ArtFormRow]:
@@ -109,12 +103,13 @@ def art_forms(db: Session, hidden: bool = False) -> list[ArtFormRow]:
     counts = _class_counts(db, ids)
     gurus = dict(db.execute(select(ContributorArea.main_category_id, func.count())
                             .join(Contributor, Contributor.id == ContributorArea.contributor_id)
-                            .where(ContributorArea.main_category_id.in_(ids or [0]), Contributor.merged_into_id.is_(None))
+                            .where(ContributorArea.main_category_id.in_(ids or [0]), Contributor.merged_into_id.is_(None),
+                                   Contributor.deleted_at.is_(None))
                             .group_by(ContributorArea.main_category_id)).all())
     pages = {cid: item for item, cid in db.execute(
         select(Item, Collection.category_id).join(Collection, Collection.item_id == Item.id)
         .where(Collection.kind == "category", Collection.category_id.in_(ids or [0]), Item.deleted_at.is_(None)))}
-    return [ArtFormRow(c, pages.get(c.id), *counts.get(c.id, (0, 0, 0)), gurus.get(c.id, 0)) for c in cats]
+    return [ArtFormRow(c, pages.get(c.id), counts.get(c.id, 0), gurus.get(c.id, 0)) for c in cats]
 
 
 def hidden_count(db: Session, model) -> int:
@@ -221,25 +216,22 @@ def save_art_form(db: Session, actor: Account, category: DimCategory, form) -> d
     return changed
 
 
-def classes_of(db: Session, category_id: int, q: str = "", format: str = "", level_id: int | None = None,
-               status: str = "") -> list[tuple[Item, Collection, DimLevel | None]]:
-    """Every class, workshop and webinar filed under this art form, live ones first; narrowed by title,
-    type (class, workshop, webinar), programme and status when asked."""
+def classes_of(db: Session, category_id: int, q: str = "", format: str = "",
+               level_id: int | None = None) -> list[tuple[Item, Collection, DimLevel | None]]:
+    """The live classes, workshops and webinars filed under this art form (as on the site); narrowed by
+    title, type (class, workshop, webinar) and programme when asked."""
     where = [ItemCategory.category_id == category_id, ItemCategory.is_primary.is_(True),
-             Collection.kind == "programme", Item.deleted_at.is_(None)]
+             Collection.kind == "programme", publishing.live_where()]
     if q.strip():
         where.append(Item.title.like(f"%{q.strip()}%"))
     if format:
         where.append(Collection.format == format)
     if level_id:
         where.append(Collection.level_id == level_id)
-    if status:
-        where.append(Item.status == status)
     return list(db.execute(
         select(Item, Collection, DimLevel).join(Collection, Collection.item_id == Item.id)
         .join(ItemCategory, ItemCategory.item_id == Item.id).outerjoin(DimLevel, DimLevel.id == Collection.level_id)
-        .where(*where)
-        .order_by(Item.status == "archived", Item.status != "published", Item.title)).all())
+        .where(*where).order_by(Item.title)).all())
 
 
 def gurus_of(db: Session, category_id: int) -> list[tuple[Contributor, str | None]]:
@@ -247,8 +239,64 @@ def gurus_of(db: Session, category_id: int) -> list[tuple[Contributor, str | Non
     return [tuple(r) for r in db.execute(
         select(Contributor, ContributorArea.guru_level)
         .join(ContributorArea, ContributorArea.contributor_id == Contributor.id)
-        .where(ContributorArea.main_category_id == category_id, Contributor.merged_into_id.is_(None))
+        .where(ContributorArea.main_category_id == category_id, Contributor.merged_into_id.is_(None),
+               Contributor.deleted_at.is_(None))
         .order_by(Contributor.display_name)).all()]
+
+
+# ---------- quotes from its artists ----------
+# On the art form's page, a quote and a picture change together, one artist after another (eighth review,
+# 2026-12-10). Each artist whose main art form it is can have one quote here; those without one are not
+# in it. The picture is one set for this art form, or else the artist's profile photo.
+
+def quotes_of(db: Session, category_id: int) -> dict[int, ArtFormQuote]:
+    """artist id -> their quote on this art form's page."""
+    return {q.contributor_id: q for q in db.execute(
+        select(ArtFormQuote).where(ArtFormQuote.category_id == category_id)).scalars()}
+
+
+def shown_quotes(db: Session, category_id: int) -> list[tuple[ArtFormQuote, Contributor]]:
+    """The quotes the page shows, in their order: artists whose main art form it is, not deleted."""
+    return [tuple(r) for r in db.execute(
+        select(ArtFormQuote, Contributor).join(Contributor, Contributor.id == ArtFormQuote.contributor_id)
+        .join(ContributorArea, (ContributorArea.contributor_id == Contributor.id)
+              & (ContributorArea.main_category_id == category_id))
+        .where(ArtFormQuote.category_id == category_id, Contributor.merged_into_id.is_(None),
+               Contributor.deleted_at.is_(None))
+        .order_by(ArtFormQuote.display_order, Contributor.display_name)).all()]
+
+
+def save_quote(db: Session, actor: Account, category: DimCategory, contributor_id: int | None, form) -> bool:
+    """Set, change or (empty quote) take off an artist's quote on this art form's page. True if it changed."""
+    from app.uploads import picture_value
+    if contributor_id not in {g.id for g, _ in gurus_of(db, category.id)}:
+        raise ValidationError(f"Only an artist whose main art form is {category.label} can be quoted on its page.")
+    quote = " ".join(require_text(form.get("quote"), "Quote", 1000, required=False).split())
+    picture = picture_value(form.get("picture"), "The picture")
+    raw_order = (form.get("display_order") or "").strip() or "0"
+    if not raw_order.isdigit() or int(raw_order) > 999:
+        raise ValidationError("The order must be a whole number from 0 to 999.")
+    order = int(raw_order)
+    row = db.get(ArtFormQuote, (category.id, contributor_id))
+    before = {"quote": row.quote_text, "picture": row.picture_key, "order": row.display_order} if row else None
+    if not quote:
+        if row is None:
+            return False
+        db.delete(row)
+        after = None
+    else:
+        if row is None:
+            row = ArtFormQuote(category_id=category.id, contributor_id=contributor_id)
+            db.add(row)
+        row.quote_text, row.picture_key, row.display_order, row.updated_by = quote, picture, order, actor.id
+        after = {"quote": quote, "picture": picture, "order": order}
+    if before == after:
+        db.rollback()
+        return False
+    audit(db, actor, "art_form.quote", "category", category.id, before={"artist": contributor_id, **(before or {})},
+          after={"artist": contributor_id, **(after or {})})
+    db.commit()
+    return True
 
 
 # ---------- programmes ----------
@@ -256,20 +304,18 @@ def gurus_of(db: Session, category_id: int) -> list[tuple[Contributor, str | Non
 @dataclass
 class ProgrammeRow:
     level: DimLevel
-    classes: int
-    live_classes: int
+    live_classes: int  # on the site now
 
 
 def programmes(db: Session, hidden: bool = False) -> list[ProgrammeRow]:
     levels = list(db.execute(select(DimLevel).where(DimLevel.is_active.is_(not hidden))
                              .order_by(DimLevel.sort_order, DimLevel.label)).scalars())
-    counts = {lid: (int(n or 0), int(live or 0)) for lid, n, live in db.execute(
-        select(Collection.level_id, func.count(), func.sum(case((Item.status == "published", 1), else_=0)))
-        .join(Item, Item.id == Collection.item_id)
+    counts = {lid: int(n or 0) for lid, n in db.execute(
+        select(Collection.level_id, func.count()).join(Item, Item.id == Collection.item_id)
         .where(Collection.kind == "programme", Collection.level_id.in_([l.id for l in levels] or [0]),
-               Item.deleted_at.is_(None), Item.status != "archived")
+               publishing.live_where())
         .group_by(Collection.level_id)).all()}
-    return [ProgrammeRow(level, *counts.get(level.id, (0, 0))) for level in levels]
+    return [ProgrammeRow(level, counts.get(level.id, 0)) for level in levels]
 
 
 def get_programme(db: Session, level_id: int) -> DimLevel:
@@ -335,10 +381,11 @@ def save_programme(db: Session, actor: Account, level: DimLevel, form) -> dict:
 
 
 def classes_in(db: Session, level_id: int) -> list[tuple[Item, Collection, DimCategory | None]]:
+    """The programme's live classes, workshops and webinars (as on the site), with their art form."""
     rows = db.execute(
         select(Item, Collection).join(Collection, Collection.item_id == Item.id)
-        .where(Collection.kind == "programme", Collection.level_id == level_id, Item.deleted_at.is_(None))
-        .order_by(Item.status == "archived", Item.status != "published", Item.title)).all()
+        .where(Collection.kind == "programme", Collection.level_id == level_id, publishing.live_where())
+        .order_by(Item.title)).all()
     forms = dict(db.execute(select(ItemCategory.item_id, DimCategory).join(
         DimCategory, DimCategory.id == ItemCategory.category_id).where(
         ItemCategory.item_id.in_([i.id for i, _ in rows] or [0]), ItemCategory.is_primary.is_(True))).all())

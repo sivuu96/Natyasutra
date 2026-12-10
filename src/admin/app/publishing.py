@@ -21,6 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from app.content import ValidationError, log_change
@@ -53,6 +54,14 @@ def state(status: str, published_from: datetime | None = None, published_to: dat
     if published_to is not None and published_to <= now:
         return "ended"
     return "live"
+
+
+def live_where(now: datetime | None = None):
+    """The rule above as a query condition on cnt_item: what the site shows now."""
+    now = now or india_now()
+    return and_(Item.status == "published", Item.deleted_at.is_(None),
+                or_(Item.published_from.is_(None), Item.published_from <= now),
+                or_(Item.published_to.is_(None), Item.published_to > now))
 
 
 @dataclass

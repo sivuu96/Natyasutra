@@ -152,11 +152,10 @@ def test_an_art_forms_classes_can_be_filtered(db, refs, admin, client):
 
     def titles(**filters):
         return [i.title for i, _, _ in artforms.classes_of(db, refs["kathak"], **filters)]
-    assert sorted(titles()) == ["Abhinaya Talk", "Kathak Basics", "Kathak Footwork"]
-    assert titles(q="kathak") == ["Kathak Basics", "Kathak Footwork"]
-    assert titles(format="workshop") == ["Kathak Footwork"]
+    assert titles() == ["Abhinaya Talk", "Kathak Basics"]  # live only: the draft workshop is left out
+    assert titles(q="kathak") == ["Kathak Basics"]
+    assert titles(format="webinar") == ["Abhinaya Talk"]
     assert titles(level_id=refs["level"]) == ["Kathak Basics"]
-    assert titles(status="published") == ["Abhinaya Talk", "Kathak Basics"]
 
     base = f"/art-forms/{refs['kathak']}?tab=classes"
     page = client.get(base + "&type=webinar").text

@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from app import artforms, mailer
 from app.main import app
-from app.models import Collection, DimCategory, ItemCategory, Membership
+from app.models import Collection, DimCategory, Item, ItemCategory, Membership
 from tests.conftest import make_account, make_class, make_video
 
 
@@ -135,6 +135,9 @@ def test_add_a_class_from_an_art_form_starts_with_that_art_form(db, refs, admin,
                                                  "category_id": str(refs["kathak"])}, follow_redirects=False)
     class_id = int(re.search(r"/classes/(\d+)", response.headers["location"]).group(1))
     assert db.query(ItemCategory).filter_by(item_id=class_id, category_id=refs["kathak"], is_primary=True).one()
+    assert artforms.classes_of(db, refs["kathak"]) == []  # a new class is not live yet
+    db.get(Item, class_id).status = "published"
+    db.commit()
     assert [i.id for i, _, _ in artforms.classes_of(db, refs["kathak"])] == [class_id]
 
 

@@ -64,7 +64,8 @@
 15. One description (seventh review, 2026-12-10). The old site's titled sections (a class's "More
    about this class", an art form page's Banner text, Mudra and Quote) are added to the end of the
    item's description, each title as a heading, and the sections go: the same file,
-   ddl/040_drop_sections_into_description.sql, that did it on databases loaded before.
+   ddl/040_drop_sections_into_description.sql, that did it on databases loaded before. Then (eighth
+   review) each art form page's bold part titles become headings: ddl/041_drop_art_form_leftovers.sql.
 4. Published dates. Everything live gets the date it went live on the old site (published_on, or
    added_on where that is all there is). Where the old site has no date, it stays empty and the
    admin shows "date not known": no date is invented.
@@ -498,16 +499,21 @@ def keywords_to_tags(legacy: Connection, target: Connection, counts: Counter) ->
 
 
 SECTIONS_INTO_DESCRIPTION = DDL_DIR / "040_drop_sections_into_description.sql"
+ART_FORM_TEXT = DDL_DIR / "041_drop_art_form_leftovers.sql"
+
+
+def _run_file(target: Connection, path) -> None:
+    for statement in split_statements(path.read_text(encoding="utf-8")):
+        target.execute(text(statement))
 
 
 def sections_into_description(target: Connection, counts: Counter) -> None:
     moved = target.execute(text("SELECT COUNT(*) FROM cnt_content_section s JOIN dim_section_type x "
                                 "ON x.id = s.section_type_id AND x.code = 'extra'")).scalar()
-    if not moved:
-        return
-    for statement in split_statements(SECTIONS_INTO_DESCRIPTION.read_text(encoding="utf-8")):
-        target.execute(text(statement))
-    counts["section_into_description"] += moved
+    if moved:
+        _run_file(target, SECTIONS_INTO_DESCRIPTION)
+        counts["section_into_description"] += moved
+    _run_file(target, ART_FORM_TEXT)  # changes only what is not done yet
 
 
 def _person(target: Connection, table: str, legacy_id: int) -> int | None:

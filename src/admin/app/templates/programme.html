@@ -26,17 +26,16 @@
   {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save</button> {{ ui.save_back() }}</div>{% endif %}
 </form>
 
-<h2>Classes</h2>
-<p class="muted">Classes in {{ level.label }}. Change a class's programme on its Categories tab.</p>
+<h2>Live classes</h2>
+<p class="muted">The classes in {{ level.label }} that are on the site now. Change a class's programme on its Categories tab.</p>
 {% if classes %}
 <table class="table">
-  <thead><tr><th>Title</th><th>Art form</th><th>Type</th><th>Status</th></tr></thead>
+  <thead><tr><th>Title</th><th>Art form</th><th>Type</th></tr></thead>
   <tbody>{% for it, c, form in classes %}
     <tr><td><a href="/classes/{{ it.id }}">{{ it.title }}</a></td>
       <td>{% if form and form.domain == 'dance' and form.parent_id %}<a href="/art-forms/{{ form.id }}">{{ form.label }}</a>{% elif form %}{{ form.label }}{% else %}<span class="muted">—</span>{% endif %}</td>
-      <td>{{ FORMAT_LABELS.get(c.format, c.format) }}</td>
-      <td>{{ ui.item_badge(it) }}</td></tr>
+      <td>{{ FORMAT_LABELS.get(c.format, c.format) }}</td></tr>
   {% endfor %}</tbody>
 </table>
-{% else %}{{ ui.empty('No classes are in this programme yet.') }}{% endif %}
+{% else %}{{ ui.empty('No live classes are in this programme yet.') }}{% endif %}
 {% endblock %}

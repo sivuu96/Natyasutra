@@ -89,12 +89,28 @@ def person_detail(request: Request, person_id: int, tab: str = "profile",
                 profile_fields=svc.profile_fields(), profile_values=values_from(detail["profile"], svc.profile_fields()),
                 all_kinds=svc.kinds(db), main_choices=svc.category_choices(db), GURU_LEVELS=svc.GURU_LEVELS,
                 LEVEL_AREA=svc.LEVEL_AREA, PRODUCER=svc.PRODUCER, artist_kind=svc.kind_label, SOCIAL_TYPES=svc.SOCIAL_TYPES,
-                bank_ready=bank_key_available(), roles={r.id: r.label for r in items.roles(db)}, **detail)
+                bank_ready=bank_key_available(), roles={r.id: r.label for r in items.roles(db)},
+                delete_blockers=svc.delete_blockers(db, person) if tab == "profile" else [], **detail)
 
 
 def _person_action(request, db, person_id, tab, fn, ok, permission_ok=True):
     person = _person(db, person_id)
     return run(request, db, f"/people/{person_id}?tab={tab}", lambda: fn(person), ok)
+
+
+@router.post("/people/{person_id}/delete")
+def person_delete(request: Request, person_id: int, form: FormData = Depends(posted),
+                  me: Account = Depends(require("contributor.update")), db: Session = Depends(get_db)):
+    person = _person(db, person_id)
+    name = person.display_name
+    try:
+        svc.delete_contributor(db, me, person)
+    except ValidationError as exc:
+        db.rollback()
+        flash(request, str(exc), "error")
+        return redirect(f"/people/{person_id}#delete")
+    flash(request, f"{name} has been deleted.")
+    return redirect("/people")
 
 
 @router.post("/people/{person_id}/publish")

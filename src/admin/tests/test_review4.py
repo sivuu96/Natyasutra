@@ -136,7 +136,7 @@ def test_music_categories_are_a_grouped_tree_with_addresses_and_seo(db, refs, ad
     db.commit()
 
     page = client.get("/music/categories").text
-    assert page.index("Classical") < page.index("Veena Recital") and "1 (1)" in page
+    assert page.index("Classical") < page.index("Veena Recital") and "<td>1</td>" in page
     with pytest.raises(ValidationError, match="already there"):
         musiccats.create(db, admin, "veena recital", str(classical.id))
     language = musiccats.create(db, admin, "Language")

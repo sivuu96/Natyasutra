@@ -53,7 +53,22 @@
 </form>
 <p class="muted">"Can be chosen" means they can be picked as a teacher or credited on new work. Whether their page is on the site (Live) is set on the right.</p>
 </section>
-<aside class="class-side">{{ ui.publish_card('/people/' ~ person.id ~ '/publish', '/people/' ~ person.id, publishing, [], [], 'their page', india_now, 'contributor.update', false) }}</aside>
+<aside class="class-side">{{ ui.publish_card('/people/' ~ person.id ~ '/publish', '/people/' ~ person.id, publishing, [], [], 'their page', india_now, 'contributor.update', false) }}
+{% if editable %}
+<div class="card stack" id="delete">
+  <h2>Delete</h2>
+  {% if delete_blockers %}
+  <p class="muted">{{ person.display_name }} can't be deleted: they have {{ delete_blockers|join(', ') }}, which the accounts keep.
+    To take their page off the site, use Unpublish above.</p>
+  {% else %}
+  <p class="muted">Deletes them from the admin and the site{% if credited %}, and takes them off the {{ credited|length }} thing{{ 's' if credited|length != 1 }} they are credited on{% endif %}. Their history is kept.</p>
+  <form method="post" action="/people/{{ person.id }}/delete"
+        onsubmit="return confirm({{ ('Delete ' ~ person.display_name ~ '? This cannot be undone here.')|tojson|forceescape }});">
+    {{ ui.csrf_input() }}<button class="btn-danger" type="submit">Delete this artist</button></form>
+  {% endif %}
+</div>
+{% endif %}
+</aside>
 </div>
 {% endif %}
 

@@ -1114,13 +1114,9 @@ def migrate_category_pages(legacy: Connection, target: Connection, ctx: Context,
                               "tb_category", cid, c.get("meta_title"), c.get("meta_description"),
                               slug_source=c.get("filename") or title, category_id=category)
         add_section(target, item, "description", r.clean_html(c["description"]), 0)
-        extras = [("Banner text", r.clean_html(c["banner_description"])),
-                  ("Mudra", "".join(f"<p>{_text(c[k])}</p>" for k in ("mudra_text1", "mudra_text2") if _text(c[k]))),
-                  ("Quote", r.clean_html(c["quotes"]))]
-        for order, (heading, html) in enumerate((h, x) for h, x in extras if x):
-            target.execute(text(
-                "INSERT INTO cnt_content_section (item_id, section_type_id, title, html_text, display_order) "
-                "VALUES (:i, :t, :h, :x, :o)"), {"i": item, "t": ctx.sections["extra"], "h": heading, "x": html, "o": order})
+        # Not loaded (eighth review, 2026-12-10): banner_description repeats the opening, mudra_text1/2
+        # are the mudra picture's caption ("Mudras / Hand Gestures") and quotes is the site's mission
+        # statement, the same on every page. Quotes on an art form page are now each artist's own.
         for column, role in (("thumb_image", "thumbnail"), ("share_img", "share"), ("detailed_page_image", "banner"),
                              ("mudra_image", "gallery")):
             attach_image(target, ctx, item, role, "category", c[column], f"tb_category.{column}", cid, title)

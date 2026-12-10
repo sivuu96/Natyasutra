@@ -91,6 +91,8 @@ class Contributor(Base):
     published_from: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     # set when this record was merged into another (the old site kept some people twice)
     merged_into_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("usr_contributors.id"), nullable=True)
+    # deleted in the admin (only one with no earnings, payouts, bank account or revenue split): kept, not shown
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     # their share of sales counts as earned from this day (the old site's revenue_from); earlier shares are history
     shares_from: Mapped[date | None] = mapped_column(Date, nullable=True)
     # the platform itself, credited as producer of its own work: never owed a share, not on the site's artists list
@@ -374,6 +376,19 @@ class Latest(Base):
     show_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     added_by: Mapped[int | None] = mapped_column(BigId, ForeignKey("usr_accounts.id"), nullable=True)
     added_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class ArtFormQuote(Base):
+    """An art form page's quote from one of its artists, with the picture shown beside it."""
+    __tablename__ = "cnt_art_form_quote"
+
+    category_id: Mapped[int] = mapped_column(SmallId, ForeignKey("dim_category.id"), primary_key=True)
+    contributor_id: Mapped[int] = mapped_column(BigId, ForeignKey("usr_contributors.id"), primary_key=True)
+    quote_text: Mapped[str] = mapped_column(String(1000))
+    picture_key: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    display_order: Mapped[int] = mapped_column(SmallId, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
+    updated_by: Mapped[int | None] = mapped_column(BigId, ForeignKey("usr_accounts.id"), nullable=True)
 
 
 class SitePage(Base):

@@ -8,11 +8,12 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
 from app import catalogue, content, items
+from app.content import ValidationError
 from app.db import get_db
 from app.forms import parse, values_from
 from app.models import Account
 from app.web import (
-    FormData, not_found, page, paginate, posted, require, run,
+    FormData, flash, not_found, page, paginate, posted, redirect, require, run,
 )
 from app.routes.item_tabs import (
     EDIT, VIEW, publish_context,
@@ -59,3 +60,21 @@ def media_save(request: Request, item_id: int, form: FormData = Depends(posted),
             fields = [f for f in fields if f.name not in ("source", "external_ref")]
         return catalogue.update_media(db, me, item, media, form.get("title"), parse(fields, form))
     return run(request, db, f"/media/{item_id}", save, lambda c: "Saved." if c else "Nothing has changed.")
+
+
+@router.post("/media/{item_id}/delete")
+def media_delete(request: Request, item_id: int, form: FormData = Depends(posted), me: Account = Depends(require(EDIT)),
+                 db: Session = Depends(get_db)):
+    try:
+        item, _ = catalogue.get_media(db, item_id)
+    except LookupError:
+        raise not_found("media item")
+    title = item.title
+    try:
+        items.delete_media(db, item, me)
+    except ValidationError as exc:
+        db.rollback()
+        flash(request, str(exc), "error")
+        return redirect(f"/media/{item_id}#delete")
+    flash(request, f"{title} has been deleted.")
+    return redirect("/media")

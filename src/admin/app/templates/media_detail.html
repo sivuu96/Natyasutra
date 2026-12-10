@@ -34,6 +34,21 @@
   </ul>
   {% else %}<p class="muted">Not used anywhere yet.</p>{% endif %}
   </div>
+  {% if 'programme.update' in perms %}
+  <div class="card stack" id="delete">
+  <h2>Delete</h2>
+  {% if used.groups or used.as_image %}
+  <p class="muted">It can be deleted once it is taken out of everything listed above.</p>
+  {% elif used.sold or used.discounts %}
+  <p class="muted">It can't be deleted: it has {% if used.sold %}{{ used.sold }} order{{ 's' if used.sold != 1 }}{% endif %}{% if used.sold and used.discounts %} and {% endif %}{% if used.discounts %}{{ used.discounts }} discount{{ 's' if used.discounts != 1 }}{% endif %}. Unpublish it instead.</p>
+  {% else %}
+  <p class="muted">Deletes it from the admin and the site. Its history is kept.</p>
+  <form method="post" action="/media/{{ item.id }}/delete"
+        onsubmit="return confirm({{ ('Delete ' ~ item.title ~ '?')|tojson|forceescape }});">
+    {{ ui.csrf_input() }}<button class="btn-danger" type="submit">Delete this {{ label(MEDIA_TYPES, media.media_type)|lower }}</button></form>
+  {% endif %}
+  </div>
+  {% endif %}
 </aside>
 </div>
 {% endblock %}
