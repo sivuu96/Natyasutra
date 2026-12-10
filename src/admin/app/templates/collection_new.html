@@ -23,7 +23,7 @@
   <select id="category_id" name="category_id" required><option value="">Choose</option>
     {% for c in free_forms %}<option value="{{ c.id }}" {% if values.get('category_id') == c.id|string %}selected{% endif %}>{{ c.label }}</option>{% endfor %}
   </select>
-  <p class="hint">Only topics without a page are listed. A dance form gets its page under <a href="/art-forms">Art forms</a>.</p>
+  <p class="hint">Only topics without a page are listed. An art form gets its page under <a href="/art-forms">Art forms</a>.</p>
   {% endif %}
   <div class="actions"><button class="btn-primary" type="submit">Create</button></div>
 </form>

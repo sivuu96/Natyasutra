@@ -91,10 +91,11 @@ def test_a_new_art_form_or_programme_from_the_class_form_comes_back_to_the_class
     cls = make_class(db, admin)
     client = TestClient(app)
     sign_in(client, "anitha@invis.in")
-    page = client.get(f"/classes/{cls.id}?tab=details").text
+    page = client.get(f"/classes/{cls.id}?tab=categories").text
     assert "New art form" in page and ">Programme<" in page
-    token = csrf(client, f"/classes/{cls.id}?tab=details")
-    back = f"/classes/{cls.id}?tab=details"
+    assert "New art form" not in client.get(f"/classes/{cls.id}?tab=details").text  # categories have their own tab
+    token = csrf(client, f"/classes/{cls.id}?tab=categories")
+    back = f"/classes/{cls.id}?tab=categories"
     response = client.post("/art-forms/new", data={"csrf_token": token, "name": "Sattriya", "back": back},
                            follow_redirects=False)
     assert response.headers["location"] == back
@@ -140,6 +141,6 @@ def test_a_hidden_programme_stays_on_its_class_and_is_shown_as_hidden(db, refs, 
     assert all(l.id != level.id for l in svc.class_options(db)["levels"])
     client = TestClient(app)
     sign_in(client, "anitha@invis.in")
-    assert "Beginner (hidden)" in client.get(f"/classes/{cls.id}?tab=details").text
+    assert "Beginner (hidden)" in client.get(f"/classes/{cls.id}?tab=categories").text
     assert "Beginner" in client.get("/programmes?hidden=1").text
     assert db.get(Item, cls.id) is not None

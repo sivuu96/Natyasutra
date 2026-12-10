@@ -80,7 +80,7 @@ def test_artists_are_listed_by_kind_with_their_main_art_form_and_live_page(db, r
     assert "Kathak" in row and "Veteran Guru" in row and "Veena Recital" in row and ">Live<" in row
 
     dance = client.get("/people?kind=dance").text
-    assert "Rajashree Warrier" in dance and "Jayalakshmi" not in dance and "Main dance form" in dance
+    assert "Rajashree Warrier" in dance and "Jayalakshmi" not in dance and "Main art form" in dance
     music = client.get("/people?kind=music").text
     assert "Main music style" in music and "Kathak" not in music  # only the music kind's main category
     assert "Jayalakshmi" not in client.get(f"/people?kind=music&form={refs['kathak']}").text

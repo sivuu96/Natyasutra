@@ -51,7 +51,7 @@
     <option value="none" {% if section == 'none' %}selected{% endif %}>Not in a section</option>
   </select></div>
   {% endif %}
-  <div><label for="category">{{ area.category_label if area else 'Dance form, music style or topic' }}</label>
+  <div><label for="category">{{ area.category_label if area else 'Art form' }}</label>
   <select id="category" name="category"><option value="">Any</option>
     {% for a, cats in category_groups %}<optgroup label="{{ a.label }}">
       {% for c in cats %}<option value="{{ c.id }}" {% if category == c.id|string %}selected{% endif %}>{{ c.label }}</option>{% endfor %}
@@ -71,7 +71,7 @@
   <thead><tr><th>{{ 'Workshop' if workshops else (area.item_noun|capitalize if area else 'Class') }}</th>
     {% if workshops %}<th>Dates</th>{% endif %}
     {% if not workshops and not area %}<th>Section</th>{% endif %}
-    {% if not workshops %}<th>{{ area.category_label if area else 'Category' }}</th>{% endif %}<th>Teacher</th>{% if not workshops %}<th>Published</th>{% endif %}{% if not workshops %}<th>Videos</th>{% endif %}<th>Status</th>{% if not workshops %}<th>Ready?</th>{% endif %}</tr></thead>
+    {% if not workshops %}<th>{{ area.category_label if area else 'Art form' }}</th>{% endif %}<th>Teacher</th>{% if not workshops %}<th>Published</th>{% endif %}{% if not workshops %}<th title="Paid lessons on Vimeo. Free YouTube trailers are not counted.">Vimeo lessons</th>{% endif %}<th>Status</th>{% if not workshops %}<th>Ready?</th>{% endif %}</tr></thead>
   <tbody>
   {% for r in rows %}
     <tr>

@@ -508,7 +508,7 @@ CREATE TABLE cnt_item_tag (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 ```
 
-**Migration.** Split each `tags` value on commas, trim, lowercase, create tags as needed, and link. Meta keywords are dropped (decision 15, option A). Search engines have ignored them for years, and the tag model covers discovery. Before the columns are dropped, the content team checks a sample of keyword lists.
+**Migration.** Split each `tags` value on commas, trim, lowercase, create tags as needed, and link. The old `tags` columns turned out empty. The old meta keywords become the items' tags instead (decision 15, revised 2026-12-10): split on commas, spaces tidied, each tag once per item. They are for the site's own search; no keywords tag is sent to search engines (Google has ignored it since 2009). People, programmes and music categories have no tags, so their keywords stay in the old database.
 
 ---
 
@@ -1255,7 +1255,7 @@ The numbers match the review, so references elsewhere in this document still wor
 | 12 | Article type | Decided | `latest_update` (legacy 1) and `media` (legacy 2). `pgm_type` mapped (`d` sets `related_item_id`). See 12.3 |
 | 13 | Text format | Decided | `html_text` (canonical, sanitised) and `markdown_text` (derived). See 3.8 |
 | 14 | Short fields | Decided | `sub_head_1` and `sub_head_2` go to `cnt_item_subtitle` (3.15). `sub_head` becomes a theme in `dim_category` (`domain = theme`) via `cnt_item_category`. `short_description` stays on `cnt_item` |
-| 15 | Meta keywords | Decided | Dropped. Tags cover discovery. Content team checks a sample first. See 3.10 |
+| 15 | Meta keywords | Decided | Revised 2026-12-10: loaded as tags, for the site's own search; never sent to search engines. See 3.10 |
 | 16 | Category images and `mudra` fields | Decided | Option B: category pages are collections of kind `category`, linked to `dim_category` by `category_id`. See 3.2 and 4.1 |
 | 17 | Status meanings | Decided | `0` private, `1` public, `2` deleted. Mapping in 6.9. Private confirmed as draft and hidden |
 | 18 | Rating type codes | Moved | Engagement (ADR-005) |
@@ -1289,7 +1289,7 @@ The numbers match the review, so references elsewhere in this document still wor
 - **Open:** items with several live packages are a fresh price plus a renewal price, not duplicates. Item 96 has three live rows (148 fresh at 400, 150 and 151 renewal at 200 and 100). Confirm that renewal prices are offered on the site.
 - **Decision 17 (status codes): `0` private, `1` public, `2` deleted.** Recorded. Mapping in 6.9. Private confirmed as draft and hidden.
 - **Decision 16 (category pages): option B.** Recorded. Each category gets a `cnt_collection` row with `kind = category`, linked by `category_id`. The presentation content moves there. `dim_category` stays a taxonomy.
-- **Decision 15 (meta keywords): option A.** Recorded. `meta_keywords` is dropped, and `cnt_tag` covers discovery. `meta_description` stays on `cnt_item`.
+- **Decision 15 (meta keywords): option A, revised 2026-12-10.** No keywords meta tag on the site. The old keywords are loaded into `cnt_tag` (db/catalogue_review.py, step 14), which covers discovery. `meta_description` stays on `cnt_item`.
 - **Decision 14 (short fields): option A for subtitles, option B for themes.** Recorded. `sub_head_1` and `sub_head_2` go to the ordered `cnt_item_subtitle` table. `sub_head` (seven themes) becomes `dim_category` with `domain = theme`, linked through `cnt_item_category`.
 - **Decision 13 (text format): option B, with both columns.** Recorded. `html_text` is canonical and sanitised on write and on output. `markdown_text` is derived from it. HTML is the source of truth, on recommendation.
 - **Decision 12 (article type): option A, labels confirmed.** `latest_update` (legacy 1) and `media` (legacy 2). `pgm_type` mapped: `d` sets `related_item_id`, empty is general news.

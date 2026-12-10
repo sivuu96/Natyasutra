@@ -61,7 +61,7 @@ def ref_lists(db: Session | None = None) -> dict[str, RefList]:
             Field("parent_id", "Inside", "choice", choices=cats),
             Field("description", "Description", "textarea", max=500), order, active],
             help="Beyond Dance topics, product categories and themes. A class section's "
-                 "categories are the ones used for its kind. Dance forms are easier to manage under "
+                 "categories are the ones used for its kind. Art forms are easier to manage under "
                  "Dance > Art forms, with their pages; programmes are under Dance > Programmes; music "
                  "categories under Music > Categories, with their web addresses and search-engine text.",
             order_by=(DimCategory.domain, DimCategory.sort_order, DimCategory.label)),

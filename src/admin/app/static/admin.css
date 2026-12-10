@@ -114,6 +114,7 @@ button:focus-visible, a:focus-visible, .btn:focus-visible { outline: 3px solid #
 .badge-published { background: var(--ok-bg); color: var(--ok); border-color: #b7dfc4; }
 .badge-ready { background: var(--ok-bg); color: var(--ok); border-color: #b7dfc4; }
 .badge-draft { background: #fff7e6; color: #7a4d00; border-color: #f0d9a8; }
+.badge-paid { background: #eef4ff; color: #1d3f8a; border-color: #c6d6f5; }
 .badge-review { background: #eef4ff; color: #1d3f8a; border-color: #c6d6f5; }
 .badge-archived { background: #f1f1f1; color: #555; }
 .badge-live { background: var(--ok-bg); color: var(--ok); border-color: #b7dfc4; }

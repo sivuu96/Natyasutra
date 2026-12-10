@@ -56,7 +56,7 @@ COLLECTION_TYPES: dict[str, CollectionType] = {
                                  intro="Hand-picked groups of classes or other content."),
     "category": CollectionType("category", "Topic page", "Topic pages", "/collections", None, "item",
                                category_domain="culture",
-                               intro="Pages for a topic, such as Ayurveda or Heritage. Dance form pages are under Art forms."),
+                               intro="Pages for a topic, such as Ayurveda or Heritage. Dance art form pages are under Art forms."),
     "video_playlist": CollectionType("video_playlist", "Free video playlist", "Free video playlists", "/playlists",
                                      ("video",), "video",
                                      intro="Free videos on YouTube, in a section such as Dance. No dance class is free: "
@@ -133,6 +133,13 @@ def get_collection(db: Session, item_id: int, ckind: str) -> tuple[Item, Collect
 
 
 _slug_re = re.compile(r"[^a-z0-9]+")
+# A tag's slug keeps letters of any script (Malayalam, Tamil, ...), so two different tags never share
+# one; only spaces and punctuation become hyphens. db/catalogue_review.py makes the same slugs.
+_tag_gap = re.compile(r"[\s\-_/\\.,;:!?'\"()\[\]{}|&+*#@%=<>~`^$]+")
+
+
+def tag_slug(label: str) -> str:
+    return _tag_gap.sub("-", (label or "").lower()).strip("-")[:80] or "tag"
 
 
 def unique_slug(db: Session, kind: str, title: str, exclude_id: int | None = None, empty: str | None = None) -> str:
@@ -389,7 +396,7 @@ def update_more(db: Session, item: Item, actor: Account, form) -> dict:
     if sorted(wanted) != before_tags:
         db.execute(delete(ItemTag).where(ItemTag.item_id == item.id))
         for label in wanted:
-            slug_t = _slug_re.sub("-", label.lower()).strip("-")[:80] or "tag"
+            slug_t = tag_slug(label)
             tag = db.execute(select(Tag).where(Tag.slug == slug_t)).scalar_one_or_none()
             if tag is None:
                 tag = Tag(slug=slug_t, label=label)

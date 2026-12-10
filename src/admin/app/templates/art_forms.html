@@ -5,7 +5,7 @@
 <div class="heading-row">
   <div>
     <h1>Art forms</h1>
-    <p class="lead">The dance forms classes, workshops and artists are filed under. Each has its own page on the
+    <p class="lead">The art forms classes, workshops and artists are filed under. Each has its own page on the
       website, with its text and pictures. Open one to edit it and to see its classes and artists.</p>
   </div>
 </div>
@@ -40,6 +40,6 @@
 </table>
 {% else %}{{ ui.empty('No hidden art forms.' if hidden else 'No art forms yet. Add one above.') }}{% endif %}
 {% if overview and not hidden %}
-<p class="muted">The page that lists all dance forms on the website is <a href="/collections/{{ overview.id }}">{{ overview.title }}</a>.</p>
+<p class="muted">The page that lists all art forms on the website is <a href="/collections/{{ overview.id }}">{{ overview.title }}</a>.</p>
 {% endif %}
 {% endblock %}

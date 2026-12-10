@@ -70,7 +70,7 @@ def test_every_ordered_list_has_both_arrows_and_is_marked_for_dragging(db, world
     sign_in("sudheesh@invis.in")
     page = client.get(f"/classes/{world['class'].id}?tab=videos").text
     assert "data-reorder" in page and 'class="btn move-up"' in page and 'class="btn move-down"' in page
-    assert "disabled" not in page.split("Videos in this class")[1].split("Add a video")[0]
+    assert "disabled" not in page.split('id="lessons"')[1].split("Add a video")[0]
 
 
 # ---------- a class is not a workshop ----------

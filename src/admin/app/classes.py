@@ -27,11 +27,11 @@ from decimal import Decimal
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
-from app.content import (STATUS_LABELS, VISIBILITY_LABELS, ValidationError, log_change, require_choice,
+from app.content import (STATUS_LABELS, VISIBILITY_LABELS, ValidationError, log_change, move_in, require_choice,
                          require_text)
 from app import pricing, richtext
-from app.items import (create_item, description_text, get_collection, link_media, linked_media, move_linked_member,
-                       move_media, new_media_for, next_member_position, sections as items_sections,
+from app.items import (create_item, description_text, get_collection, link_media, linked_media,
+                       move_media, new_media_for, next_member_position, renumber, sections as items_sections,
                        set_description, status_following, unique_slug, unlink_media, unlink_member)
 from app.fmt import inr
 from app.models import (
@@ -123,6 +123,7 @@ class Facts:
     teacher: str | None = None
     teacher_id: int | None = None
     videos: int = 0
+    lessons: int = 0  # paid lessons, on Vimeo: what the class lists count
     live_videos: int = 0
     trailers: int = 0
     has_price: bool = False
@@ -143,15 +144,17 @@ def class_facts(db: Session, ids: list[int]) -> dict[int, Facts]:
             .join(DimRole, DimRole.id == ItemContributor.role_id)
             .where(ItemContributor.item_id.in_(ids), DimRole.code == "primary")):
         facts[item_id].teacher, facts[item_id].teacher_id = name, cid
-    for cid, total, live, trailers in db.execute(
+    for cid, total, live, trailers, lessons in db.execute(
             select(Membership.collection_item_id, func.count(),
                    func.sum(case((Item.status == "published", 1), else_=0)),
-                   func.sum(case((Media.source == "youtube", 1), else_=0)))
+                   func.sum(case((Media.source == "youtube", 1), else_=0)),
+                   func.sum(case((Media.source == "vimeo", 1), else_=0)))
             .join(Item, Item.id == Membership.item_id)
             .join(Media, Media.item_id == Item.id)
             .where(Membership.collection_item_id.in_(ids), Item.kind == "media", Item.deleted_at.is_(None))
             .group_by(Membership.collection_item_id)):
         facts[cid].videos, facts[cid].live_videos, facts[cid].trailers = total, int(live or 0), int(trailers or 0)
+        facts[cid].lessons = int(lessons or 0)
     prices: dict[int, list[Price]] = {}
     for price in db.execute(select(Price).where(Price.item_id.in_(ids), Price.is_active.is_(True))
                             .order_by(Price.price_kind, Price.id)).scalars():
@@ -174,8 +177,8 @@ def class_facts(db: Session, ids: list[int]) -> dict[int, Facts]:
             .where(ContentSection.item_id.in_(ids), DimSectionType.code.in_(("description", "extra")))):
         facts[item_id].has_description = True
     for (item_id,) in db.execute(select(ItemMedia.item_id).where(ItemMedia.item_id.in_(ids),
-                                                                 ItemMedia.role == "cover")):
-        facts[item_id].has_cover = True
+                                                                 ItemMedia.role == "home")):
+        facts[item_id].has_cover = True  # the class thumbnail: the class's picture on its card
     return facts
 
 
@@ -199,8 +202,8 @@ def checks_from(f: Facts, collection: Collection | None = None) -> list[Check]:
               "Add the class's trailer, a YouTube video, on the Videos tab. A class can have several."),
         Check("Has a dollar price", f.has_usd, False,
               "Without a dollar price, customers abroad can't buy this class. Add it on the Pricing tab."),
-        Check("Has a cover image", f.has_cover, False,
-              "Add a cover image on the Images tab."),
+        Check("Has a class thumbnail", f.has_cover, False,
+              "Add the class thumbnail, its picture on cards, on the Images tab."),
     ]
 
 
@@ -288,7 +291,7 @@ def list_classes(db: Session, q: str = "", status: str = "", attention_only: boo
         f = facts[item.id]
         collection = collections.get(item.id)
         missing = missing_for_publish(checks_from(f, collection))
-        row = ClassRow(item=item, teacher=f.teacher, price=f.price, video_count=f.videos,
+        row = ClassRow(item=item, teacher=f.teacher, price=f.price, video_count=f.lessons,
                        ready=not missing, missing=missing, category=categories.get(item.id),
                        collection=collection, area=area_labels.get(collection.area_id) if collection else None,
                        free=item.id in free)
@@ -400,7 +403,7 @@ def create_class(db: Session, actor: Account, title: str, area_id: int | None = 
     category = db.get(DimCategory, category_id) if category_id else None
     if category_id and (category is None or (area and category.domain != area.category_domain)):
         raise ValidationError("That art form is not in this section. Choose the section again, or add the "
-                              "art form later on the class's Details tab.")
+                              "art form later on the class's Categories tab.")
     item = create_item(db, actor, "collection", title, slug=unique_slug(db, "collection", title, empty="class"))
     db.add(Collection(item_id=item.id, kind="programme", area_id=area_id, format=format))
     if category is not None:
@@ -427,23 +430,21 @@ def _set_primary_category(db: Session, item_id: int, category_id: int | None) ->
 
 
 def update_details(db: Session, item: Item, actor: Account, form: dict[str, str]) -> dict:
-    """Validate, apply and log the details tab. Raises ValidationError with a readable message."""
+    """Validate, apply and log the details tab. Raises ValidationError with a readable message.
+    The art form and programme are on the Categories tab (update_categories)."""
     collection = _collection(db, item.id)
     title = require_text(form.get("title"), "Class title", 255)
     short = require_text(form.get("short_description"), "Short description", 500, required=False)
     description = richtext.clean(require_text(form.get("description"), "Description", 40000, required=False))
     visibility = require_choice(form.get("visibility"), VISIBILITY_LABELS, "who can see it")
-    level_id = _optional_int(form.get("level_id"), "programme")
     teacher_id = _optional_int(form.get("teacher_id"), "teacher")
     area_id = _optional_int(form.get("area_id"), "section")
     area = db.get(DimClassArea, area_id) if area_id else None
     if area_id and area is None:
         raise ValidationError("Please choose a section from the list.")
-    category_id = _optional_int(form.get("category_id"), area.category_label.lower() if area else "category")
-    category = db.get(DimCategory, category_id) if category_id else None
-    if category_id and (category is None or (area and category.domain != area.category_domain)):
-        raise ValidationError(f"Please choose a {area.category_label.lower() if area else 'category'} "
-                              f"from {area.label if area else 'the list'}, or leave it empty.")
+    category = _primary_category(db, item.id)
+    # a new section has its own art forms (or styles, or topics): one from the old section no longer fits
+    category_id = category.id if category and not (area and category.domain != area.category_domain) else None
     format = require_choice(form.get("format") or collection.format or "class", FORMAT_LABELS,
                             "class, workshop or webinar")
     mode = form.get("delivery_mode") or None
@@ -457,7 +458,6 @@ def update_details(db: Session, item: Item, actor: Account, form: dict[str, str]
         "title": item.title,
         "short_description": item.short_description or "",
         "visibility": item.visibility,
-        "level": collection.level_id,
         "section": collection.area_id,
         "format": collection.format,
         "attend": collection.delivery_mode,
@@ -469,7 +469,6 @@ def update_details(db: Session, item: Item, actor: Account, form: dict[str, str]
     item.title = title
     item.short_description = short or None
     item.visibility = visibility
-    collection.level_id = level_id
     collection.area_id, collection.format, collection.delivery_mode, collection.venue = area_id, format, mode, venue
     _set_primary_category(db, item.id, category_id)
     _set_primary_teacher(db, item.id, teacher_id)
@@ -480,7 +479,6 @@ def update_details(db: Session, item: Item, actor: Account, form: dict[str, str]
         "title": title,
         "short_description": short,
         "visibility": visibility,
-        "level": level_id,
         "section": area_id,
         "format": format,
         "attend": mode,
@@ -492,6 +490,31 @@ def update_details(db: Session, item: Item, actor: Account, form: dict[str, str]
     changed = {k: (before[k], after[k]) for k in after if (before[k] or None) != (after[k] or None)}
     if "description" in changed:  # the history shows the words, not the formatting
         changed["description"] = tuple(richtext.plain(v) for v in changed["description"])
+    log_change(db, item, actor, changed)
+    db.commit()
+    return changed
+
+
+def update_categories(db: Session, item: Item, actor: Account, form: dict[str, str]) -> dict:
+    """The Categories tab: a class's two categories, its art form (or music category, or topic: what its
+    section calls it) and its programme."""
+    collection = _collection(db, item.id)
+    area = db.get(DimClassArea, collection.area_id) if collection.area_id else None
+    noun = area.category_label.lower() if area else "art form"
+    category_id = _optional_int(form.get("category_id"), noun)
+    category = db.get(DimCategory, category_id) if category_id else None
+    if category_id and (category is None or (area and category.domain != area.category_domain)):
+        raise ValidationError(f"Please choose a {noun} from {area.label if area else 'the list'}, or leave it empty.")
+    level_id = _optional_int(form.get("level_id"), "programme")
+    if level_id and db.get(DimLevel, level_id) is None:
+        raise ValidationError("Please choose a programme from the list.")
+    current = _primary_category(db, item.id)
+    changed = {k: v for k, v in {"category": (current.id if current else None, category_id),
+                                 "level": (collection.level_id, level_id)}.items() if v[0] != v[1]}
+    if "category" in changed:
+        _set_primary_category(db, item.id, category_id)
+    collection.level_id = level_id
+    db.flush()
     log_change(db, item, actor, changed)
     db.commit()
     return changed
@@ -580,7 +603,21 @@ def add_video(db: Session, class_item: Item, video_id: int, actor: Account) -> N
 
 
 def move_video(db: Session, class_item: Item, video_id: int, direction: str, actor: Account) -> None:
-    move_linked_member(db, class_item, actor, video_id, direction, "That video is not in this class.", "video order")
+    """Lessons and trailers are two lists, each in its own order: a video moves among the videos of its
+    own list (direction 'up', 'down' or its place in that list), and the other list stays put."""
+    links = renumber(db, class_item.id)
+    moving = next((link for link in links if link.item_id == video_id), None)
+    if moving is None:
+        raise ValidationError("That video is not in this class.")
+    group = [link for link in links if bool(link.is_preview) == bool(moving.is_preview)]
+    slots = [link.display_order for link in group]
+    index = group.index(moving)
+    target = move_in(group, index, direction, "That video is not in this class.")
+    if target is not None:
+        for slot, link in zip(slots, group):
+            link.display_order = slot
+        log_change(db, class_item, actor, {"trailer order" if moving.is_preview else "lesson order": (index + 1, target + 1)})
+    db.commit()
 
 
 def is_trailer(media: Media) -> bool:

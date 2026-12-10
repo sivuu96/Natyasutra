@@ -54,7 +54,8 @@ def test_an_album_never_sold_can_be_deleted_and_music_is_named_music(db, refs, a
     client = TestClient(app)
     sign_in(client, "anitha@invis.in")
     assert ">Music<" in client.get("/").text
-    assert "Delete this album" in client.get(f"/music/{album.id}").text
+    assert "Delete this album" not in client.get(f"/music/{album.id}").text
+    assert "Delete this album" in client.get(f"/music/{album.id}?tab=more").text
     assert "Add a video" in client.get(f"/music/{album.id}?tab=videos").text
     assert "videos" in items.COLLECTION_TYPES["album"].tabs
     items.delete_item(db, db.get(Item, album.id), admin)

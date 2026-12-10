@@ -49,7 +49,9 @@ def _collection_list(request, db, me, kinds: tuple[str, ...], title: str, path: 
     ids = [i.id for i, _ in paged.rows] or [0]
     from app.models import Membership
     counts = dict(db.execute(select(Membership.collection_item_id, func.count())
-                             .where(Membership.collection_item_id.in_(ids)).group_by(Membership.collection_item_id)).all())
+                             .join(Item, Item.id == Membership.item_id)  # deleted ones are not counted
+                             .where(Membership.collection_item_id.in_(ids), Item.deleted_at.is_(None))
+                             .group_by(Membership.collection_item_id)).all())
     return page(request, "collections_list.html", me=me, paged=paged, counts=counts, q=q, status=status,
                 kind=kind, kinds=kinds, title=title, path=path, types=items.COLLECTION_TYPES, free_count=free_count,
                 latest=latest_only, latest_filter="album" in kinds,
@@ -169,7 +171,7 @@ def _free_back(db: Session, item: Item) -> str:
 def playlist_remove(request: Request, item_id: int, form: FormData = Depends(posted),
                     me: Account = Depends(require(PUBLISH)), db: Session = Depends(get_db)):
     item = _playlist(db, item_id)
-    return run(request, db, f"/playlists/{item_id}?tab=details", lambda: items.archive(db, item, me),
+    return run(request, db, f"/playlists/{item_id}?tab=more", lambda: items.archive(db, item, me),
                "Removed from the site. It is kept, with its videos, under Free > Removed, and can be brought "
                "back by publishing it again.")
 
@@ -184,7 +186,7 @@ def playlist_delete(request: Request, item_id: int, form: FormData = Depends(pos
     except ValidationError as exc:
         db.rollback()
         flash(request, str(exc), "error")
-        return redirect(f"/playlists/{item_id}?tab=details")
+        return redirect(f"/playlists/{item_id}?tab=more")
     flash(request, f"“{title}” has been deleted. Its videos are kept.")
     return redirect(back)
 
@@ -205,7 +207,7 @@ def _collection_detail(request, db, me, item_id, kinds, tab, q):
         raise not_found("item")
     ctype = _ctype(collection.kind)
     tab = tab if tab in ctype.tabs else "details"
-    ctx = tab_context(db, item, tab, q)
+    ctx = tab_context(db, item, tab, q, request.query_params)
     if tab == "members" and collection.kind in galleries.KINDS:
         ctx.update(members=items.members(db, item.id), picture_url=galleries.picture_url,
                    youtube_thumb=galleries.youtube_thumb, typed=request.session.pop("gallery_typed", {}))
@@ -217,8 +219,8 @@ def _collection_detail(request, db, me, item_id, kinds, tab, q):
         if collection.kind in ("collection", "project"):
             from app import pages as pages_svc
             ctx["top_pages"] = pages_svc.pages_of_collection(db, item.id)
-        if collection.kind in ("album", "video_playlist"):
-            ctx["delete_blockers"] = items.delete_blockers(db, item.id)
+    if tab == "more" and collection.kind in ("album", "video_playlist"):
+        ctx["delete_blockers"] = items.delete_blockers(db, item.id)
     if collection.kind == "album":
         ctx["free_album"] = any(a.id == item.id for a in items.free_albums(db, None))
         ctx["latest_state"] = latest.state(db, item)
@@ -275,7 +277,7 @@ def album_video_remove(request: Request, item_id: int, video_id: int, form: Form
 @router.post("/music/{item_id}/remove")
 def album_remove(request: Request, item_id: int, form: FormData = Depends(posted),
                  me: Account = Depends(require(PUBLISH)), db: Session = Depends(get_db)):
-    return _album_action(request, db, item_id, "details", lambda item: items.archive(db, item, me),
+    return _album_action(request, db, item_id, "more", lambda item: items.archive(db, item, me),
                          "Removed from the site. It is kept, with its history, and can be brought back by "
                          "publishing it again.")
 
@@ -293,7 +295,7 @@ def album_delete(request: Request, item_id: int, form: FormData = Depends(posted
     except ValidationError as exc:
         db.rollback()
         flash(request, str(exc), "error")
-        return redirect(f"/music/{item_id}?tab=details")
+        return redirect(f"/music/{item_id}?tab=more")
     flash(request, f"“{title}” has been deleted. Its tracks are kept.")
     return redirect(back)
 

@@ -56,11 +56,17 @@
    for the team. Dance artists marked senior on the old site (tb_guru_basics.sernior_artist) are
    Veteran Gurus, the others Contemporary Gurus. Producers and the old site's "other artists"
    (tb_other_artist: people paid for class music) are given no kind: the team chooses.
+14. Tags (sixth review, 2026-12-10). The old site's meta keywords become each item's tags, for the new
+   site's own search: split on commas, spaces tidied, the same tag once per item, up to 120 characters
+   each. Search engines are not given them (Google has ignored the keywords tag since 2009). Only items
+   with no tags yet get them, so the team's own tags are never undone. People, programmes and music
+   categories have no tags, so their keywords stay in the old database.
 4. Published dates. Everything live gets the date it went live on the old site (published_on, or
    added_on where that is all there is). Where the old site has no date, it stays empty and the
    admin shows "date not known": no date is invented.
 5. Teacher and artist pages. Gurus and music artists that were public on the old site are
-   published, with the date they were added.
+   published, with the date they were added. Not the in-house production credit (Invis), which
+   migrate_legacy_sales.py keeps as a draft.
 
 Safe to run again: each step changes only what is not yet done. Used by migrate_legacy_rest.py at
 the end of the load, and by repair_catalogue_review.py on a database loaded before this existed.
@@ -241,7 +247,7 @@ def publish_people(legacy: Connection, target: Connection, counts: Counter) -> N
             counts["person_page_published"] += target.execute(text(
                 "UPDATE usr_contributors SET profile_status = 'published', published_from = :d "
                 "WHERE legacy_table = :t AND legacy_id = :i AND profile_status = 'draft' "
-                "AND merged_into_id IS NULL"),
+                "AND merged_into_id IS NULL AND is_in_house = 0"),  # Invis, the in-house credit, has no page
                 {"d": r.legacy_datetime(row["added_on"]), "t": table, "i": int(row["id"])}).rowcount
 
 
@@ -442,6 +448,50 @@ PROFILE_FIELDS = ("short_bio", "website", "email", "mobile", "whatsapp", "addres
                   "share_image_key", "portfolio_key", "meta_title", "meta_description")
 
 
+# The same slugs as the admin's tags (admin/app/items.py tag_slug): letters of any script are kept.
+TAG_GAP = re.compile(r"[\s\-_/\\.,;:!?'\"()\[\]{}|&+*#@%=<>~`^$]+")
+# Old tables whose rows are items and that kept meta keywords.
+KEYWORD_TABLES = ("tb_programme", "tb_freeclass", "tb_music_album", "tb_category", "tb_collection", "tb_latest_updates",
+                  "tb_pages", "tb_pgallery", "tb_vgallery", "tb_picture", "tb_product", "tb_video")
+
+
+def keyword_tags(keywords: str | None) -> list[str]:
+    """The tags in an old keywords list, in order: each once (ignoring case), spaces tidied."""
+    tags: list[str] = []
+    seen: set[str] = set()
+    for raw in (keywords or "").split(","):
+        label = re.sub(r"\s+", " ", raw).strip()[:120]
+        slug = TAG_GAP.sub("-", label.lower()).strip("-")[:80]
+        if label and slug and slug not in seen:
+            seen.add(slug)
+            tags.append(label)
+    return tags
+
+
+def keywords_to_tags(legacy: Connection, target: Connection, counts: Counter) -> None:
+    for table in KEYWORD_TABLES:
+        if "meta_keywords" not in _columns(legacy, table):
+            continue
+        for row in _rows(legacy, f"SELECT id, meta_keywords FROM {table} WHERE TRIM(IFNULL(meta_keywords, '')) <> ''"):
+            labels = keyword_tags(row["meta_keywords"])
+            item = _item(target, table, row["id"])
+            if not labels or item is None or target.execute(text("SELECT 1 FROM cnt_item_tag WHERE item_id = :i"),
+                                              {"i": item}).first():
+                continue
+            for label in labels:
+                slug = TAG_GAP.sub("-", label.lower()).strip("-")[:80]
+                tag = target.execute(text("SELECT id FROM cnt_tag WHERE slug = :s"), {"s": slug}).scalar()
+                if tag is None:
+                    # two slugs MySQL compares as the same (case, accents) share the first tag
+                    tag = target.execute(text("INSERT INTO cnt_tag (slug, label) VALUES (:s, :l) "
+                                              "ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)"),
+                                         {"s": slug, "l": label}).lastrowid
+                    counts["tag_made_from_keywords"] += 1
+                counts["item_tag_from_keywords"] += target.execute(text(
+                    "INSERT IGNORE INTO cnt_item_tag (item_id, tag_id) VALUES (:i, :t)"), {"i": item, "t": tag}).rowcount
+            counts["item_tagged_from_keywords"] += 1
+
+
 def _person(target: Connection, table: str, legacy_id: int) -> int | None:
     return target.execute(text("SELECT id FROM usr_contributors WHERE legacy_table = :t AND legacy_id = :i"),
                           {"t": table, "i": legacy_id}).scalar()
@@ -573,4 +623,5 @@ def apply(legacy: Connection, target: Connection) -> Counter:
     seo_from_old_site(legacy, target, counts)
     galleries_and_music(legacy, target, counts)
     artist_kinds(legacy, target, counts)
+    keywords_to_tags(legacy, target, counts)
     return +counts  # only what changed

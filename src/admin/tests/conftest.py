@@ -92,7 +92,7 @@ def seed_reference(db: Session) -> dict:
     guru = Contributor(contributor_type="guru", display_name="Guru Test", status="active")
     from app.models import DimClassArea
     dance = DimClassArea(code="dance", label="Dance classes", short_label="Dance", category_domain="dance",
-                         category_label="Dance form", sort_order=1)
+                         category_label="Art form", sort_order=1)
     music = DimClassArea(code="music", label="Music classes", short_label="Music", category_domain="music",
                          category_label="Music style", sort_order=2)
     db.add_all([primary, co, description, latest, media, level, kathak, guru, dance, music])

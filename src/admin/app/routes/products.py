@@ -65,7 +65,7 @@ def product_detail(request: Request, item_id: int, tab: str = "details", q: str 
     return page(request, "product_detail.html", me=me, item=item, product=product, tab=tab, tabs=PRODUCT_TABS,
                 base=f"/products/{item.id}", fields=fields, values=values_from(product, fields),
                 description=items.description_text(db, item.id), checks=catalogue.product_checks(db, item, product),
-                **publish_context(db, item), **tab_context(db, item, tab, q))
+                **publish_context(db, item), **tab_context(db, item, tab, q, request.query_params))
 
 
 @router.post("/products/{item_id}/details")

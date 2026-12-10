@@ -55,6 +55,14 @@
 
 {{ t.sections_block(item, sections, 'this page', 'The rest of the page') }}
 
+{% endif %}
+{% endif %}
+
+{% if item %}
+{% if tab == 'images' %}{{ t.images_tab(item) }}{% endif %}
+{% if tab == 'people' %}{{ t.people_tab(item) }}{% endif %}
+{% if tab == 'categories' %}{{ t.categories_tab(item) }}{% endif %}
+{% if tab == 'more' %}{% call t.more_tab(item) %}
 {% if 'programme.publish' in perms %}
 <h2>Delete this page</h2>
 <div class="card stack">
@@ -66,14 +74,7 @@
   {% endif %}
 </div>
 {% endif %}
-{% endif %}
-{% endif %}
-
-{% if item %}
-{% if tab == 'images' %}{{ t.images_tab(item) }}{% endif %}
-{% if tab == 'people' %}{{ t.people_tab(item) }}{% endif %}
-{% if tab == 'categories' %}{{ t.categories_tab(item) }}{% endif %}
-{% if tab == 'more' %}{{ t.more_tab(item) }}{% endif %}
+{% endcall %}{% endif %}
 {% if tab == 'history' %}{{ t.history_tab(item) }}{% endif %}
 {% endif %}
 </section>

@@ -144,7 +144,9 @@ def test_free_has_a_removed_list_and_playlists_can_be_removed_and_deleted(db, re
     assert "Adavus on YouTube" in client.get("/free/dance").text
     open_from(client, "/free/dance", "/")
     page = open_from(client, f"/playlists/{playlist.id}", "/free/dance").text
-    assert back_link(page) == ("/free/dance", "Free dance videos") and "Delete this playlist" in page
+    assert back_link(page) == ("/free/dance", "Free dance videos") and "Delete this playlist" not in page
+    page = open_from(client, f"/playlists/{playlist.id}?tab=more", "/free/dance").text
+    assert "Delete this playlist" in page  # out of the way, under More
     here = {"referer": f"http://testserver/playlists/{playlist.id}"}
     client.post(f"/playlists/{playlist.id}/remove", data={"csrf_token": csrf(page)}, headers=here)
     assert "Adavus on YouTube" not in client.get("/free/dance").text

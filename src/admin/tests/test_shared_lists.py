@@ -60,7 +60,7 @@ def test_class_videos_keep_their_own_wording(db, refs, admin):
     svc.remove_video(db, cls, b.id, admin)
     assert [v.id for v in svc.live_videos(db, cls.id)] == [a.id]
     changes = history(db, cls.id)
-    assert {"video order": [2, 1]} in changes and {"videos": ["Pallavi two", None]} in changes
+    assert {"lesson order": [2, 1]} in changes and {"videos": ["Pallavi two", None]} in changes
 
 
 def test_album_tracks_move_and_go(db, refs, admin):
@@ -77,3 +77,20 @@ def test_album_tracks_move_and_go(db, refs, admin):
     assert db.get(Item, two.id).deleted_at is None  # taking it off the album doesn't delete the track
     changes = history(db, album.id)
     assert {"order": [2, 1]} in changes and {"members": ["Thillana in Kadanakuthuhalam", None]} in changes
+
+
+def test_lessons_and_trailers_move_each_in_their_own_list(db, refs, admin):
+    from app.models import Media
+    cls = svc.create_class(db, admin, "Kuchipudi basics", area_id=refs["dance"])
+    l1, t1, l2, t2 = (make_video(db, n) for n in ("Lesson one", "Trailer one", "Lesson two", "Trailer two"))
+    for v in (t1, t2):
+        db.get(Media, v.id).source = "youtube"
+    db.commit()
+    for v in (l1, t1, l2, t2):
+        svc.add_video(db, cls, v.id, admin)
+    svc.move_video(db, cls, l2.id, "up", admin)  # past the trailer, to the top of the lessons
+    assert [v.id for v in svc.live_videos(db, cls.id)] == [l2.id, t1.id, l1.id, t2.id]
+    svc.move_video(db, cls, t2.id, "1", admin)  # dragged to the first place among the trailers
+    assert [v.id for v in svc.live_videos(db, cls.id)] == [l2.id, t2.id, l1.id, t1.id]
+    svc.move_video(db, cls, l2.id, "up", admin)  # already first among the lessons: nothing moves
+    assert [v.id for v in svc.live_videos(db, cls.id)] == [l2.id, t2.id, l1.id, t1.id]

@@ -356,21 +356,13 @@ def migrate_programmes(legacy: Connection, target: Connection, maps: dict,
              "m": int(p["noof_participants"]) if str(p["noof_participants"]).isdigit()
                    and int(p["noof_participants"]) > 0 else None},
         )
-        # Category: the primary dance form. Related category is a non-primary link.
+        # Category: the art form. A class has just two categories, its art form and its programme
+        # (level_id above), as the business decided on 2026-12-10; the old related category and theme
+        # (sub_head: Health, Heritage ...) are not carried.
         cat = maps["category"].get(("tb_category", p["category_id"]))
         if cat:
             target.execute(text("INSERT INTO cnt_item_category (item_id, category_id, is_primary) "
                                 "VALUES (:i, :c, 1)"), {"i": item_id, "c": cat})
-        related = maps["category"].get(("tb_category", p["topic_related_category_id"]))
-        if related and related != cat:
-            target.execute(text("INSERT INTO cnt_item_category (item_id, category_id, is_primary) "
-                                "VALUES (:i, :c, 0)"), {"i": item_id, "c": related})
-        # Theme (sub_head) is a category too.
-        if p["sub_head"] and p["sub_head"] not in ("NULL", ""):
-            theme = maps["category"].get(("theme", p["sub_head"]))
-            if theme:
-                target.execute(text("INSERT INTO cnt_item_category (item_id, category_id, is_primary) "
-                                    "VALUES (:i, :c, 0)"), {"i": item_id, "c": theme})
         # Primary guru.
         guru = guru_map.get(("tb_guru_basics", p["guru_id"])) if p["guru_id"] else None
         if guru:

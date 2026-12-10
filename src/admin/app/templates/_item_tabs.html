@@ -2,15 +2,16 @@
 {% import "_ui.html" as ui with context %}
 
 {% macro images_tab(item) -%}
+{% set roles = image_roles or IMAGE_ROLES %}
 <h2>Images</h2>
-<p class="muted">The cover shows on cards and the item's page. The share image is used when someone shares the link.</p>
+<p class="muted">{% if image_roles %}The class thumbnail is the class's picture on its card, wherever classes are listed.{% else %}The cover shows on cards and the item's page.{% endif %} The share image is used when someone shares the link.</p>
 {% if images %}
 <table class="table">
   <thead><tr><th>Where it shows</th><th>Image</th><th>Description</th><th></th></tr></thead>
   <tbody>
   {% for link, media_item, media in images %}
     <tr>
-      <td>{{ label(IMAGE_ROLES, link.role) }}</td>
+      <td>{{ label(roles, link.role) }}</td>
       <td>{# a stored file shows once it is in storage: an upload, or an old site's file copied (it then has a width) #}
         {% set stored = media.storage_key if media.width else none %}
         {% set seen = media.external_ref or picture_view(stored) %}{% set small = media.external_ref or picture_view(stored, 320) %}
@@ -28,7 +29,7 @@
   {{ ui.csrf_input() }}
   <h3>Add an image</h3>
   <label for="img-role">Where it shows</label>
-  <select id="img-role" name="role">{% for k, v in IMAGE_ROLES.items() if k != 'audio' %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+  <select id="img-role" name="role">{% for k, v in roles.items() if k != 'audio' %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
   <label for="img-url">Image link (https://…){% if uploads_on() %}, or upload one from your computer{% endif %}</label>
   <input id="img-url" name="url" type="url" required {% if uploads_on() %}data-upload{% endif %}>
   <label for="img-alt">Description for people who can't see it</label>
@@ -122,7 +123,10 @@
   <input id="m-tags" name="tags" value="{{ tags }}" maxlength="1000">
   {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save</button> {{ ui.save_back() }}</div>{% endif %}
 </form>
-{% if 'programme.publish' in perms and item.status != 'archived' %}
+{# A page with its own remove and delete card (classes, albums, playlists, pages) passes it with
+   {% call t.more_tab(item) %}...{% endcall %}; it sits here, out of the way of everyday editing. #}
+{% if caller is defined %}{{ caller() }}
+{% elif 'programme.publish' in perms and item.status != 'archived' %}
 <h2>Remove from the site</h2>
 <p class="muted">It is kept, with its history and sales, and can be brought back by publishing it again.</p>
 {{ ui.post_button('/items/' ~ item.id ~ '/archive', 'Remove from the site', 'btn-danger', 'Remove this from the site? It is kept and can be brought back.') }}
@@ -239,7 +243,15 @@
 
 {% macro sales_tab(item) -%}
 <h2>Sales</h2>
-<p class="lead">{{ sales_totals.count }} sold · {{ sales_totals.inr|inr }}{% if sales_totals.usd %} and {{ sales_totals.usd|usd }}{% endif %} before refunds.</p>
+<form method="get" action="{{ request.url.path }}" class="filters">
+  <input type="hidden" name="tab" value="sales">
+  <div><label for="sales-period">Period</label><select id="sales-period" name="period">
+    {% for k, v in sales_periods.items() %}<option value="{{ k }}" {% if sales_preset == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+  <div><label for="sales-from">From (for "Choose dates")</label><input id="sales-from" name="date_from" type="date" value="{{ sales_from }}"></div>
+  <div><label for="sales-to">To</label><input id="sales-to" name="date_to" type="date" value="{{ sales_to }}"></div>
+  <button class="btn-primary" type="submit">Show</button>
+</form>
+<p class="lead">{{ sales_period_label }}: {{ sales_totals.count }} sold · {{ sales_totals.inr|inr }}{% if sales_totals.usd %} and {{ sales_totals.usd|usd }}{% endif %} before refunds.</p>
 {% if sales %}
 <table class="table">
   <thead><tr><th>Date</th><th>Order</th><th>Customer</th><th>New or renewal</th><th>Amount</th><th>Status</th></tr></thead>
@@ -252,12 +264,18 @@
       <td>{{ label(ORDER_STATUS, order.status) }}</td></tr>
   {% endfor %}</tbody>
 </table>
-{% else %}{{ ui.empty('Not sold yet.') }}{% endif %}
+{{ ui.pager(sales_paged) }}
+{% else %}{{ ui.empty('Not sold yet.' if sales_preset == 'all' else 'No sales in this period.') }}{% endif %}
 {%- endmacro %}
 
 {% macro reviews_tab(item) -%}
 <h2>Reviews</h2>
-<p class="lead">{% if rating[0] %}{{ '%.1f'|format(rating[1]) }} out of 5 from {{ rating[0] }} shown reviews.{% else %}No shown reviews yet.{% endif %}</p>
+<div class="two-up">
+  <div class="card"><h3>Average rating on the site</h3>
+    <p class="lead">{% if rating[0] %}★ {{ '%.1f'|format(rating[1]) }} out of 5<br><span class="muted">from {{ rating[0] }} approved review{{ 's' if rating[0] != 1 }}</span>{% else %}Not rated yet<br><span class="muted">No review is approved yet, so the site shows no rating.</span>{% endif %}</p></div>
+  <div class="card"><h3>Waiting for approval</h3>
+    <p class="lead">{% if waiting[0] %}{{ waiting[0] }} review{{ 's' if waiting[0] != 1 }}, ★ {{ '%.1f'|format(waiting[1]) }} on average<br><span class="muted">They count once approved.</span>{% else %}Nothing waiting<br><span class="muted">Every review has been looked at.</span>{% endif %}</p></div>
+</div>
 {% if reviews %}
 <table class="table">
   <thead><tr><th>Date</th><th>Stars</th><th>Review</th><th>Status</th><th></th></tr></thead>

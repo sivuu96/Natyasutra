@@ -60,7 +60,7 @@
 {% if tab == 'classes' %}
 <div class="heading-row"><h2>Classes, workshops and webinars</h2>
   {% if 'programme.update' in perms %}<a class="btn" href="/classes/new?area=dance&amp;category={{ category.id }}">Add a {{ category.label }} class</a>{% endif %}</div>
-<p class="muted">Every class, workshop and webinar with {{ category.label }} as its art form. Set it on the class's Details tab.</p>
+<p class="muted">Every class, workshop and webinar with {{ category.label }} as its art form. Set it on the class's Categories tab.</p>
 {% if classes %}
 <table class="table">
   <thead><tr><th>Title</th><th>Type</th><th>Programme</th><th>Status</th></tr></thead>

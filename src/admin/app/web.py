@@ -60,7 +60,7 @@ templates.env.globals.update(
     TAB_LABELS={
         "details": "Details", "videos": "Videos", "audio": "Audio", "members": "Contents", "pricing": "Pricing", "images": "Images",
         "people": "People", "categories": "Categories", "more": "More", "sales": "Sales", "reviews": "Reviews",
-        "history": "History", "profile": "Profile", "biography": "Biography and links", "forms": "Dance forms",
+        "history": "History", "profile": "Profile", "biography": "Biography and links", "forms": "Art forms",
         "work": "Credited on", "bank": "Bank", "login": "Site login", "orders": "Orders", "access": "Access",
         "activity": "Reviews and feedback", "signins": "Sign-ins",
     },

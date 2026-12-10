@@ -32,7 +32,7 @@
   <select id="area_id" name="area_id" required>
     {% for a in sections %}<option value="{{ a.id }}" {% if area and area.id == a.id %}selected{% endif %}>{{ a.short_label }}{% if not a.is_active %} (not shown in the sidebar){% endif %}</option>{% endfor %}
   </select>
-  <p class="hint">Listed under Free &gt; {{ area.short_label if area else 'its section' }}. The teacher and dance form are on the People and Categories tabs.</p>
+  <p class="hint">Listed under Free &gt; {{ area.short_label if area else 'its section' }}. The teacher and art form are on the People and Categories tabs.</p>
   {% endif %}
   {% if 'programme.update' in perms and not read_only %}<div class="actions"><button class="btn-primary" type="submit">Save details</button> {{ ui.save_back() }}</div>{% endif %}
 </form>
@@ -53,30 +53,6 @@
   <div class="two-up">{{ ui.fields(schedule_fields[:2], schedule_values) }}</div>
   {% if 'programme.update' in perms and not read_only %}<div class="actions"><button class="btn" type="submit">Save dates</button></div>{% endif %}
 </form>
-{% endif %}
-{% if collection.kind in ('album', 'video_playlist') and 'programme.publish' in perms %}
-{% set noun = 'album' if collection.kind == 'album' else 'playlist' %}
-{% set where = 'Free' if collection.kind == 'video_playlist' or free_album else 'Music' %}
-<h2>Remove or delete this {{ noun }}</h2>
-<div class="card stack">
-  {% if item.status != 'archived' %}
-  <p><strong>Remove from the site</strong> hides the {{ noun }} from visitors and moves it to {{ where }} &gt; Removed.
-    It is kept, with its history{{ ' and sales' if noun == 'album' }}, and can be brought back by publishing it again.</p>
-  <div>{{ ui.post_button(ctype.path ~ '/' ~ item.id ~ '/remove', 'Remove from the site', 'btn-danger',
-         'Remove this ' ~ noun ~ ' from the site? It is kept and can be brought back.') }}</div>
-  {% else %}
-  <p>This {{ noun }} is removed from the site. It is listed under {{ where }} &gt; Removed. To bring it back, publish it again.</p>
-  {% endif %}
-  {% if delete_blockers %}
-  <p class="muted">It can't be deleted because it has {{ delete_blockers|join(', ') }}. Removing it keeps those
-    records correct.</p>
-  {% else %}
-  <p><strong>Delete</strong> is for a {{ noun }} that should not exist. Nothing depends on it.
-    It disappears from the admin and the site. Its {{ 'tracks and videos' if noun == 'album' else 'videos' }} are kept.</p>
-  <div>{{ ui.post_button(ctype.path ~ '/' ~ item.id ~ '/delete', 'Delete this ' ~ noun, 'btn-danger',
-         'Delete "' ~ item.title ~ '"? It will disappear from the admin and the site.') }}</div>
-  {% endif %}
-</div>
 {% endif %}
 {% endif %}
 
@@ -117,7 +93,32 @@
 {% if tab == 'images' %}{{ t.images_tab(item) }}{% endif %}
 {% if tab == 'people' %}{{ t.people_tab(item) }}{% endif %}
 {% if tab == 'categories' %}{{ t.categories_tab(item) }}{% endif %}
-{% if tab == 'more' %}{{ t.more_tab(item) }}{% endif %}
+{% if tab == 'more' %}{% call t.more_tab(item) %}
+{% if collection.kind in ('album', 'video_playlist') and 'programme.publish' in perms %}
+{% set noun = 'album' if collection.kind == 'album' else 'playlist' %}
+{% set where = 'Free' if collection.kind == 'video_playlist' or free_album else 'Music' %}
+<h2>Remove or delete this {{ noun }}</h2>
+<div class="card stack">
+  {% if item.status != 'archived' %}
+  <p><strong>Remove from the site</strong> hides the {{ noun }} from visitors and moves it to {{ where }} &gt; Removed.
+    It is kept, with its history{{ ' and sales' if noun == 'album' }}, and can be brought back by publishing it again.</p>
+  <div>{{ ui.post_button(ctype.path ~ '/' ~ item.id ~ '/remove', 'Remove from the site', 'btn-danger',
+         'Remove this ' ~ noun ~ ' from the site? It is kept and can be brought back.') }}</div>
+  {% else %}
+  <p>This {{ noun }} is removed from the site. It is listed under {{ where }} &gt; Removed. To bring it back, publish it again.</p>
+  {% endif %}
+  {% if delete_blockers %}
+  <p class="muted">It can't be deleted because it has {{ delete_blockers|join(', ') }}. Removing it keeps those
+    records correct.</p>
+  {% else %}
+  <p><strong>Delete</strong> is for a {{ noun }} that should not exist. Nothing depends on it.
+    It disappears from the admin and the site. Its {{ 'tracks and videos' if noun == 'album' else 'videos' }} are kept.</p>
+  <div>{{ ui.post_button(ctype.path ~ '/' ~ item.id ~ '/delete', 'Delete this ' ~ noun, 'btn-danger',
+         'Delete "' ~ item.title ~ '"? It will disappear from the admin and the site.') }}</div>
+  {% endif %}
+</div>
+{% endif %}
+{% endcall %}{% endif %}
 {% if tab == 'sales' %}{{ t.sales_tab(item) }}{% endif %}
 {% if tab == 'history' %}{{ t.history_tab(item) }}{% endif %}
 </section>

@@ -44,7 +44,7 @@ def test_class_tabs_render_for_an_admin(db, refs):
     cls = make_class(db, admin)
     make_video(db, "Lesson 1")
     sign_in("anitha@invis.in")
-    for tab, marker in [("details", "Save details"), ("videos", "Videos in this class"),
+    for tab, marker in [("details", "Save details"), ("videos", "Lessons"),
                         ("pricing", "Only a superadmin can change prices"), ("history", "History")]:
         page = client.get(f"/classes/{cls.id}?tab={tab}")
         assert page.status_code == 200 and marker in page.text, tab
@@ -121,23 +121,25 @@ def test_videos_tab_shows_order_lessons_trailers_and_price(db, refs):
     sign_in("anitha@invis.in")
     page = client.get(f"/classes/{cls.id}?tab=videos").text
     assert "Lesson one" in page and "Lesson two" in page
-    assert "Vimeo, paid" in page and "YouTube, free" in page
+    assert "Vimeo · paid" in page and "YouTube · free" in page
     assert "Free preview" not in page
-    assert page.index("Lesson one") < page.index("Lesson two")
+    # two lists: the Vimeo lesson under Lessons, the YouTube video under Trailers
+    assert page.index('id="lessons"') < page.index("Lesson one") < page.index('id="trailers"') < page.index("Lesson two")
     pricing = client.get(f"/classes/{cls.id}?tab=pricing").text
     assert "₹500 for 1 year" in pricing
 
 
-def test_a_class_can_be_removed_or_deleted_from_its_details_tab(db, refs):
+def test_a_class_can_be_removed_or_deleted_from_its_more_tab(db, refs):
     admin = make_account(db, "anitha@invis.in", "admin")
     keep = make_class(db, admin, "Guru's Kathak")
     gone = make_class(db, admin, "Made by mistake")
     sign_in("anitha@invis.in")
-    details = client.get(f"/classes/{keep.id}").text
+    assert "Delete this class" not in client.get(f"/classes/{keep.id}").text  # not on the first tab
+    details = client.get(f"/classes/{keep.id}?tab=more").text
     assert "Remove from the site" in details and "Delete this class" in details
     assert r"confirm(&#34;Delete \&#34;Guru\u0027s Kathak\&#34;? It will" in details  # quotes can't break the script
 
-    token = token_for(f"/classes/{keep.id}")
+    token = token_for(f"/classes/{keep.id}?tab=more")
     response = client.post(f"/classes/{keep.id}/remove", data={"csrf_token": token}, follow_redirects=True)
     assert "Removed from the site" in response.text
     listed = client.get("/classes").text
@@ -231,14 +233,23 @@ def test_details_save_the_section_type_and_how_people_attend(db, refs):
     form = {"title": cls.title, "short_description": "", "description": "", "status": "draft",
             "visibility": "public", "level_id": "", "teacher_id": "", "area_id": str(refs["music"]),
             "format": "workshop", "delivery_mode": "in_person", "venue": "Kochi"}
-    wrong = client.post(f"/classes/{cls.id}/details", data={**form, "category_id": str(refs["kathak"]),
-                        "csrf_token": token_for(f"/classes/{cls.id}")}, follow_redirects=True)
+    client.post(f"/classes/{cls.id}/details", data={**form, "csrf_token": token_for(f"/classes/{cls.id}")})
+    # the art form is on the Categories tab, and must be one of the section's
+    wrong = client.post(f"/classes/{cls.id}/categories", data={"category_id": str(refs["kathak"]), "level_id": "",
+                        "csrf_token": token_for(f"/classes/{cls.id}?tab=categories")}, follow_redirects=True)
     assert "Please choose a music style from Music classes" in wrong.text
-    client.post(f"/classes/{cls.id}/details", data={**form, "category_id": str(vocal.id),
-                "csrf_token": token_for(f"/classes/{cls.id}")})
+    client.post(f"/classes/{cls.id}/categories", data={"category_id": str(vocal.id), "level_id": str(refs["level"]),
+                "csrf_token": token_for(f"/classes/{cls.id}?tab=categories")})
     db.expire_all()
     c = db.get(Collection, cls.id)
     assert (c.area_id, c.format, c.delivery_mode, c.venue) == (refs["music"], "workshop", "in_person", "Kochi")
+    assert c.level_id == refs["level"]
+    from app import classes as svc
+    assert svc._primary_category(db, cls.id).id == vocal.id
+    # saving Details again keeps the categories it no longer shows
+    client.post(f"/classes/{cls.id}/details", data={**form, "csrf_token": token_for(f"/classes/{cls.id}")})
+    db.expire_all()
+    assert db.get(Collection, cls.id).level_id == refs["level"] and svc._primary_category(db, cls.id).id == vocal.id
     assert "Ghazal Workshop" in client.get("/workshops?section=music&mode=in_person").text
 
 

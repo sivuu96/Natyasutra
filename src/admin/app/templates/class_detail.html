@@ -52,46 +52,11 @@
         {% for p in options.teachers %}<option value="{{ p.id }}" {% if teacher and teacher.id == p.id %}selected{% endif %}>{{ p.display_name }}</option>{% endfor %}
         {% if teacher and teacher.id not in options.teachers|map(attribute='id')|list %}<option value="{{ teacher.id }}" selected>{{ teacher.display_name }} (can't be chosen now)</option>{% endif %}
       </select></div>
-    <div class="field"><label for="level_id">Programme</label>
-      <select id="level_id" name="level_id"><option value="">Not chosen yet</option>
-        {% for l in options.levels %}<option value="{{ l.id }}" {% if level and level.id == l.id %}selected{% endif %}>{{ l.label }}</option>{% endfor %}
-        {% if level and not level.is_active %}<option value="{{ level.id }}" selected>{{ level.label }} (hidden)</option>{% endif %}
-      </select>
-      <p class="hint">Such as Beginners or Master Class. <a href="/programmes">All programmes</a></p></div>
-    <div class="field"><label for="category_id">{{ area.category_label if area else 'Dance form, music style or topic' }}</label>
-      <select id="category_id" name="category_id"><option value="">Not chosen yet</option>
-        {% for a, cats in options.grouped_categories %}<optgroup label="{{ a.label }}">
-          {% for c in cats %}<option value="{{ c.id }}" {% if category and category.id == c.id %}selected{% endif %}>{{ c.label }}</option>{% endfor %}
-        </optgroup>{% endfor %}
-        {% if category and not category.is_active %}<option value="{{ category.id }}" selected>{{ category.label }} (hidden)</option>{% endif %}
-      </select>
-      <p class="hint">Choose one from the class's section. <a href="/art-forms">All art forms</a></p></div>
-  </div>
-  <div class="two-up">
     <div class="field"><label for="visibility">Who can see it?</label>
       <select id="visibility" name="visibility">{% for code, text in visibility_labels.items() %}<option value="{{ code }}" {% if item.visibility == code %}selected{% endif %}>{{ text }}</option>{% endfor %}</select></div>
   </div>
   {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save details</button> {{ ui.save_back() }}</div>{% endif %}
 </form>
-{% if 'programme.update' in perms %}
-<details class="card">
-  <summary>The art form or programme you need is not in the list?</summary>
-  <p class="muted">Save your changes above first. A new one can be chosen straight away; you come back here.</p>
-  <div class="two-up">
-    <form method="post" action="/art-forms/new" class="stack">
-      {{ ui.csrf_input() }}<input type="hidden" name="back" value="/classes/{{ item.id }}?tab=details">
-      <label for="new-art-form">New art form</label><input id="new-art-form" name="name" maxlength="120" required placeholder="Manipuri">
-      <div><button class="btn" type="submit">Add the art form</button></div>
-      <p class="hint">Its page on the website starts Not live. Fill it in under Art forms.</p>
-    </form>
-    <form method="post" action="/programmes/new" class="stack">
-      {{ ui.csrf_input() }}<input type="hidden" name="back" value="/classes/{{ item.id }}?tab=details">
-      <label for="new-programme">New programme</label><input id="new-programme" name="name" maxlength="120" required placeholder="Advanced">
-      <div><button class="btn" type="submit">Add the programme</button></div>
-    </form>
-  </div>
-</details>
-{% endif %}
 
 {{ t.sections_block(item, sections) }}
 
@@ -104,38 +69,15 @@
 </form>
 {% endif %}
 
-{% if 'programme.publish' in perms %}
-<h2>Remove or delete this class</h2>
-<div class="card stack">
-  {% if item.status != 'archived' %}
-  <p><strong>Remove from the site</strong> hides the class from visitors and from the class lists (it moves to Removed).
-    It is kept, with its history and sales, and can be brought back by publishing it again.</p>
-  <div>{{ ui.post_button('/classes/' ~ item.id ~ '/remove', 'Remove from the site', 'btn-danger',
-         'Remove this class from the site? It is kept and can be brought back.') }}</div>
-  {% else %}
-  <p>This class is removed from the site. To bring it back, publish it again.</p>
-  {% endif %}
-  {% if delete_blockers %}
-  <p class="muted">It can't be deleted because it has {{ delete_blockers|join(', ') }}. Removing it keeps those
-    records correct.</p>
-  {% else %}
-  <p><strong>Delete</strong> is for a class made by mistake. It has never been sold, so nothing depends on it.
-    It disappears from the admin and the site.</p>
-  <div>{{ ui.post_button('/classes/' ~ item.id ~ '/delete', 'Delete this class', 'btn-danger',
-         'Delete "' ~ item.title ~ '"? It will disappear from the admin and the site.') }}</div>
-  {% endif %}
-</div>
-{% endif %}
 {% endif %}
 
 {% if tab == 'videos' %}
-<h2>Videos in this class</h2>
-<p class="muted">Videos appear to visitors in this order. The class is paid: its lessons are on Vimeo and only buyers can watch them. Its YouTube videos are its trailers, free for anyone. A class can have several trailers.</p>
-{% if videos %}
+{% macro video_rows(rows, empty_text) -%}
+{% if rows %}
 <table class="table">
-  <thead><tr><th>#</th><th>Video</th><th>Type</th><th>Move</th><th></th></tr></thead>
+  <thead><tr><th>#</th><th>Video</th><th>Move</th><th></th></tr></thead>
   <tbody {% if 'programme.update' in perms %}data-reorder{% endif %}>
-  {% for v in videos %}
+  {% for v in rows %}
     <tr>
       <td class="move-num">{{ loop.index }}</td>
       <td>
@@ -145,10 +87,8 @@
           <button class="btn" type="submit">Save</button>
         </form>
         <a class="small" href="/media/{{ v.item.id }}">Its details</a>
+        {% if not v.is_trailer and v.source != 'vimeo' %}<br><span class="badge badge-draft">No video link</span> <span class="muted small">Add its Vimeo link on its details</span>{% endif %}
       </td>
-      <td>{% if v.is_trailer %}<span class="badge badge-ready">Trailer</span> <span class="muted small">YouTube, free</span>
-          {% elif v.source == 'vimeo' %}Lesson <span class="muted small">Vimeo, paid</span>
-          {% else %}<span class="badge badge-draft">No video link</span> <span class="muted small">Add its Vimeo or YouTube link in the library</span>{% endif %}</td>
       <td class="nowrap move-cell">{{ ui.move_buttons('/classes/' ~ item.id ~ '/videos/' ~ v.item.id ~ '/move') }}</td>
       <td>
         <form method="post" action="/classes/{{ item.id }}/videos/{{ v.item.id }}/remove" class="inline"
@@ -161,10 +101,19 @@
   {% endfor %}
   </tbody>
 </table>
-
 {% else %}
-{{ ui.empty('This class has no videos yet. Add one below.') }}
+{{ ui.empty(empty_text) }}
 {% endif %}
+{%- endmacro %}
+{% set lessons = videos|rejectattr('is_trailer')|list %}
+{% set trailers = videos|selectattr('is_trailer')|list %}
+<h2 id="lessons">Lessons <span class="count count-plain">{{ lessons|length }}</span> <span class="badge badge-paid">Vimeo · paid</span></h2>
+<p class="muted">The class itself: only buyers can watch these. They appear to buyers in this order.</p>
+{{ video_rows(lessons, 'No lessons yet. Add a Vimeo link below.') }}
+
+<h2 id="trailers">Trailers <span class="count count-plain">{{ trailers|length }}</span> <span class="badge badge-ready">YouTube · free</span></h2>
+<p class="muted">Free for anyone, to show what the class is like. A class can have several; they appear in this order.</p>
+{{ video_rows(trailers, 'No trailers yet. A YouTube trailer is recommended, not required.') }}
 
 {% if 'programme.update' in perms %}
 <h2>Add a video</h2>
@@ -267,8 +216,74 @@
 {% if tab == 'pricing' %}{% set event = collection.format in ('workshop', 'webinar') %}{{ t.pricing_tab(item, '/classes/' ~ item.id ~ '/pricing', 'this ' ~ format_labels[collection.format]|lower if event else 'this class', event) }}{% endif %}
 {% if tab == 'images' %}{{ t.images_tab(item) }}{% endif %}
 {% if tab == 'people' %}{{ t.people_tab(item) }}{% endif %}
-{% if tab == 'categories' %}{{ t.categories_tab(item) }}{% endif %}
-{% if tab == 'more' %}{{ t.more_tab(item) }}{% endif %}
+{% if tab == 'categories' %}
+<h2>Categories</h2>
+<p class="muted">A {{ area.item_noun if area else 'class' }} has two categories: its {{ (area.category_label if area else 'art form')|lower }} and its programme. They decide where it is listed on the site.</p>
+<form method="post" action="/classes/{{ item.id }}/categories" class="stack card">
+  {{ ui.csrf_input() }}
+  <div class="two-up">
+    <div class="field"><label for="category_id">{{ area.category_label if area else 'Art form' }}</label>
+      <select id="category_id" name="category_id"><option value="">Not chosen yet</option>
+        {% for a, cats in options.grouped_categories %}<optgroup label="{{ a.label }}">
+          {% for c in cats %}<option value="{{ c.id }}" {% if category and category.id == c.id %}selected{% endif %}>{{ c.label }}</option>{% endfor %}
+        </optgroup>{% endfor %}
+        {% if category and not category.is_active %}<option value="{{ category.id }}" selected>{{ category.label }} (hidden)</option>{% endif %}
+      </select>
+      <p class="hint">One from the class's section{% if area %} ({{ area.label }}){% endif %}. <a href="/art-forms">All art forms</a></p></div>
+    <div class="field"><label for="level_id">Programme</label>
+      <select id="level_id" name="level_id"><option value="">Not chosen yet</option>
+        {% for l in options.levels %}<option value="{{ l.id }}" {% if level and level.id == l.id %}selected{% endif %}>{{ l.label }}</option>{% endfor %}
+        {% if level and not level.is_active %}<option value="{{ level.id }}" selected>{{ level.label }} (hidden)</option>{% endif %}
+      </select>
+      <p class="hint">Such as Beginners or Master Class. <a href="/programmes">All programmes</a></p></div>
+  </div>
+  {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save categories</button> {{ ui.save_back() }}</div>{% endif %}
+</form>
+{% if 'programme.update' in perms %}
+<details class="card">
+  <summary>The art form or programme you need is not in the list?</summary>
+  <p class="muted">Save your changes above first. A new one can be chosen straight away; you come back here.</p>
+  <div class="two-up">
+    <form method="post" action="/art-forms/new" class="stack">
+      {{ ui.csrf_input() }}<input type="hidden" name="back" value="/classes/{{ item.id }}?tab=categories">
+      <label for="new-art-form">New art form</label><input id="new-art-form" name="name" maxlength="120" required placeholder="Manipuri">
+      <div><button class="btn" type="submit">Add the art form</button></div>
+      <p class="hint">Its page on the website starts Not live. Fill it in under Art forms.</p>
+    </form>
+    <form method="post" action="/programmes/new" class="stack">
+      {{ ui.csrf_input() }}<input type="hidden" name="back" value="/classes/{{ item.id }}?tab=categories">
+      <label for="new-programme">New programme</label><input id="new-programme" name="name" maxlength="120" required placeholder="Advanced">
+      <div><button class="btn" type="submit">Add the programme</button></div>
+    </form>
+  </div>
+</details>
+{% endif %}
+{% endif %}
+
+{% if tab == 'more' %}{% call t.more_tab(item) %}
+{% if 'programme.publish' in perms %}
+<h2>Remove or delete this class</h2>
+<div class="card stack">
+  {% if item.status != 'archived' %}
+  <p><strong>Remove from the site</strong> hides the class from visitors and from the class lists (it moves to Removed).
+    It is kept, with its history and sales, and can be brought back by publishing it again.</p>
+  <div>{{ ui.post_button('/classes/' ~ item.id ~ '/remove', 'Remove from the site', 'btn-danger',
+         'Remove this class from the site? It is kept and can be brought back.') }}</div>
+  {% else %}
+  <p>This class is removed from the site. To bring it back, publish it again.</p>
+  {% endif %}
+  {% if delete_blockers %}
+  <p class="muted">It can't be deleted because it has {{ delete_blockers|join(', ') }}. Removing it keeps those
+    records correct.</p>
+  {% else %}
+  <p><strong>Delete</strong> is for a class made by mistake. It has never been sold, so nothing depends on it.
+    It disappears from the admin and the site.</p>
+  <div>{{ ui.post_button('/classes/' ~ item.id ~ '/delete', 'Delete this class', 'btn-danger',
+         'Delete "' ~ item.title ~ '"? It will disappear from the admin and the site.') }}</div>
+  {% endif %}
+</div>
+{% endif %}
+{% endcall %}{% endif %}
 {% if tab == 'sales' %}{{ t.sales_tab(item) }}{% endif %}
 {% if tab == 'reviews' %}{{ t.reviews_tab(item) }}{% endif %}
 {% if tab == 'history' %}{{ t.history_tab(item) }}{% endif %}

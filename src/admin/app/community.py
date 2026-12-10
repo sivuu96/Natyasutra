@@ -46,9 +46,11 @@ def review_counts(db: Session) -> dict[str, int]:
     return counts
 
 
-def rating_summary(db: Session, item_id: int) -> tuple[int, float | None]:
+def rating_summary(db: Session, item_id: int, status: str = "approved") -> tuple[int, float | None]:
+    """(how many, their average rating) of the item's shown reviews in this state: 'approved' (what the
+    site shows) or 'pending' (waiting for approval)."""
     count, average = db.execute(select(func.count(), func.avg(RatingReview.rating)).where(
-        RatingReview.item_id == item_id, RatingReview.moderation_status == "approved",
+        RatingReview.item_id == item_id, RatingReview.moderation_status == status,
         RatingReview.deleted_at.is_(None))).one()
     return count, (float(average) if average is not None else None)
 

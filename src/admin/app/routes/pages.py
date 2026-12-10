@@ -101,6 +101,6 @@ def page_delete(request: Request, item_id: int, me: Account = Depends(require(PU
     except ValidationError as exc:
         db.rollback()
         flash(request, str(exc), "error")
-        return redirect(f"/pages/{item_id}")
+        return redirect(f"/pages/{item_id}?tab=more")
     flash(request, f'"{item.title}" is deleted.')
     return redirect(f"/pages/{parent}" if parent else "/pages")

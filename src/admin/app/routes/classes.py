@@ -193,7 +193,7 @@ def class_detail(request: Request, item_id: int, tab: str = "details", q: str = 
     except LookupError:
         raise not_found("class")
     tab = tab if tab in CLASS_TABS else "details"
-    extra = tab_context(db, detail["item"], tab, q)
+    extra = tab_context(db, detail["item"], tab, q, request.query_params)
     if tab == "videos":
         source = int_or_none(from_class)
         extra["other_classes"] = classes_svc.other_classes(db, item_id)
@@ -201,7 +201,7 @@ def class_detail(request: Request, item_id: int, tab: str = "details", q: str = 
         extra["from_videos"] = classes_svc.live_videos(db, source) if extra["from_class"] else []
     if tab == "history":
         extra["history"] = content.recent_changes(db, limit=60, item_id=item_id)
-    if tab == "details":
+    if tab == "more":
         extra["delete_blockers"] = items.delete_blockers(db, item_id)
     if tab == "audio":
         extra.update(addable_audio=classes_svc.addable_audio(db, item_id, q), audio_q=q,
@@ -231,10 +231,17 @@ def class_save_details(request: Request, item_id: int, form: FormData = Depends(
     return _class_action(request, db, item_id, "details", save, "Saved.")
 
 
+@router.post("/classes/{item_id}/categories")
+def class_save_categories(request: Request, item_id: int, form: FormData = Depends(posted),
+                          me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
+    return _class_action(request, db, item_id, "categories",
+                         lambda item: classes_svc.update_categories(db, item, me, form), "Saved.")
+
+
 @router.post("/classes/{item_id}/remove")
 def class_remove(request: Request, item_id: int, form: FormData = Depends(posted),
                  me: Account = Depends(require(PUBLISH)), db: Session = Depends(get_db)):
-    return _class_action(request, db, item_id, "details", lambda item: items.archive(db, item, me),
+    return _class_action(request, db, item_id, "more", lambda item: items.archive(db, item, me),
                          "Removed from the site. It is kept, with its history, and can be brought back "
                          "by publishing it again.")
 
@@ -257,7 +264,7 @@ def class_delete(request: Request, item_id: int, form: FormData = Depends(posted
     except ValidationError as exc:
         db.rollback()
         flash(request, str(exc), "error")
-        return redirect(f"/classes/{item_id}?tab=details")
+        return redirect(f"/classes/{item_id}?tab=more")
     flash(request, f"“{title}” has been deleted.")
     return redirect(back)
 

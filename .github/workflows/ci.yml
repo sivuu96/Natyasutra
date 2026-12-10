@@ -122,7 +122,8 @@ jobs:
                       "gallery_order_from_old_site", "gallery_reel_link_from_old_site",
                       "music_category_address_from_old_site", "music_category_seo_from_old_site",
                       "people_merged", "dance_artists_from_old_site", "music_artists_from_old_site",
-                      "culture_artists_from_old_site", "veteran_gurus_from_old_site"):
+                      "culture_artists_from_old_site", "veteran_gurus_from_old_site",
+                      "item_tagged_from_keywords", "track_deleted_not_in_album"):
               assert counts.get(key), f"the second load loaded no {key}"
           PY
           # It must refuse to run twice.

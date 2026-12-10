@@ -5,6 +5,8 @@ products, articles, media) are in their own file and use the helpers here."""
 from __future__ import annotations
 
 
+from datetime import date, datetime, timedelta
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -16,7 +18,7 @@ from app.db import get_db
 from app.forms import Field, parse
 from app.models import Account, Collection, Item, Order, OrderItem, RatingReview
 from app.web import (
-    FormData, int_or_none, not_found, posted, redirect, require, run,
+    FormData, int_or_none, not_found, paginate, posted, redirect, require, run,
 )
 
 router = APIRouter()
@@ -30,10 +32,51 @@ def typed(form) -> dict:
 
 # ---------- shared tabs ----------
 
-def tab_context(db: Session, item: Item, tab: str, q: str = "") -> dict:
+# The periods an item's Sales tab can show. The financial year starts on 1 April (India).
+SALES_PERIODS = {"all": "All time", "30d": "Last 30 days", "1y": "Last 1 year", "2y": "Last 2 years",
+                 "fy": "This financial year", "custom": "Choose dates"}
+
+
+def _day(value) -> date | None:
+    try:
+        return date.fromisoformat((value or "").strip())
+    except ValueError:
+        return None
+
+
+def sales_period(preset: str, date_from: str = "", date_to: str = "", today: date | None = None):
+    """(start, end, label) for the Sales tab: end is exclusive; None means no limit on that side."""
+    today = today or datetime.utcnow().date()
+    as_dt = lambda d: datetime.combine(d, datetime.min.time())  # noqa: E731
+    tomorrow = as_dt(today + timedelta(days=1))
+    if preset == "30d":
+        return as_dt(today - timedelta(days=29)), tomorrow, SALES_PERIODS[preset]
+    if preset in ("1y", "2y"):
+        years = 1 if preset == "1y" else 2
+        try:
+            start = today.replace(year=today.year - years)
+        except ValueError:  # 29 February
+            start = today.replace(year=today.year - years, day=28)
+        return as_dt(start + timedelta(days=1)), tomorrow, SALES_PERIODS[preset]
+    if preset == "fy":
+        first = date(today.year if today.month >= 4 else today.year - 1, 4, 1)
+        return as_dt(first), tomorrow, f"Financial year {first.year}–{str(first.year + 1)[-2:]}"
+    if preset == "custom":
+        start, end = _day(date_from), _day(date_to)
+        if start and end and end >= start:
+            return as_dt(start), as_dt(end + timedelta(days=1)), f"{start:%d %b %Y} – {end:%d %b %Y}"
+    return None, None, SALES_PERIODS["all"]
+
+
+def tab_context(db: Session, item: Item, tab: str, q: str = "", query=None) -> dict:
+    """query: the page's other query values (the Sales tab's period and page)."""
+    query = query or {}
     ctx: dict = {}
     if tab == "images":
-        ctx.update(images=items.images(db, item.id))
+        from app.fmt import CLASS_IMAGE_ROLES
+        collection = db.get(Collection, item.id) if item.kind == "collection" else None
+        ctx.update(images=items.images(db, item.id),
+                   image_roles=CLASS_IMAGE_ROLES if collection and collection.kind == "programme" else None)
     elif tab == "people":
         people_list = items.contributors(db)
         ctx.update(credits=items.credits(db, item.id), roles=items.roles(db), all_people=people_list,
@@ -48,20 +91,26 @@ def tab_context(db: Session, item: Item, tab: str, q: str = "") -> dict:
         ctx.update(prices=pricing.active_prices(db, item.id), price_history=pricing.price_history(db, item.id),
                    price_summary=pricing.price_summary(db, item.id), PERIOD_UNITS=pricing.PERIOD_UNITS)
     elif tab == "sales":
-        rows = [tuple(r) for r in db.execute(
-            select(OrderItem, Order, Account).join(Order, Order.id == OrderItem.order_id)
-            .join(Account, Account.id == Order.account_id)
-            .where(OrderItem.item_id == item.id, Order.status.in_(("paid", "refunded")))
-            .order_by(Order.created_at.desc()).limit(100)).all()]
+        preset = query.get("period") or "all"
+        preset = preset if preset in SALES_PERIODS else "all"
+        start, end, period_label = sales_period(preset, query.get("date_from", ""), query.get("date_to", ""))
+        where = [OrderItem.item_id == item.id, Order.status.in_(("paid", "refunded"))]
+        if start is not None:
+            where += [Order.created_at >= start, Order.created_at < end]
+        paged = paginate(db, select(OrderItem, Order, Account).join(Order, Order.id == OrderItem.order_id)
+                         .join(Account, Account.id == Order.account_id).where(*where)
+                         .order_by(Order.created_at.desc(), Order.id.desc()), query.get("p"), scalars=False)
         totals = db.execute(select(func.count(), func.sum(OrderItem.line_total_inr), func.sum(OrderItem.line_total_usd))
-                            .join(Order, Order.id == OrderItem.order_id)
-                            .where(OrderItem.item_id == item.id, Order.status.in_(("paid", "refunded")))).one()
-        ctx.update(sales=rows, sales_totals={"count": totals[0], "inr": totals[1] or 0, "usd": totals[2] or 0})
+                            .join(Order, Order.id == OrderItem.order_id).where(*where)).one()
+        ctx.update(sales=[tuple(r) for r in paged.rows], sales_paged=paged, sales_periods=SALES_PERIODS,
+                   sales_preset=preset, sales_period_label=period_label,
+                   sales_from=query.get("date_from", ""), sales_to=query.get("date_to", ""),
+                   sales_totals={"count": totals[0], "inr": totals[1] or 0, "usd": totals[2] or 0})
     elif tab == "reviews":
         ctx.update(reviews=[tuple(r) for r in db.execute(
             select(RatingReview, Account).join(Account, Account.id == RatingReview.account_id)
             .where(RatingReview.item_id == item.id).order_by(RatingReview.created_at.desc()).limit(100)).all()],
-            rating=community.rating_summary(db, item.id))
+            rating=community.rating_summary(db, item.id), waiting=community.rating_summary(db, item.id, "pending"))
     return ctx
 
 

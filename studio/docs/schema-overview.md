@@ -32,6 +32,7 @@ Companion documents: `content-model.md` and `auth-rbac.md` (the reasoning behind
 | `035_pages.sql` | Content | 1 | `cnt_page`, and the item kind `page`: the site's own long reading in a tree, apart from articles. Brings back the old site's 36 Gita Govinda pages as that tree |
 | `036_drop_page_copies.sql` | Content | 0 | Removes the copies the 6 December fold made (headings, pictures and videos on the 3 long articles, the collection's introduction), the pages' article rows and `cnt_article.parent_item_id` |
 | `037_drop_collection_share_copy.sql` | Content | 0 | Removes the Gita Govinda collection's share picture, a copy of the Epic page's made by the fold |
+| `038_drop_class_extras.sql` | Content | 0 | A class has two categories, art form and programme: removes the old extra category links on classes, calls the dance section's category "Art form", and takes deleted track uploads out of their album |
 
 Foreign keys that point at a table created in a later file are added by that later file:
 `eng_events` gets its block and slot keys in `010` and its visit and visitor keys in `013`.

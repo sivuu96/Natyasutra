@@ -522,6 +522,9 @@ def migrate_music(legacy: Connection, target: Connection, ctx: Context, rep: Rep
         title = _text(t["title"], 255) or f"Track {t['id']}"
         track = new_media(target, ctx, "track", "upload", title, t["status"], "tb_music_track", t["id"],
                           storage_key=_file_key("music", t["track_file"]))
+        if r.item_status(t["status"])[2]:  # a deleted upload (often one of many re-uploads) is not in the album
+            rep.counts["track_deleted_not_in_album"] += 1
+            continue
         add_member(target, album, track, t["id"], preview=t["trailer"] == "y")
         rep.counts["track"] += 1
     rep.flag("tb_music_track", None, "track files are still on the old server (storage keys legacy/music/...). "
