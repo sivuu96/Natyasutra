@@ -165,6 +165,7 @@ def save_art_form(db: Session, actor: Account, category: DimCategory, form) -> d
                   Field("description", "Full description", "textarea", max=20000),
                   Field("meta_title", "Title for search engines", max=255),
                   Field("meta_description", "Description for search engines", "textarea", max=500),
+                  Field("tags", "Tags", max=1000),
                   Field("sort_order", "Order in lists", "int", min=0, max=9999),
                   Field("is_active", "Can be chosen", "bool")], form)
     label = data["label"]
@@ -203,6 +204,10 @@ def save_art_form(db: Session, actor: Account, category: DimCategory, form) -> d
             if (getattr(page, key) or None) != value:
                 page_changes[key] = (getattr(page, key), value)
                 setattr(page, key, value)
+        if "tags" in form:  # the box is shown only with a page
+            tag_change = items.set_tags(db, page, data["tags"])
+            if tag_change:
+                page_changes["tags"] = tag_change
         before, description = items.description_text(db, page.id), richtext.clean(data["description"])
         if before != description:
             items.set_description(db, page.id, description)
@@ -216,13 +221,24 @@ def save_art_form(db: Session, actor: Account, category: DimCategory, form) -> d
     return changed
 
 
-def classes_of(db: Session, category_id: int) -> list[tuple[Item, Collection, DimLevel | None]]:
-    """Every class, workshop and webinar filed under this art form, newest first."""
+def classes_of(db: Session, category_id: int, q: str = "", format: str = "", level_id: int | None = None,
+               status: str = "") -> list[tuple[Item, Collection, DimLevel | None]]:
+    """Every class, workshop and webinar filed under this art form, live ones first; narrowed by title,
+    type (class, workshop, webinar), programme and status when asked."""
+    where = [ItemCategory.category_id == category_id, ItemCategory.is_primary.is_(True),
+             Collection.kind == "programme", Item.deleted_at.is_(None)]
+    if q.strip():
+        where.append(Item.title.like(f"%{q.strip()}%"))
+    if format:
+        where.append(Collection.format == format)
+    if level_id:
+        where.append(Collection.level_id == level_id)
+    if status:
+        where.append(Item.status == status)
     return list(db.execute(
         select(Item, Collection, DimLevel).join(Collection, Collection.item_id == Item.id)
         .join(ItemCategory, ItemCategory.item_id == Item.id).outerjoin(DimLevel, DimLevel.id == Collection.level_id)
-        .where(ItemCategory.category_id == category_id, ItemCategory.is_primary.is_(True),
-               Collection.kind == "programme", Item.deleted_at.is_(None))
+        .where(*where)
         .order_by(Item.status == "archived", Item.status != "published", Item.title)).all())
 
 

@@ -7,7 +7,7 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import composer, customer_sessions, perms, sales, sitepages
+from app import composer, customer_sessions, latest, perms, sales, sitepages
 from app import settings_svc as svc
 from app.content import ValidationError
 from app.db import get_db
@@ -152,7 +152,8 @@ def _spec(request: Request, db: Session, name: str) -> svc.RefList:
 @router.get("/settings/lists", response_class=HTMLResponse)
 def lists_home(request: Request, me: Account = Depends(require("settings.manage")), db: Session = Depends(get_db)):
     return page(request, "lists.html", me=me, specs=svc.ref_lists(), counts=svc.list_counts(db),
-                checkout_hours=sales.checkout_hours(db), one_device=customer_sessions.one_device(db))
+                checkout_hours=sales.checkout_hours(db), one_device=customer_sessions.one_device(db),
+                latest_max=latest.max_shown(db))
 
 
 @router.post("/settings/one-device")
@@ -163,6 +164,19 @@ def one_device_save(request: Request, form: FormData = Depends(posted),
     flash(request, "Saved. " + ("A customer can be signed in on one machine at a time." if on
                                 else "Customers can be signed in on several machines."))
     return redirect("/settings/lists#signin")
+
+
+@router.post("/settings/latest-max")
+def latest_max_save(request: Request, form: FormData = Depends(posted),
+                    me: Account = Depends(require("settings.manage")), db: Session = Depends(get_db)):
+    try:
+        latest.set_max_shown(db, me, int_or_none(form.get("max")))
+    except ValidationError as exc:
+        db.rollback()
+        flash(request, str(exc), "error")
+        return redirect("/settings/lists#latest")
+    flash(request, "Saved.")
+    return redirect("/settings/lists#latest")
 
 
 @router.post("/settings/checkout-hours")

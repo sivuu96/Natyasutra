@@ -31,7 +31,7 @@ from app.content import (STATUS_LABELS, VISIBILITY_LABELS, ValidationError, log_
                          require_text)
 from app import pricing, richtext
 from app.items import (create_item, description_text, get_collection, link_media, linked_media,
-                       move_media, new_media_for, next_member_position, renumber, sections as items_sections,
+                       move_media, new_media_for, next_member_position, renumber,
                        set_description, status_following, unique_slug, unlink_media, unlink_member)
 from app.fmt import inr
 from app.models import (
@@ -174,7 +174,7 @@ def class_facts(db: Session, ids: list[int]) -> dict[int, Facts]:
         facts[item_id].has_description = bool((short or "").strip())
     for (item_id,) in db.execute(
             select(ContentSection.item_id).join(DimSectionType, DimSectionType.id == ContentSection.section_type_id)
-            .where(ContentSection.item_id.in_(ids), DimSectionType.code.in_(("description", "extra")))):
+            .where(ContentSection.item_id.in_(ids), DimSectionType.code == "description")):
         facts[item_id].has_description = True
     for (item_id,) in db.execute(select(ItemMedia.item_id).where(ItemMedia.item_id.in_(ids),
                                                                  ItemMedia.role == "home")):
@@ -375,7 +375,6 @@ def class_detail(db: Session, item_id: int) -> dict:
         "category": _primary_category(db, item_id),
         "level": db.get(DimLevel, collection.level_id) if collection.level_id else None,
         "description": description_text(db, item_id),
-        "sections": items_sections(db, item_id),
         "videos": videos,
         "audio": class_audio(db, item_id),
         "prices": active_prices(db, item_id),

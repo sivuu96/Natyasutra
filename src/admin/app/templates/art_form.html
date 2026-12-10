@@ -41,6 +41,9 @@
   <label for="description">About the art form</label>
   <textarea id="description" name="description" rows="10" data-rich>{{ description }}</textarea>
   {{ ui.seo_fields(item.meta_title, item.meta_description) }}
+  <label for="tags">Tags (separate with commas)</label>
+  <input id="tags" name="tags" value="{{ tags }}" maxlength="1000">
+  <p class="hint">For the site's own search. Search engines are not given them.</p>
   {% endif %}
   <div class="two-up">
     <div class="field"><label for="sort_order">Order in lists</label>
@@ -51,7 +54,6 @@
   </div>
   {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save</button> {{ ui.save_back() }}</div>{% endif %}
 </form>
-{% if item %}{{ t.sections_block(item, sections, 'this art form', 'More on the page') }}{% endif %}
 {% endif %}
 
 {% if tab == 'images' and item %}{{ t.images_tab(item) }}{% endif %}
@@ -61,6 +63,17 @@
 <div class="heading-row"><h2>Classes, workshops and webinars</h2>
   {% if 'programme.update' in perms %}<a class="btn" href="/classes/new?area=dance&amp;category={{ category.id }}">Add a {{ category.label }} class</a>{% endif %}</div>
 <p class="muted">Every class, workshop and webinar with {{ category.label }} as its art form. Set it on the class's Categories tab.</p>
+<form method="get" action="{{ base }}" class="filters">
+  <input type="hidden" name="tab" value="classes">
+  <div><label for="cq">Search by title</label><input id="cq" name="q" type="search" value="{{ class_filters.q }}"></div>
+  <div><label for="ctype">Type</label><select id="ctype" name="type"><option value="">Any</option>
+    {% for code, text in FORMAT_LABELS.items() %}<option value="{{ code }}" {% if class_filters.type == code %}selected{% endif %}>{{ text }}</option>{% endfor %}</select></div>
+  <div><label for="cprog">Programme</label><select id="cprog" name="programme"><option value="">Any</option>
+    {% for r in programme_choices %}<option value="{{ r.level.id }}" {% if class_filters.programme == r.level.id|string %}selected{% endif %}>{{ r.level.label }}</option>{% endfor %}</select></div>
+  <div><label for="cstatus">Status</label><select id="cstatus" name="status"><option value="">Any</option>
+    {% for code, text in STATUS_LABELS.items() %}<option value="{{ code }}" {% if class_filters.status == code %}selected{% endif %}>{{ text }}</option>{% endfor %}</select></div>
+  <button class="btn-primary" type="submit">Show</button>
+</form>
 {% if classes %}
 <table class="table">
   <thead><tr><th>Title</th><th>Type</th><th>Programme</th><th>Status</th></tr></thead>
@@ -71,7 +84,8 @@
       <td>{{ ui.item_badge(it) }}</td></tr>
   {% endfor %}</tbody>
 </table>
-{% else %}{{ ui.empty('No classes have this art form yet.') }}{% endif %}
+<p class="muted small">{{ classes|length }} shown.</p>
+{% else %}{{ ui.empty('None match these filters.' if any_classes else 'No classes have this art form yet.') }}{% endif %}
 {% endif %}
 
 {% if tab == 'gurus' %}

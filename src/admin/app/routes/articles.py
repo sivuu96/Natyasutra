@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import articles as articles_svc
-from app import content, items
+from app import content
 from app.content import STATUS_LABELS, ValidationError
 from app.db import get_db
 from app.models import Account, DimArticleType, Item
@@ -79,7 +79,6 @@ def article_edit_form(request: Request, item_id: int, tab: str = "details", q: s
     type_code = db.execute(select(DimArticleType.code).where(DimArticleType.id == article.article_type_id)).scalar()
     return page(request, "article_edit.html", me=me, item=item, article=article, article_type_code=type_code,
                 body=articles_svc._body_text(db, item.id), options=articles_svc.article_options(db), tab=tab,
-                sections=items.sections(db, item.id),
                 tabs=ARTICLE_TABS, base=f"/articles/{item.id}", **publish_context(db, item),
                 **{"history": content.recent_changes(db, limit=60, item_id=item.id), **tab_context(db, item, tab, q)})
 

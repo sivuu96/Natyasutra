@@ -8,7 +8,7 @@ import pytest
 from app import classes as svc
 from app import items, pricing, publishing
 from app.content import ValidationError
-from app.models import Collection, ContentSection, Contributor, DimClassArea, DimSectionType, Item, ItemMedia, Media
+from app.models import Collection, Contributor, DimClassArea, Item, ItemMedia, Media
 from tests.conftest import make_account, make_class, make_video
 
 
@@ -47,57 +47,6 @@ def test_class_audio_keeps_its_order_and_the_download_wait_follows_the_section(d
     svc.remove_audio(db, cls, b.id, admin)
     assert [x.id for _, x, _ in svc.class_audio(db, cls.id)] == [a.id]
     assert db.get(ItemMedia, (cls.id, b.id, "audio")) is None
-
-
-def sections_ready(db):
-    db.add(DimSectionType(code="extra", label="Extra section"))
-    db.commit()
-
-
-def test_titled_sections_add_edit_move_and_keep_untouched_html(db, refs, admin):
-    sections_ready(db)
-    cls = make_class(db, admin)
-    items.save_section(db, cls, admin, None, "Introduction", "First paragraph.\n\n- one\n- two")
-    items.save_section(db, cls, admin, None, "Credits", "Music: G. S. Rajan")
-    first, second = items.sections(db, cls.id)
-    assert first.html_text == "<p>First paragraph.</p><ul><li>one</li><li>two</li></ul>"
-    first.html_text = "<p>Old <b>formatting</b><br></p>"  # as loaded from the old site
-    db.commit()
-    assert items.save_section(db, cls, admin, first.id, "Introduction", items.section_text(first.html_text)) is False
-    assert db.get(ContentSection, first.id).html_text == "<p>Old <b>formatting</b><br></p>"
-    assert items.save_section(db, cls, admin, first.id, "INTRODUCTION", "New text") is True
-    items.move_section(db, cls, admin, second.id, "up")
-    assert [s.title for s in items.sections(db, cls.id)] == ["Credits", "INTRODUCTION"]
-    items.remove_section(db, cls, admin, second.id)
-    assert [s.title for s in items.sections(db, cls.id)] == ["INTRODUCTION"]
-    other = make_class(db, admin, "Another class")
-    with pytest.raises(ValidationError, match="not on this item"):
-        items.save_section(db, other, admin, first.id, "x", "y")
-
-
-def test_sections_move_without_two_holding_one_place(db, refs, admin):
-    """The database lets no two sections of an item share a place (uq_section_position): a swap must
-    never pass through that, as it did when the arrows gave a server error (review, 2026-12-08)."""
-    sections_ready(db)
-    cls = make_class(db, admin)
-    for title in ("One", "Two", "Three"):
-        items.save_section(db, cls, admin, None, title, "Text")
-    one, two, three = items.sections(db, cls.id)
-    items.move_section(db, cls, admin, one.id, "down")
-    items.move_section(db, cls, admin, three.id, "up")
-    assert [s.title for s in items.sections(db, cls.id)] == ["Two", "Three", "One"]
-    assert [s.display_order for s in items.sections(db, cls.id)] == [0, 1, 2]
-    items.remove_section(db, cls, admin, two.id)
-    items.save_section(db, cls, admin, None, "Four", "Text")
-    assert [(s.title, s.display_order) for s in items.sections(db, cls.id)] == [("Three", 0), ("One", 1), ("Four", 2)]
-
-
-def test_sections_count_as_a_description_on_the_checklist(db, refs, admin):
-    sections_ready(db)
-    cls = make_class(db, admin)
-    assert not svc.class_facts(db, [cls.id])[cls.id].has_description
-    items.save_section(db, cls, admin, None, "Introduction", "About it.")
-    assert svc.class_facts(db, [cls.id])[cls.id].has_description
 
 
 def test_no_class_is_free_in_any_section_but_a_workshop_can_be(db, refs, admin):

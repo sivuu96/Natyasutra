@@ -27,13 +27,12 @@
 
 {% if rows %}
 <table class="table">
-  <thead><tr><th>Art form</th><th>Its page</th><th>Classes (live)</th><th>Workshops and webinars</th><th>Artists</th></tr></thead>
+  <thead><tr><th>Art form</th><th>Its page</th><th>Classes (live)</th><th>Artists</th></tr></thead>
   <tbody>{% for r in rows %}
     <tr>
       <td><a href="/art-forms/{{ r.category.id }}"><strong>{{ r.category.label }}</strong></a></td>
       <td>{% if r.page %}{{ ui.item_badge(r.page) }}{% else %}<span class="muted">No page yet</span>{% endif %}</td>
       <td>{{ r.classes }} ({{ r.live_classes }})</td>
-      <td>{{ r.workshops or '—' }}</td>
       <td>{{ r.gurus or '—' }}</td>
     </tr>
   {% endfor %}</tbody>

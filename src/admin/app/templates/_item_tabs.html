@@ -121,6 +121,7 @@
   <textarea id="m-md" name="meta_description" rows="2" maxlength="500">{{ item.meta_description or '' }}</textarea>
   <label for="m-tags">Tags (separate with commas)</label>
   <input id="m-tags" name="tags" value="{{ tags }}" maxlength="1000">
+  <p class="hint">For the site's own search. Search engines are not given them.</p>
   {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save</button> {{ ui.save_back() }}</div>{% endif %}
 </form>
 {# A page with its own remove and delete card (classes, albums, playlists, pages) passes it with
@@ -251,7 +252,13 @@
   <div><label for="sales-to">To</label><input id="sales-to" name="date_to" type="date" value="{{ sales_to }}"></div>
   <button class="btn-primary" type="submit">Show</button>
 </form>
-<p class="lead">{{ sales_period_label }}: {{ sales_totals.count }} sold · {{ sales_totals.inr|inr }}{% if sales_totals.usd %} and {{ sales_totals.usd|usd }}{% endif %} before refunds.</p>
+<p class="lead">{{ sales_period_label }}: {{ sales_totals.count }} sold, before refunds.</p>
+<div class="two-up">
+  <div class="card"><h3>India <span class="muted small">(paid in rupees)</span></h3>
+    <p class="lead">{{ sales_totals.india }} sold · {{ sales_totals.inr|inr }}</p></div>
+  <div class="card"><h3>Abroad <span class="muted small">(paid in dollars)</span></h3>
+    <p class="lead">{{ sales_totals.abroad }} sold · {{ sales_totals.usd|usd }}</p></div>
+</div>
 {% if sales %}
 <table class="table">
   <thead><tr><th>Date</th><th>Order</th><th>Customer</th><th>New or renewal</th><th>Amount</th><th>Status</th></tr></thead>
@@ -353,57 +360,4 @@
   <div class="field"><label for="visibility">Who can see it?</label>
     <select id="visibility" name="visibility">{% for code, text in VISIBILITY_LABELS.items() %}<option value="{{ code }}" {% if item.visibility == code %}selected{% endif %}>{{ text }}</option>{% endfor %}</select></div>
 </div>
-{%- endmacro %}
-
-{# The long description: titled sections, each edited on its own. #}
-{% macro sections_block(item, sections, noun='this class', heading='') -%}
-<h2 id="sections">{{ heading or 'More about ' ~ noun }}</h2>
-<p class="muted">The longer text, in titled sections, such as Introduction, About the composition or Credits.
-  They show on the page in this order. A sub-heading sits under the heading before it.</p>
-<div class="stack" {% if 'programme.update' in perms %}data-reorder{% endif %}>
-{% for sec in sections %}
-<div class="reorder-row">
-<form method="post" action="/items/{{ item.id }}/sections/{{ sec.id }}" class="card stack{{ ' section-sub' if sec.heading_level == 2 }}" id="section-{{ sec.id }}">
-  {{ ui.csrf_input() }}
-  <div class="two-up">
-    <div class="stack"><label for="st{{ sec.id }}">Heading</label>
-      <input id="st{{ sec.id }}" name="title" value="{{ sec.title or '' }}" maxlength="255" required></div>
-    <div class="stack"><label for="sl{{ sec.id }}">Size</label>
-      <select id="sl{{ sec.id }}" name="level">{% for n, l in HEADING_LEVELS.items() %}<option value="{{ n }}" {% if (sec.heading_level or 1) == n %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
-  </div>
-  <label for="sx{{ sec.id }}">Text</label>
-  {% set body = section_text(sec.html_text) %}
-  <textarea id="sx{{ sec.id }}" name="text" rows="6" required data-rich>{{ body }}</textarea>
-  {% if 'programme.update' in perms %}
-  <div class="actions">
-    <button class="btn-primary" type="submit">Save section</button>
-    <span class="move-btns"><button class="btn move-up" type="submit" form="sm-up-{{ sec.id }}" aria-label="Move up" title="Move up">&uarr;</button>
-    <button class="btn move-down" type="submit" form="sm-down-{{ sec.id }}" aria-label="Move down" title="Move down">&darr;</button></span>
-    <button class="btn-danger" type="submit" form="sm-remove-{{ sec.id }}">Remove section</button>
-  </div>
-  {% endif %}
-</form>
-{% if 'programme.update' in perms %}
-<form id="sm-up-{{ sec.id }}" method="post" action="/items/{{ item.id }}/sections/{{ sec.id }}/move" hidden>{{ ui.csrf_input() }}<input type="hidden" name="direction" value="up"></form>
-<form id="sm-down-{{ sec.id }}" method="post" action="/items/{{ item.id }}/sections/{{ sec.id }}/move" hidden>{{ ui.csrf_input() }}<input type="hidden" name="direction" value="down"></form>
-<form id="sm-remove-{{ sec.id }}" method="post" action="/items/{{ item.id }}/sections/{{ sec.id }}/remove" hidden
-      onsubmit="return confirm({{ ('Remove the section ' ~ (sec.title or '') ~ '?')|tojson|forceescape }});">{{ ui.csrf_input() }}</form>
-{% endif %}
-</div>
-{% else %}
-<p class="muted">No sections yet.</p>
-{% endfor %}
-</div>
-{% if 'programme.update' in perms %}
-<details class="card">
-  <summary>Add a section</summary>
-  <form method="post" action="/items/{{ item.id }}/sections/add" class="stack">
-    {{ ui.csrf_input() }}
-    <label for="new-st">Heading</label><input id="new-st" name="title" maxlength="255" required placeholder="Introduction">
-    <label for="new-sl">Size</label><select id="new-sl" name="level">{% for n, l in HEADING_LEVELS.items() %}<option value="{{ n }}">{{ l }}</option>{% endfor %}</select>
-    <label for="new-sx">Text</label><textarea id="new-sx" name="text" rows="5" required data-rich></textarea>
-    <div class="actions"><button class="btn-primary" type="submit">Add section</button></div>
-  </form>
-</details>
-{% endif %}
 {%- endmacro %}

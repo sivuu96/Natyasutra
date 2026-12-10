@@ -66,7 +66,7 @@ def page_edit_form(request: Request, item_id: int, tab: str = "details", q: str 
     item, pg = _page_or_404(db, item_id)
     tab = tab if tab in PAGE_TABS else "details"
     return page(request, "page_edit.html", me=me, item=item, pg=pg, tab=tab, tabs=PAGE_TABS, base=f"/pages/{item.id}",
-                draft={}, description=items.description_text(db, item.id), sections=items.sections(db, item.id),
+                draft={}, description=items.description_text(db, item.id),
                 parents=pages_svc.parent_choices(db, item), collections=pages_svc.collection_choices(db),
                 trail=pages_svc.ancestors(db, pg), under=pages_svc.children(db, item.id),
                 part_of=pages_svc.top_collection(db, pg), delete_blockers=pages_svc.delete_blockers(db, item),

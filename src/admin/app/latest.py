@@ -9,6 +9,10 @@ Each can have a "show until" date (India time), as the old site did for webinars
 stays ticked but the site no longer shows it. The site shows one only while it is live
 (app/publishing.py), so it can be ticked ahead of time.
 
+The site shows at most the newest few that can be shown (cfg_setting latest_max, 3 unless changed in
+Settings, 2026-12-10). The older ones leave the site on their own but stay ticked, so taking a newer one
+out, or moving an older one to the top, brings it back.
+
 The old site's What's new list (tb_whatsnew_home) was copied in, in its order (db/catalogue_review.py).
 """
 
@@ -22,9 +26,29 @@ from sqlalchemy.orm import Session
 
 from app import publishing
 from app.content import ValidationError, log_change
-from app.models import Account, Collection, ContentChange, Item, Latest
+from app.models import Account, Collection, ContentChange, Item, Latest, Setting
 
 KINDS = ("programme", "album")  # classes, workshops and webinars; music albums
+MAX_CODE = "latest_max"
+DEFAULT_MAX = 3
+
+
+def max_shown(db: Session) -> int:
+    """How many Latest shows on the site at most."""
+    setting = db.get(Setting, MAX_CODE)
+    return setting.int_value if setting and setting.int_value else DEFAULT_MAX
+
+
+def set_max_shown(db: Session, actor: Account, value: int | None) -> None:
+    from app.web import audit  # app.web imports modules that import this one
+    if value is None or not 1 <= value <= 50:
+        raise ValidationError("Enter how many Latest shows, from 1 to 50.")
+    setting = db.get(Setting, MAX_CODE) or Setting(code=MAX_CODE)
+    before = setting.int_value
+    setting.int_value, setting.updated_by, setting.updated_at = value, actor.id, datetime.utcnow()
+    db.add(setting)
+    audit(db, actor, "setting.update", "setting", None, before={MAX_CODE: before}, after={MAX_CODE: value})
+    db.commit()
 
 
 @dataclass
@@ -53,14 +77,20 @@ def _why_not(item: Item, row: Latest, now: datetime) -> str | None:
 
 
 def entries(db: Session, now: datetime | None = None) -> list[Entry]:
-    """Everything ticked, newest first (the site's order)."""
+    """Everything ticked, newest first (the site's order). Only the newest max_shown that can be shown are
+    on the site."""
     now = now or publishing.india_now()
+    limit, shown = max_shown(db), 0
     result = []
     for row, item, collection in db.execute(
             select(Latest, Item, Collection).join(Item, Item.id == Latest.item_id)
             .join(Collection, Collection.item_id == Item.id)
             .order_by(Latest.added_at.desc(), Latest.item_id.desc())).all():
         why = _why_not(item, row, now)
+        if why is None:
+            shown += 1
+            if shown > limit:
+                why = f"Only the newest {limit} show in Latest"
         result.append(Entry(row, item, collection, why is None, why))
     return result
 
@@ -70,10 +100,13 @@ def state(db: Session, item: Item) -> dict:
     row = db.get(Latest, item.id)
     if row is None:
         return {"ticked": False, "until": None, "position": None, "why_not": None}
-    shown = [e.item.id for e in entries(db) if e.on_site]
+    listed = entries(db)
+    shown = [e.item.id for e in listed if e.on_site]
+    own = next((e for e in listed if e.item.id == item.id), None)
     return {"ticked": True, "until": row.show_until,
             "position": shown.index(item.id) + 1 if item.id in shown else None,
-            "why_not": _why_not(item, row, publishing.india_now())}
+            "why_not": own.why_not if own else _why_not(item, row, publishing.india_now()),
+            "crowded_out": bool(own and own.why_not and own.why_not.startswith("Only the newest"))}
 
 
 def never_published(db: Session, item: Item) -> bool:

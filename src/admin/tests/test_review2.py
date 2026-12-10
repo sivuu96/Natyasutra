@@ -12,7 +12,7 @@ from app import classes as svc
 from app import items, mailer
 from app.content import ValidationError
 from app.main import app
-from app.models import Collection, DimSectionType, Item, ItemMedia, Media, Membership
+from app.models import Collection, Item, ItemMedia, Media, Membership
 from tests.conftest import make_account, make_class
 
 NOW = datetime(2026, 12, 6, 10, 0)
@@ -60,18 +60,6 @@ def test_an_album_never_sold_can_be_deleted_and_music_is_named_music(db, refs, a
     assert "videos" in items.COLLECTION_TYPES["album"].tabs
     items.delete_item(db, db.get(Item, album.id), admin)
     assert db.get(Item, album.id).deleted_at is not None
-
-
-def test_sections_can_be_headings_or_smaller_headings(db, refs, admin):
-    db.add(DimSectionType(code="extra", label="Extra section"))
-    db.commit()
-    article = make_class(db, admin, "Introduction to Gita Govinda")
-    items.save_section(db, article, admin, None, "An Immortal Song of Love", "Text.", "1")
-    items.save_section(db, article, admin, None, "Uniqueness", "More text.", "2")
-    first, second = items.sections(db, article.id)
-    assert (first.heading_level, second.heading_level) == (1, 2)
-    assert items.save_section(db, article, admin, second.id, "Uniqueness", "More text.", "1") is True
-    assert items.sections(db, article.id)[1].heading_level == 1
 
 
 def test_a_new_class_video_is_its_own_and_follows_the_class(db, refs, admin):

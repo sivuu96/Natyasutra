@@ -12,7 +12,7 @@ from app.content import ValidationError
 from app.db import get_db
 from app.models import Account
 from app.routes.item_tabs import publish_context, tab_context
-from app.web import FormData, flash, not_found, page, posted, redirect, require, run
+from app.web import FormData, flash, int_or_none, not_found, page, posted, redirect, require, run
 
 router = APIRouter()
 VIEW, EDIT = "programme.view", "programme.update"
@@ -71,9 +71,13 @@ def art_form_detail(request: Request, category_id: int, tab: str = "details", q:
             ctx.update(tab_context(db, page_item, tab, q))
         if tab == "details":
             ctx.update(description=items.description_text(db, page_item.id),
-                       sections=items.sections(db, page_item.id))
+                       tags=items.tags_text(db, page_item.id))
     if tab == "classes":
-        ctx["classes"] = svc.classes_of(db, category.id)
+        f = {"q": request.query_params.get("q", ""), "type": request.query_params.get("type", ""),
+             "programme": request.query_params.get("programme", ""), "status": request.query_params.get("status", "")}
+        ctx.update(class_filters=f, programme_choices=svc.programmes(db),
+                   classes=svc.classes_of(db, category.id, f["q"], f["type"], int_or_none(f["programme"]), f["status"]),
+                   any_classes=bool(svc.classes_of(db, category.id)) if any(f.values()) else None)
     if tab == "gurus":
         ctx["gurus"] = svc.gurus_of(db, category.id)
         ctx["GURU_LEVELS"] = people.GURU_LEVELS

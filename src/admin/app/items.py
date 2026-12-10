@@ -225,110 +225,14 @@ def set_description(db: Session, item_id: int, text_value: str) -> None:
         db.delete(section)
 
 
-# ---------- titled sections: the long description ----------
-# The old site kept a class's long description as titled sections (INTRODUCTION, ABOUT THE
-# COMPOSITION, Credits ...), loaded as section type 'extra'. They are edited as plain text: a blank
-# line starts a paragraph, a line starting with "- " is a bullet. A section is rewritten only when
-# its text is changed, so the old formatting stays on the ones nobody edits. A section is a heading
-# (heading_level 1) or a smaller heading under the heading before it (2), as an article's sub-pages
-# were on the old site.
-
-SECTION_TYPE = "extra"
-
+# ---------- section text ----------
+# An item's long text is one description with headings in it (seventh review, 2026-12-10): the old
+# site's titled sections were added to it by ddl/040_drop_sections_into_description.sql. A person's
+# biography sections are still separate (people.py) and use this for their rich-text boxes.
 
 def section_text(value: str | None) -> str:
     """A section's text for its rich-text box."""
     return richtext.clean(value)
-
-
-def section_html(text_value: str) -> str:
-    return richtext.clean(text_value)
-
-
-def sections(db: Session, item_id: int) -> list[ContentSection]:
-    type_id = _section_type_id(db, SECTION_TYPE)
-    return list(db.execute(select(ContentSection).where(
-        ContentSection.item_id == item_id, ContentSection.section_type_id == type_id)
-        .order_by(ContentSection.display_order, ContentSection.id)).scalars())
-
-
-def _section(db: Session, item: Item, section_id: int) -> ContentSection:
-    section = db.get(ContentSection, section_id)
-    if section is None or section.item_id != item.id or section.section_type_id != _section_type_id(db, SECTION_TYPE):
-        raise ValidationError("That section is not on this item.")
-    return section
-
-
-HEADING_LEVELS = {1: "Heading", 2: "Sub-heading"}
-
-
-def save_section(db: Session, item: Item, actor: Account, section_id: int | None, title: str | None,
-                 text_value: str | None, level=None) -> bool:
-    """Add a section (section_id None) or change one. Returns whether anything changed."""
-    heading = require_text(title, "Heading", 255)
-    body = require_text(text_value, "Section text", 40000)
-    if richtext.is_empty(body):
-        raise ValidationError("Please write the section text.")
-    level = 2 if str(level or "").strip() == "2" else 1
-    if section_id is None:
-        type_id = _section_type_id(db, SECTION_TYPE)
-        if type_id is None:
-            raise ValidationError("The 'extra' section type is missing from Settings > Lists > Text section types.")
-        order = max((s.display_order for s in sections(db, item.id)), default=-1) + 1
-        db.add(ContentSection(item_id=item.id, section_type_id=type_id, title=heading, heading_level=level,
-                              html_text=section_html(body), display_order=order))
-        db.flush()
-        log_change(db, item, actor, {"section": (None, heading)})
-        db.commit()
-        return True
-    section = _section(db, item, section_id)
-    changed = {}
-    if (section.title or "") != heading:
-        changed["section heading"] = (section.title, heading)
-        section.title = heading
-    if (section.heading_level or 1) != level:
-        changed["heading size"] = (HEADING_LEVELS[section.heading_level or 1], HEADING_LEVELS[level])
-        section.heading_level = level
-    if richtext.clean(section.html_text) != richtext.clean(body):
-        changed["section text"] = (richtext.plain(section.html_text), richtext.plain(body))
-        section.html_text = richtext.clean(body)
-    if changed:
-        log_change(db, item, actor, changed)
-    db.commit()
-    return bool(changed)
-
-
-def _number_sections(db: Session, rows: list[ContentSection]) -> None:
-    """Give the sections the places 0, 1, 2… in the order of `rows`. No two sections of an item may hold
-    the same place at any moment (uq_section_position), so they first step aside to free places past the
-    end (the column is unsigned, so not below 0)."""
-    aside = max((row.display_order or 0 for row in rows), default=0) + len(rows) + 1
-    for position, row in enumerate(rows):
-        row.display_order = aside + position
-    db.flush()
-    for position, row in enumerate(rows):
-        row.display_order = position
-    db.flush()
-
-
-def remove_section(db: Session, item: Item, actor: Account, section_id: int) -> None:
-    section = _section(db, item, section_id)
-    heading = section.title
-    db.delete(section)
-    db.flush()
-    _number_sections(db, sections(db, item.id))
-    log_change(db, item, actor, {"section": (heading, None)})
-    db.commit()
-
-
-def move_section(db: Session, item: Item, actor: Account, section_id: int, direction: str) -> None:
-    rows = sections(db, item.id)
-    index = next((i for i, other in enumerate(rows) if other.id == section_id), None)
-    target = move_in(rows, index, direction, "That section is not on this item.")
-    if target is not None:
-        _number_sections(db, rows)
-        log_change(db, item, actor, {"section order": (index + 1, target + 1)})
-    db.commit()
 
 
 # ---------- the basic details every item has ----------
@@ -366,6 +270,34 @@ def tags_for(db: Session, item_id: int) -> list[Tag]:
                            .where(ItemTag.item_id == item_id).order_by(Tag.label)).scalars())
 
 
+def tags_text(db: Session, item_id: int) -> str:
+    """The item's tags as typed in the Tags box: separated by commas."""
+    return ", ".join(t.label for t in tags_for(db, item_id))
+
+
+def set_tags(db: Session, item: Item, typed: str | None) -> tuple[str, str] | None:
+    """Give the item the tags typed (separated by commas). Returns (before, after) if they changed."""
+    before_tags = sorted(t.label for t in tags_for(db, item.id))
+    wanted: list[str] = []
+    for raw in (typed or "").split(","):
+        label = re.sub(r"\s+", " ", raw).strip()[:120]
+        if label and tag_slug(label) not in [tag_slug(w) for w in wanted]:
+            wanted.append(label)
+    if sorted(wanted) == before_tags:
+        return None
+    db.execute(delete(ItemTag).where(ItemTag.item_id == item.id))
+    for label in wanted:
+        slug_t = tag_slug(label)
+        tag = db.execute(select(Tag).where(Tag.slug == slug_t)).scalar_one_or_none()
+        if tag is None:
+            tag = Tag(slug=slug_t, label=label)
+            db.add(tag)
+            db.flush()
+        db.add(ItemTag(item_id=item.id, tag_id=tag.id))
+    db.flush()
+    return ", ".join(before_tags), ", ".join(sorted(wanted))
+
+
 def update_more(db: Session, item: Item, actor: Account, form) -> dict:
     from app.forms import Field, parse
     fields = [
@@ -387,23 +319,9 @@ def update_more(db: Session, item: Item, actor: Account, form) -> dict:
         if getattr(item, name) != data[name]:
             changed[name] = (getattr(item, name), data[name])
             setattr(item, name, data[name])
-    before_tags = sorted(t.label for t in tags_for(db, item.id))
-    wanted = []
-    for raw in (data["tags"] or "").split(","):
-        label = raw.strip()[:120]
-        if label and label.lower() not in [w.lower() for w in wanted]:
-            wanted.append(label)
-    if sorted(wanted) != before_tags:
-        db.execute(delete(ItemTag).where(ItemTag.item_id == item.id))
-        for label in wanted:
-            slug_t = tag_slug(label)
-            tag = db.execute(select(Tag).where(Tag.slug == slug_t)).scalar_one_or_none()
-            if tag is None:
-                tag = Tag(slug=slug_t, label=label)
-                db.add(tag)
-                db.flush()
-            db.add(ItemTag(item_id=item.id, tag_id=tag.id))
-        changed["tags"] = (", ".join(before_tags), ", ".join(sorted(wanted)))
+    tag_change = set_tags(db, item, data["tags"])
+    if tag_change:
+        changed["tags"] = tag_change
     db.flush()
     log_change(db, item, actor, changed)
     db.commit()

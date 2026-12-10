@@ -2,7 +2,8 @@
 
 - Every file splits into statements that start with CREATE, ALTER, INSERT or UPDATE (UPDATE only to
   correct seeded rows, such as a permission's description). DROP TABLE, and DELETE of seeded rows, only in a
-  file named *_drop_*.sql.
+  file named *_drop_*.sql. The one setting a file may change is group_concat_max_len, for its own
+  connection (db/migrate.py runs each file on one connection).
 - Each table is created once, across all files.
 - Each foreign key points at a table created in an earlier file, or earlier in the same file.
 - Foreign key names are unique across the whole schema (MySQL requires this).
@@ -36,7 +37,9 @@ def test_every_statement_is_a_schema_statement():
     for name, statements in statements_by_file().items():
         assert statements, f"{name} has no statements"
         for statement in statements:
-            allowed = "CREATE|ALTER|INSERT|UPDATE|DELETE|DROP TABLE" if "_drop_" in name else "CREATE|ALTER|INSERT|UPDATE"
+            if re.fullmatch(r"SET SESSION group_concat_max_len = \d+", statement):
+                continue
+            allowed ="CREATE|ALTER|INSERT|UPDATE|DELETE|DROP TABLE" if "_drop_" in name else "CREATE|ALTER|INSERT|UPDATE"
             assert re.match(rf"^({allowed})\b", statement, re.I), f"{name}: {statement[:60]!r}"
 
 

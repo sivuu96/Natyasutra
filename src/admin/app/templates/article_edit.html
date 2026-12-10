@@ -40,7 +40,6 @@
   </div>
   {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save article</button> {% if item %}{{ ui.save_back() }}{% endif %}</div>{% endif %}
 </form>
-{% if item %}{{ t.sections_block(item, sections, 'this article', 'The rest of the article') }}{% endif %}
 {% endif %}
 {% if item %}
 {% if tab == 'images' %}{{ t.images_tab(item) }}{% endif %}

@@ -20,7 +20,7 @@ from app import auth, content, fmt, perms, publishing, trail, uploads
 from app import classes as classes_svc
 from app.db import get_db
 from app.forms import as_text
-from app.items import HEADING_LEVELS, section_text, text_from_html as items_text_from_html
+from app.items import section_text, text_from_html as items_text_from_html
 from app.models import Account, AdminAction
 from app.security import csrf_matches, new_csrf_token
 
@@ -56,7 +56,6 @@ templates.env.globals.update(
     picture_view=uploads.view_url,
     text_from_html=items_text_from_html,
     section_text=section_text,
-    HEADING_LEVELS=HEADING_LEVELS,
     TAB_LABELS={
         "details": "Details", "videos": "Videos", "audio": "Audio", "members": "Contents", "pricing": "Pricing", "images": "Images",
         "people": "People", "categories": "Categories", "more": "More", "sales": "Sales", "reviews": "Reviews",

@@ -61,6 +61,10 @@
    each. Search engines are not given them (Google has ignored the keywords tag since 2009). Only items
    with no tags yet get them, so the team's own tags are never undone. People, programmes and music
    categories have no tags, so their keywords stay in the old database.
+15. One description (seventh review, 2026-12-10). The old site's titled sections (a class's "More
+   about this class", an art form page's Banner text, Mudra and Quote) are added to the end of the
+   item's description, each title as a heading, and the sections go: the same file,
+   ddl/040_drop_sections_into_description.sql, that did it on databases loaded before.
 4. Published dates. Everything live gets the date it went live on the old site (published_on, or
    added_on where that is all there is). Where the old site has no date, it stays empty and the
    admin shows "date not known": no date is invented.
@@ -83,6 +87,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import Connection
 
 import legacy_rules as r
+from migrate import DDL_DIR, split_statements
 
 NEELA_VARNAM = 6  # tb_programme id
 HERITAGE = 25  # tb_programme id: "India: Our Heritage, Our Pride", free, in Culture
@@ -492,6 +497,19 @@ def keywords_to_tags(legacy: Connection, target: Connection, counts: Counter) ->
             counts["item_tagged_from_keywords"] += 1
 
 
+SECTIONS_INTO_DESCRIPTION = DDL_DIR / "040_drop_sections_into_description.sql"
+
+
+def sections_into_description(target: Connection, counts: Counter) -> None:
+    moved = target.execute(text("SELECT COUNT(*) FROM cnt_content_section s JOIN dim_section_type x "
+                                "ON x.id = s.section_type_id AND x.code = 'extra'")).scalar()
+    if not moved:
+        return
+    for statement in split_statements(SECTIONS_INTO_DESCRIPTION.read_text(encoding="utf-8")):
+        target.execute(text(statement))
+    counts["section_into_description"] += moved
+
+
 def _person(target: Connection, table: str, legacy_id: int) -> int | None:
     return target.execute(text("SELECT id FROM usr_contributors WHERE legacy_table = :t AND legacy_id = :i"),
                           {"t": table, "i": legacy_id}).scalar()
@@ -624,4 +642,5 @@ def apply(legacy: Connection, target: Connection) -> Counter:
     galleries_and_music(legacy, target, counts)
     artist_kinds(legacy, target, counts)
     keywords_to_tags(legacy, target, counts)
+    sections_into_description(target, counts)
     return +counts  # only what changed

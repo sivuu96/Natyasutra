@@ -1,4 +1,4 @@
-"""The tabs and actions every catalogue item shares: images, people, categories, more, sections, schedule,
+"""The tabs and actions every catalogue item shares: images, people, categories, more, schedule,
 members, price, publishing, Latest and removing. Each area's pages (classes, collections, galleries,
 products, articles, media) are in their own file and use the helpers here."""
 
@@ -8,7 +8,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from app import catalogue, community, content, galleries, items, latest, people, pricing, publishing
@@ -100,12 +100,19 @@ def tab_context(db: Session, item: Item, tab: str, q: str = "", query=None) -> d
         paged = paginate(db, select(OrderItem, Order, Account).join(Order, Order.id == OrderItem.order_id)
                          .join(Account, Account.id == Order.account_id).where(*where)
                          .order_by(Order.created_at.desc(), Order.id.desc()), query.get("p"), scalars=False)
-        totals = db.execute(select(func.count(), func.sum(OrderItem.line_total_inr), func.sum(OrderItem.line_total_usd))
-                            .join(Order, Order.id == OrderItem.order_id).where(*where)).one()
+        # India is what was paid in rupees, abroad what was paid in dollars (the rule Insights uses)
+        totals = db.execute(select(
+            func.count(),
+            func.sum(case((Order.currency == "USD", 0), else_=1)),
+            func.sum(case((Order.currency == "USD", 0), else_=OrderItem.line_total_inr)),
+            func.sum(case((Order.currency == "USD", 1), else_=0)),
+            func.sum(case((Order.currency == "USD", OrderItem.line_total_usd), else_=0)))
+            .join(Order, Order.id == OrderItem.order_id).where(*where)).one()
         ctx.update(sales=[tuple(r) for r in paged.rows], sales_paged=paged, sales_periods=SALES_PERIODS,
                    sales_preset=preset, sales_period_label=period_label,
                    sales_from=query.get("date_from", ""), sales_to=query.get("date_to", ""),
-                   sales_totals={"count": totals[0], "inr": totals[1] or 0, "usd": totals[2] or 0})
+                   sales_totals={"count": totals[0] or 0, "india": int(totals[1] or 0), "inr": totals[2] or 0,
+                                 "abroad": int(totals[3] or 0), "usd": totals[4] or 0})
     elif tab == "reviews":
         ctx.update(reviews=[tuple(r) for r in db.execute(
             select(RatingReview, Account).join(Account, Account.id == RatingReview.account_id)
@@ -191,39 +198,6 @@ def item_publish(request: Request, item_id: int, form: FormData = Depends(posted
 def item_open(item_id: int, me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
     """Any item by its number: goes to its own page."""
     return redirect(items.item_url(db, _item_or_404(db, item_id)))
-
-
-@router.post("/items/{item_id}/sections/add")
-def section_add(request: Request, item_id: int, form: FormData = Depends(posted), me: Account = Depends(require(EDIT)),
-                db: Session = Depends(get_db)):
-    item = _item_or_404(db, item_id)
-    return run(request, db, _back(db, item, "details") + "#sections", lambda: items.save_section(
-        db, item, me, None, form.get("title"), form.get("text"), form.get("level")), "Section added.")
-
-
-@router.post("/items/{item_id}/sections/{section_id}")
-def section_save(request: Request, item_id: int, section_id: int, form: FormData = Depends(posted),
-                 me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
-    item = _item_or_404(db, item_id)
-    return run(request, db, _back(db, item, "details") + f"#section-{section_id}", lambda: items.save_section(
-        db, item, me, section_id, form.get("title"), form.get("text"), form.get("level")),
-        lambda changed: "Section saved." if changed else "Nothing has changed.")
-
-
-@router.post("/items/{item_id}/sections/{section_id}/move")
-def section_move(request: Request, item_id: int, section_id: int, form: FormData = Depends(posted),
-                 me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
-    item = _item_or_404(db, item_id)
-    return run(request, db, _back(db, item, "details") + "#sections", lambda: items.move_section(
-        db, item, me, section_id, form.get("direction") or ""))
-
-
-@router.post("/items/{item_id}/sections/{section_id}/remove")
-def section_remove(request: Request, item_id: int, section_id: int, form: FormData = Depends(posted),
-                   me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
-    item = _item_or_404(db, item_id)
-    return run(request, db, _back(db, item, "details") + "#sections", lambda: items.remove_section(
-        db, item, me, section_id), "Section removed.")
 
 
 @router.post("/items/{item_id}/images/add")

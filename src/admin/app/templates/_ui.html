@@ -114,7 +114,7 @@
     <label class="check"><input type="checkbox" name="show" value="1" {% if st.ticked %}checked{% endif %}> Show in Latest</label>
     <label for="latest-until">Show until <span class="muted">(optional)</span></label>
     <input id="latest-until" name="until" type="datetime-local" value="{{ st.until|iso }}">
-    <p class="hint">{% if not st.ticked %}Not in Latest.{% elif st.position %}On the site now: number {{ st.position }} in Latest, newest first.{% else %}Not on the site yet: {{ st.why_not|lower }}. It shows when it is live.{% endif %}</p>
+    <p class="hint">{% if not st.ticked %}Not in Latest.{% elif st.position %}On the site now: number {{ st.position }} in Latest, newest first.{% elif st.crowded_out %}Not on the site now: {{ st.why_not|lower }}, and newer ones have taken its place. It stays ticked.{% else %}Not on the site yet: {{ st.why_not|lower }}. It shows when it is live.{% endif %}</p>
     <div class="actions"><button class="btn" type="submit">Save</button></div>
   </form>
   {% else %}

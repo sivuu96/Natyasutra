@@ -72,14 +72,14 @@
   restoreFocus();
 })();
 
-// Rich text (textarea[data-rich]): a box with a small toolbar, for bold, italic, links and lists
+// Rich text (textarea[data-rich]): a box with a small toolbar, for headings, bold, italic, links and lists
 // (app/richtext.py). What is typed is copied into the hidden textarea, so the form posts it as before.
 // Pasted text keeps only the same formatting; the server cleans everything again when it is saved.
 // Without JavaScript the textarea shows, holding the text with its tags.
 (function () {
   "use strict";
-  var KEEP = {P: 1, BR: 1, STRONG: 1, EM: 1, A: 1, UL: 1, OL: 1, LI: 1};
-  var RENAME = {B: "STRONG", I: "EM", DIV: "P", H1: "P", H2: "P", H3: "P", H4: "P", H5: "P", H6: "P",
+  var KEEP = {P: 1, H2: 1, H3: 1, BR: 1, STRONG: 1, EM: 1, A: 1, UL: 1, OL: 1, LI: 1};
+  var RENAME = {B: "STRONG", I: "EM", DIV: "P", H1: "H2", H4: "H3", H5: "H3", H6: "H3",
                 BLOCKQUOTE: "P", PRE: "P", SECTION: "P", ARTICLE: "P", TR: "P"};
   var DROP = {SCRIPT: 1, STYLE: 1, IFRAME: 1, OBJECT: 1, EMBED: 1, HEAD: 1, TITLE: 1, TEMPLATE: 1, NOSCRIPT: 1,
               SVG: 1, MATH: 1, IMG: 1, VIDEO: 1, AUDIO: 1, CANVAS: 1, FORM: 1, INPUT: 1, BUTTON: 1, SELECT: 1,
@@ -112,6 +112,9 @@
   function isEmpty(editor) { return !editor.textContent.replace(/\s| /g, ""); }
 
   var BUTTONS = [
+    {command: "formatBlock", value: "h2", label: "Heading", title: "Make this line a heading"},
+    {command: "formatBlock", value: "h3", label: "Sub-heading", title: "Make this line a smaller heading"},
+    {command: "formatBlock", value: "p", label: "Text", title: "Make this line ordinary text"},
     {command: "bold", label: "B", title: "Bold (Ctrl+B)", style: "font-weight:700"},
     {command: "italic", label: "I", title: "Italic (Ctrl+I)", style: "font-style:italic"},
     {command: "link", label: "Link", title: "Make the selected words a link (Ctrl+K)"},
@@ -173,10 +176,10 @@
       button.addEventListener("mousedown", function (event) { event.preventDefault(); });  // keep the selection
       button.addEventListener("click", function () {
         editor.focus();
-        if (b.command === "link") { addLink(editor); } else { document.execCommand(b.command, false, null); }
+        if (b.command === "link") { addLink(editor); } else { document.execCommand(b.command, false, b.value || null); }
         sync();
       });
-      if (b.command !== "link" && b.command !== "unlink") {
+      if (b.command !== "link" && b.command !== "unlink" && b.command !== "formatBlock") {
         button.setAttribute("aria-pressed", "false");
         pressed.push([b.command, button]);
       }

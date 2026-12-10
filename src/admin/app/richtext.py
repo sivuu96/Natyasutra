@@ -2,10 +2,12 @@
 
 Descriptions (a class's, an article's, an art form's, a programme's, a person's biography, a page's
 titled sections) are edited with a small toolbar (static/admin.js): bold, italic, links, bulleted and
-numbered lists, paragraphs and line breaks (2026-12-07). Whatever arrives, typed, pasted from Word or
-a web page, or posted by hand, is cleaned here before it is saved: only those are kept, as <p>, <br>,
-<strong>, <em>, <a href>, <ul>, <ol> and <li>. Anything else is dropped, keeping its words (a heading
-becomes a paragraph, a <span> just its text); scripts, styles, frames and pictures are dropped
+numbered lists, paragraphs and line breaks (2026-12-07), and headings in two sizes (2026-12-10: a class's
+or art form's long text is one description with headings, not separate sections). Whatever arrives,
+typed, pasted from Word or a web page, or posted by hand, is cleaned here before it is saved: only those
+are kept, as <p>, <h2>, <h3>, <br>, <strong>, <em>, <a href>, <ul>, <ol> and <li>. A larger heading
+(<h1>) becomes <h2>, a smaller one (<h4> to <h6>) <h3>. Anything else is dropped, keeping its words (a
+<span> just its text); scripts, styles, frames and pictures are dropped
 whole. A link must go to a web address (https:// or http://), an email address (mailto:) or a page
 of the site (/...); any other link keeps its words only. So what is stored is always safe to show,
 and looks the same everywhere on the site.
@@ -19,10 +21,10 @@ import html
 import re
 from html.parser import HTMLParser
 
-BLOCKS = {"p", "ul", "ol"}
+BLOCKS = {"p", "h2", "h3", "ul", "ol"}
+TEXT_BLOCKS = {"p", "h2", "h3"}  # blocks of words (not lists)
 INLINE = {"strong", "em", "a"}
-RENAME = {"b": "strong", "i": "em", "div": "p", "h1": "p", "h2": "p", "h3": "p", "h4": "p", "h5": "p",
-          "h6": "p", "blockquote": "p", "pre": "p", "address": "p", "section": "p", "article": "p",
+RENAME = {"b": "strong", "i": "em", "div": "p", "h1": "h2", "h4": "h3", "h5": "h3", "h6": "h3", "blockquote": "p", "pre": "p", "address": "p", "section": "p", "article": "p",
           "header": "p", "footer": "p", "figcaption": "p", "tr": "p", "dl": "p", "dt": "p", "dd": "p"}
 DROP = {"script", "style", "iframe", "object", "embed", "head", "title", "template", "noscript", "svg",
         "math", "img", "video", "audio", "canvas", "form", "input", "button", "select", "textarea", "meta",
@@ -81,11 +83,11 @@ class _Parser(HTMLParser):
             self._open("li")
         elif tag in BLOCKS:
             # a paragraph or list ends the paragraph it is in, and any bold or link around it
-            if tag == "p" and self._inside("li"):
+            if tag in TEXT_BLOCKS and self._inside("li"):  # a list item holds words only
                 if self.here.tag == "li" and self.here.children:
                     self.here.children.append(_Node("br"))
                 return
-            self._close_to({"p"}, stop_at={"li"})
+            self._close_to(TEXT_BLOCKS, stop_at={"li"})
             while self.here.tag in INLINE:
                 self.stack.pop()
             self._open(tag)
@@ -111,7 +113,7 @@ class _Parser(HTMLParser):
         if self.skip:
             return
         tag = RENAME.get(tag, tag)
-        if tag == "p" and self._inside("li"):
+        if tag in TEXT_BLOCKS and self._inside("li"):
             return
         if tag in BLOCKS | INLINE | {"li"}:
             self._close_to({tag})
@@ -192,10 +194,10 @@ def clean(value: str | None) -> str:
             if loose and any(_has_words(x) for x in loose):
                 out.append(f"<p>{_inline_html(loose)}</p>")
             loose = []
-            if c is not None and c.tag == "p":
+            if c is not None and c.tag in TEXT_BLOCKS:
                 inner = _inline_html(c.children)
                 if re.sub(r"<[^>]+>|\s", "", inner):
-                    out.append(f"<p>{inner}</p>")
+                    out.append(f"<{c.tag}>{inner}</{c.tag}>")
             elif c is not None:
                 out.append(_list_html(c))
         else:

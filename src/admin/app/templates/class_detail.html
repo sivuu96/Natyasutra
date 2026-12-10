@@ -27,7 +27,7 @@
   <input id="title" name="title" value="{{ item.title }}" maxlength="255" required>
   <label for="short_description">Short description (shown on the class card, up to 500 characters)</label>
   <textarea id="short_description" name="short_description" rows="2" maxlength="500">{{ item.short_description or '' }}</textarea>
-  <label for="description">Opening description <span class="muted">(the longer description is in the sections below)</span></label>
+  <label for="description">Description <span class="muted">(use Heading and Sub-heading in the toolbar for its parts, such as Introduction or Credits)</span></label>
   <textarea id="description" name="description" rows="8" data-rich>{{ description }}</textarea>
   <div class="two-up">
     <div class="field"><label for="area_id">Section</label>
@@ -57,8 +57,6 @@
   </div>
   {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save details</button> {{ ui.save_back() }}</div>{% endif %}
 </form>
-
-{{ t.sections_block(item, sections) }}
 
 {% if collection.format in ('workshop', 'webinar') %}
 <h2>{{ format_labels[collection.format] }} dates</h2>

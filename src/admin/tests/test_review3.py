@@ -201,7 +201,7 @@ def test_site_pages_have_seo_and_can_be_added_changed_and_taken_off(db, refs, ad
     ('<p onclick="x()" style="color:red">Hi <span>there</span></p><script>alert(1)</script><img src=x onerror=y>',
      "<p>Hi there</p>"),
     ("<ul><li>One</li><li><p>Two</p></li></ul>", "<ul><li>One</li><li>Two</li></ul>"),
-    ("<h2>Heading</h2>loose <strong>words</strong>", "<p>Heading</p><p>loose <strong>words</strong></p>"),
+    ("<h2>Heading</h2>loose <strong>words</strong>", "<h2>Heading</h2><p>loose <strong>words</strong></p>"),
     ("Line one\nline two\n\n- a\n- b", "<p>Line one<br>line two</p><ul><li>a</li><li>b</li></ul>"),
     ('<p class="MsoNormal"><o:p></o:p>Word &amp; paste&nbsp;</p><p>&nbsp;</p>', "<p>Word &amp; paste</p>"),
     ('<a href="mailto:hi@natyasutra.in">mail</a> <a href="/gurus">gurus</a> <a href="//evil.example">x</a>',
@@ -237,8 +237,7 @@ def test_a_class_description_keeps_its_links_and_bold_when_saved(db, refs, admin
     assert "<" not in str(change.after_json["description"])  # the history shows words, not tags
 
 
-def test_biographies_and_sections_are_rich_text(db, refs, admin, client):
-    from app import items
+def test_biographies_are_rich_text(db, refs, admin, client):
     from app.models import ContributorDescription
     guru = refs["guru"]
     page = client.get(f"/people/{guru}?tab=biography").text
@@ -246,14 +245,6 @@ def test_biographies_and_sections_are_rich_text(db, refs, admin, client):
     client.post(f"/people/{guru}/biography/add", data={"csrf_token": csrf(page), "title": "Awards",
                                                        "text": "<ul><li><b>Padma Shri</b></li></ul>"})
     assert db.query(ContributorDescription).one().html_text == "<ul><li><strong>Padma Shri</strong></li></ul>"
-    from app.models import DimSectionType
-    db.add(DimSectionType(code="extra", label="Extra"))
-    db.commit()
-    cls = make_class(db, admin)
-    items.save_section(db, db.get(Item, cls.id), admin, None, "About", '<p>See <a href="/gurus">our gurus</a></p>')
-    assert items.sections(db, cls.id)[0].html_text == '<p>See <a href="/gurus">our gurus</a></p>'
-    with pytest.raises(ValidationError, match="section text"):
-        items.save_section(db, db.get(Item, cls.id), admin, None, "Empty", "<p>&nbsp;</p>")
 
 
 def test_the_sidebar_lights_up_only_the_closest_link(db, refs, admin, client):
