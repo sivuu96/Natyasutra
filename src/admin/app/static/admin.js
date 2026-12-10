@@ -270,6 +270,33 @@
   });
 })();
 
+// The sidebar keeps its place (2026-12-10): it scrolls on its own, so going to another page put it
+// back at the top. Where it was is saved as you leave a page and put back on the next one (after the
+// groups above have opened, so the heights match). With nothing saved, the current page's link is
+// brought into view.
+(function () {
+  "use strict";
+  var KEY = "natya-nav-scroll";
+  var nav = document.querySelector(".sidebar");
+  if (!nav) { return; }
+  var saved = null;
+  try { saved = sessionStorage.getItem(KEY); } catch (e) { saved = null; }
+  if (saved !== null && !isNaN(parseInt(saved, 10))) {
+    nav.scrollTop = parseInt(saved, 10);
+  } else {
+    var here = nav.querySelector("a.current, a.parent-here");
+    if (here && nav.scrollHeight > nav.clientHeight) {
+      var top = here.getBoundingClientRect().top - nav.getBoundingClientRect().top + nav.scrollTop;
+      if (top + here.offsetHeight > nav.clientHeight) { nav.scrollTop = top - nav.clientHeight / 3; }
+    }
+  }
+  function save() {
+    try { sessionStorage.setItem(KEY, String(Math.round(nav.scrollTop))); } catch (e) { /* private mode */ }
+  }
+  window.addEventListener("pagehide", save);
+  nav.addEventListener("click", save);
+})();
+
 // Lists that can be put in order (any element marked data-reorder: class videos, sections, audio,
 // album videos, gallery sections and their photos or videos). Each row has up and down arrows; this
 // adds a handle to drag the row to its place. Either way the row moves at once, is lit up for a moment,
