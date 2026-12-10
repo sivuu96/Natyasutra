@@ -466,6 +466,14 @@ class ItemTag(Base):
     tag_id: Mapped[int] = mapped_column(Integer, ForeignKey("cnt_tag.id"), primary_key=True)
 
 
+class LevelTag(Base):
+    """A programme's tags, for the site's own search (ninth review, 2026-12-11)."""
+    __tablename__ = "dim_level_tag"
+
+    level_id: Mapped[int] = mapped_column(SmallId, ForeignKey("dim_level.id"), primary_key=True)
+    tag_id: Mapped[int] = mapped_column(Integer, ForeignKey("cnt_tag.id"), primary_key=True)
+
+
 class ItemStats(Base):
     __tablename__ = "cnt_item_stats"
 

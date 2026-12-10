@@ -28,7 +28,7 @@ router = APIRouter()
 # ---------- albums, galleries, collections, projects ----------
 
 def _collection_list(request, db, me, kinds: tuple[str, ...], title: str, path: str, q: str, status: str, kind: str, p,
-                     without_free: bool = False, latest_only: bool = False):
+                     without_free: bool = False):
     stmt = (select(Item, Collection).join(Collection, Collection.item_id == Item.id)
             .where(Item.deleted_at.is_(None), Collection.kind.in_((kind,) if kind in kinds else kinds)))
     free_count = 0
@@ -43,8 +43,6 @@ def _collection_list(request, db, me, kinds: tuple[str, ...], title: str, path: 
         stmt = stmt.where(Item.title.like(f"%{q.strip()}%"))
     if status:
         stmt = stmt.where(Item.status == status)
-    if latest_only:  # albums ticked "Show in Latest" (the rows carry no Latest tag)
-        stmt = stmt.where(Item.id.in_(select(Latest.item_id)))
     paged = paginate(db, stmt.order_by(Item.updated_at.desc(), Item.id.desc()), p, scalars=False)
     ids = [i.id for i, _ in paged.rows] or [0]
     from app.models import Membership
@@ -54,16 +52,14 @@ def _collection_list(request, db, me, kinds: tuple[str, ...], title: str, path: 
                              .group_by(Membership.collection_item_id)).all())
     return page(request, "collections_list.html", me=me, paged=paged, counts=counts, q=q, status=status,
                 kind=kind, kinds=kinds, title=title, path=path, types=items.COLLECTION_TYPES, free_count=free_count,
-                latest=latest_only, latest_filter="album" in kinds,
                 summaries=pricing.price_summaries(db, [i.id for i, c in paged.rows
                                                       if items.COLLECTION_TYPES[c.kind].priced]))
 
 
 @router.get("/music", response_class=HTMLResponse)
-def music_list(request: Request, q: str = "", status: str = "", p: str = "1", latest: str = "",
+def music_list(request: Request, q: str = "", status: str = "", p: str = "1",
                me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
-    return _collection_list(request, db, me, ("album",), "Music", "/music", q, status, "album", p, without_free=True,
-                            latest_only=latest == "1")
+    return _collection_list(request, db, me, ("album",), "Music", "/music", q, status, "album", p, without_free=True)
 
 
 @router.get("/collections", response_class=HTMLResponse)
@@ -89,8 +85,6 @@ def _create(request, db, me, kind, form):
     ctype = _ctype(kind)
     try:
         item = items.create_collection(db, me, kind, form.get("title") or "", int_or_none(form.get("category_id")))
-        if kind == "album":
-            _tick_latest(db, me, item, form)
     except ValidationError as exc:
         db.rollback()
         flash(request, str(exc), "error")
@@ -223,7 +217,6 @@ def _collection_detail(request, db, me, item_id, kinds, tab, q):
         ctx["delete_blockers"] = items.delete_blockers(db, item.id)
     if collection.kind == "album":
         ctx["free_album"] = any(a.id == item.id for a in items.free_albums(db, None))
-        ctx["latest_state"] = latest.state(db, item)
     if tab == "videos":
         ctx["album_videos"] = items.album_videos(db, item.id)
     checks = []

@@ -43,8 +43,10 @@ def test_the_sales_tab_splits_india_and_abroad(db, refs, admin, client):
 
 # ---------- 2. How many Latest shows ----------
 
-def _live_album(db, admin, title, ticked_days_ago):
-    album = make_collection(db, admin, "album", title)
+def _live_album(db, admin, title, ticked_days_ago, refs=None):
+    """A live dance class ticked for Latest (albums were in Latest until the ninth review)."""
+    album = make_class(db, admin, title)
+    db.get(Collection, album.id).area_id = refs["dance"]
     item = db.get(Item, album.id)
     item.status, item.visibility, item.published_from = "published", "public", datetime(2020, 1, 1)
     db.commit()
@@ -57,14 +59,14 @@ def _live_album(db, admin, title, ticked_days_ago):
 
 def test_only_the_newest_ticked_show_in_latest_and_the_rest_stay_ticked(db, refs, admin, client):
     assert latest.max_shown(db) == 3
-    oldest = _live_album(db, admin, "Oldest Album", 40)
-    newer = [_live_album(db, admin, f"Album {n}", n) for n in (3, 2, 1)]
+    oldest = _live_album(db, admin, "Oldest Album", 40, refs)
+    newer = [_live_album(db, admin, f"Album {n}", n, refs) for n in (3, 2, 1)]
     listed = latest.entries(db)
     assert [e.item.id for e in listed if e.on_site] == [a.id for a in reversed(newer)]
     out = next(e for e in listed if e.item.id == oldest.id)
     assert not out.on_site and out.why_not == "Only the newest 3 show in Latest"
     assert latest.state(db, oldest)["ticked"] and latest.state(db, oldest)["crowded_out"]
-    assert "newer ones have taken its place" in client.get(f"/music/{oldest.id}?tab=more").text
+    assert "newer ones have taken its place" in client.get(f"/classes/{oldest.id}").text
 
     page = client.get("/settings/lists").text
     assert 'action="/settings/latest-max"' in page

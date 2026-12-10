@@ -93,7 +93,12 @@ FIELD_FOLDERS = {
     ("usr_profiles", "profile_image_key"): {"student": ["student"]},
     ("eng_feedback", "image_key"): {"feedback": ["feedback"]},
     ("txn_shipment", "proof_image_key"): {"delivery": ["delivery_details"]},
+    # programmes' share pictures (tb_level.share_img, ninth review, 2026-12-11): their folder is not known
+    ("dim_level", "share_image_key"): {"level": ["level/share_img", "level"]},
 }
+# Fields whose folder is not known: a file found nowhere else is taken by its name when exactly one picture
+# in the uploads has it, and listed to check by eye.
+BY_NAME_FIELDS = {("dim_level", "share_image_key")}
 
 
 def uses() -> dict[tuple[str, str], list[str]]:
@@ -193,8 +198,8 @@ def field_folders(area_folders: dict[str, list[str]], area: str) -> list[str]:
     return area_folders.get(area) or [f for fs in area_folders.values() for f in fs if f.split("/")[0] == area]
 
 
-def plan_fields(conn, files: OldFiles) -> list[tuple[str, str, str, str | None]]:
-    """(table, column, old key, new key or None) for picture keys kept outside cnt_media."""
+def plan_fields(conn, files: OldFiles) -> list[tuple[str, str, str, str | None, bool]]:
+    """(table, column, old key, new key or None, found by name only) for picture keys kept outside cnt_media."""
     plans = []
     schema = inspect(conn)
     for (table, column), area_folders in FIELD_FOLDERS.items():
@@ -204,7 +209,11 @@ def plan_fields(conn, files: OldFiles) -> list[tuple[str, str, str, str | None]]
                 f"SELECT DISTINCT {column} FROM {table} WHERE {column} LIKE 'legacy/%'")).all():
             if is_picture(key):
                 found = files.find(key, field_folders(area_folders, key.split("/")[1]))
-                plans.append((table, column, key, LEGACY + found if found else None))
+                by_name = False
+                if found is None and (table, column) in BY_NAME_FIELDS:
+                    same = [f for f in files.by_name.get(PurePosixPath(key).name.lower(), []) if is_picture(f)]
+                    found, by_name = (same[0], True) if len(same) == 1 else (None, False)
+                plans.append((table, column, key, LEGACY + found if found else None, by_name))
     return plans
 
 
@@ -273,11 +282,13 @@ def place(conn, files: OldFiles, apply: bool, report: dict) -> set[str]:
                 if apply:
                     entry["new_media"] = split_off(conn, plan, new_key, plan.groups[new_key])
                 report["split"].append(entry)
-    for table, column, old_key, new_key in plan_fields(conn, files):
+    for table, column, old_key, new_key, by_name in plan_fields(conn, files):
         if new_key is None:
             report["missing"].append({"key": old_key, "used_by": [f"{table}.{column}"]})
             continue
         found.add(new_key)
+        if by_name:
+            report["check_by_eye"].append({"field": f"{table}.{column}", "key": new_key})
         if new_key != old_key:
             report["placed"].append({"field": f"{table}.{column}", "from": old_key, "to": new_key})
             if apply:

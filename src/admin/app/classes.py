@@ -269,8 +269,9 @@ def list_classes(db: Session, q: str = "", status: str = "", attention_only: boo
                                       .where(ItemContributor.contributor_id == teacher_id)))
     if free_only:
         stmt = stmt.where(Item.id.in_(free_items()))
-    if latest_only:
-        stmt = stmt.where(Item.id.in_(select(Latest.item_id)))
+    if latest_only:  # the dance classes Latest shows on the site now (the newest few)
+        from app import latest
+        stmt = stmt.where(Item.id.in_(latest.on_site_ids(db) or [0]))
     if formats and set(formats) <= set(EVENT_FORMATS):  # workshops: the next one first, then the latest past
         stmt = stmt.order_by(Collection.starts_at.is_(None), Collection.starts_at.desc(), Item.id.desc())
     else:

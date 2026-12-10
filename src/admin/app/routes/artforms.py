@@ -71,7 +71,7 @@ def art_form_detail(request: Request, category_id: int, tab: str = "details", q:
             ctx.update(tab_context(db, page_item, tab, q))
         if tab == "details":
             ctx.update(description=items.description_text(db, page_item.id),
-                       tags=items.tags_text(db, page_item.id))
+                       tags=items.tags_text(db, page_item.id), share=items.share_picture(db, page_item.id))
     if tab == "classes":
         f = {"q": request.query_params.get("q", ""), "type": request.query_params.get("type", ""),
              "programme": request.query_params.get("programme", "")}
@@ -151,7 +151,8 @@ def programme_detail(request: Request, level_id: int, me: Account = Depends(requ
         level = svc.get_programme(db, level_id)
     except LookupError:
         raise not_found("programme")
-    return page(request, "programme.html", me=me, level=level, classes=svc.classes_in(db, level.id))
+    return page(request, "programme.html", me=me, level=level, classes=svc.classes_in(db, level.id),
+                tags=svc.programme_tags(db, level.id))
 
 
 @router.post("/programmes/{level_id}")

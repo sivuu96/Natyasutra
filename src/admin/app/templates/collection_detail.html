@@ -124,7 +124,6 @@
 </section>
 <aside class="class-side">
   {% if not read_only %}{{ ui.publish_card('/items/' ~ item.id ~ '/publish', request.url.path ~ ('?' ~ request.url.query if request.url.query else ''), publishing, publish_blockers, videos_not_live, 'this ' ~ ctype.label|lower, india_now, member_noun=ctype.member_noun if ctype.kind in ('photo_gallery', 'video_gallery') else 'video') }}{% endif %}
-  {% if ctype.kind == 'album' and not read_only %}{{ ui.latest_box(item, latest_state, request.url.path ~ ('?' ~ request.url.query if request.url.query else '')) }}{% endif %}
   {% if checks %}{{ ui.checklist(checks) }}{% endif %}
 </aside>
 </div>

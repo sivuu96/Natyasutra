@@ -140,6 +140,10 @@ NAV: list[tuple[str, list[NavLink]]] = [
         NavLink("Music classes", AREA + "music", VIEW),
     ]),
     (OTHER_AREAS, []),
+    ("People", [  # after the class sections (ninth review, 2026-12-11)
+        NavLink("Artists", "/people", VIEW),
+        NavLink("Customers", "/customers", "customer.view"),
+    ]),
     ("Free", [
         NavLink("Free videos", FREE_AREAS, VIEW),
         NavLink("Music albums", "/free/albums", VIEW),
@@ -153,10 +157,6 @@ NAV: list[tuple[str, list[NavLink]]] = [
         NavLink("Pages", "/pages", VIEW),
         NavLink("Products", "/products", VIEW),
         NavLink("Collections and projects", "/collections", VIEW),
-    ]),
-    ("People", [
-        NavLink("Artists", "/people", VIEW),
-        NavLink("Customers", "/customers", "customer.view"),
     ]),
     ("Sales", [
         NavLink("Orders", "/orders", "transaction.view"),
@@ -192,7 +192,7 @@ NAV: list[tuple[str, list[NavLink]]] = [
 ]
 # The groups that are always open; the others fold shut unless you are in them (or opened them).
 # A class section's own group (Beyond Dance) is one of the main ones too: see main_groups().
-MAIN_GROUPS = ("", "Dance", "Music", "Free", "Gallery")
+MAIN_GROUPS = ("", "Dance", "Music", "People", "Free", "Gallery")
 
 
 def main_groups(nav: list[tuple[str, list[NavLink]]]) -> set[str]:

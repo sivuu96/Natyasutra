@@ -40,10 +40,7 @@
   <textarea id="short_description" name="short_description" rows="2" maxlength="500">{{ item.short_description or '' }}</textarea>
   <label for="description">About the art form</label>
   <textarea id="description" name="description" rows="10" data-rich>{{ description }}</textarea>
-  {{ ui.seo_fields(item.meta_title, item.meta_description) }}
-  <label for="tags">Tags (separate with commas)</label>
-  <input id="tags" name="tags" value="{{ tags }}" maxlength="1000">
-  <p class="hint">For the site's own search. Search engines are not given them.</p>
+  {{ ui.seo_fields(item.meta_title, item.meta_description, share or '', tags=tags) }}
   {% endif %}
   <div class="two-up">
     <div class="field"><label for="sort_order">Order in lists</label>

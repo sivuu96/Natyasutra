@@ -83,9 +83,10 @@
 
 {# The Publish card: the only way anything goes live. Needs publish_context() from the route.
    action: where to post. back: the page to come back to. #}
-{# Search engines and sharing (SEO) for a page of the site. share: the share picture's link, or none
-   when the page's share picture is set on its Pictures tab instead. #}
-{% macro seo_fields(title, description, share=false, prefix='seo') -%}
+{# Search engines and sharing (SEO) for a page of the site. share: the share picture's link, or false
+   when the page's share picture is set on its Images tab instead. tags: the page's tags, or none when it
+   has none (they are for the site's own search, kept here with the rest of what describes the page). #}
+{% macro seo_fields(title, description, share=false, prefix='seo', tags=none) -%}
 <fieldset class="seo">
   <legend>Search engines and sharing</legend>
   <label for="{{ prefix }}-mt">Title for search engines <span class="muted">(about 60 characters)</span></label>
@@ -98,9 +99,14 @@
   {{ picture_preview(share) }}
   <p class="hint">Shown when the page is shared on WhatsApp or Facebook. 1200 × 630 pixels works best.</p>
   {% else %}
-  <p class="hint">Its share picture, shown when the page is shared on WhatsApp or Facebook, is set on its Pictures tab (Social share).</p>
+  <p class="hint">Its share picture, shown when the page is shared on WhatsApp or Facebook, is set on its Images tab (Social share).</p>
   {% endif %}
-  <p class="hint">Left empty, the site uses the page's name and short description.</p>
+  <p class="hint">If the title or description for search engines is left empty, the site uses the page's name and short description.</p>
+  {% if tags is not none %}
+  <label for="{{ prefix }}-tags">Tags <span class="muted">(separate with commas)</span></label>
+  <input id="{{ prefix }}-tags" name="tags" value="{{ tags }}" maxlength="1000">
+  <p class="hint">For the site's own search. Search engines are not given them.</p>
+  {% endif %}
 </fieldset>
 {%- endmacro %}
 
@@ -127,7 +133,7 @@
 {% macro latest_tick(values) -%}
 <input type="hidden" name="latest_box" value="1">
 <label class="check"><input type="checkbox" name="show_in_latest" value="1" {% if not values.get('latest_box') or values.get('show_in_latest') %}checked{% endif %}> Show in Latest</label>
-<p class="hint">Latest on the site lists the newest classes, workshops and albums. It shows there once it is live, at the top the first time it is published.</p>
+<p class="hint">For dance classes only: Latest on the site lists the newest dance classes. It shows there once it is live, at the top the first time it is published.</p>
 {%- endmacro %}
 
 {% macro publish_card(action, back, pub, blockers=[], videos_not_live=[], noun='it', india_now=none, perm='programme.publish', with_until=true, member_noun='video') -%}

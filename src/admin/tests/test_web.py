@@ -347,6 +347,9 @@ def test_saving_never_publishes_and_the_publish_card_does(db, refs):
     page_html = client.get(f"/classes/{cls.id}").text
     assert "On the site" in page_html and "Saving never publishes" in page_html
     from app import latest
+    from app.models import Collection
+    db.get(Collection, cls.id).area_id = refs["dance"]  # only dance classes can be in Latest
+    db.commit()
     latest.set_shown(db, db.get(Account, db.get(Item, cls.id).created_by), db.get(Item, cls.id), True)
     response = client.post(f"/items/{cls.id}/publish", data={"csrf_token": token, "action": "now",
                                                              "back": f"/classes/{cls.id}"}, follow_redirects=True)

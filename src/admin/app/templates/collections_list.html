@@ -27,7 +27,6 @@
   <div><label for="status">Status</label>
     <select id="status" name="status"><option value="">Any</option>
     {% for code, text in STATUS_LABELS.items() %}<option value="{{ code }}" {% if status == code %}selected{% endif %}>{{ text }}</option>{% endfor %}</select></div>
-  {% if latest_filter %}<label class="check"><input type="checkbox" name="latest" value="1" {% if latest %}checked{% endif %}> In Latest</label>{% endif %}
   <button class="btn-primary" type="submit">Show</button>
 </form>
 

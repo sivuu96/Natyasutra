@@ -2,7 +2,7 @@
 {% import "_ui.html" as ui with context %}
 {% block title %}Lists<section class="card" id="latest">
   <h2>Latest</h2>
-  <p>How many the site's Latest shows: the newest classes, workshops, webinars and albums ticked "Show in Latest" that are live. Older ones leave Latest on their own and stay ticked.</p>
+  <p>How many the site's Latest shows: the newest dance classes ticked "Show in Latest" that are live. Older ones leave Latest on their own and stay ticked.</p>
   <form method="post" action="/settings/latest-max" class="filters">
     {{ ui.csrf_input() }}
     <div><label for="latest-max">Show at most</label><input id="latest-max" name="max" type="number" min="1" max="50" value="{{ latest_max }}" required></div>

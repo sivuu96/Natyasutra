@@ -275,25 +275,36 @@ def tags_text(db: Session, item_id: int) -> str:
     return ", ".join(t.label for t in tags_for(db, item_id))
 
 
-def set_tags(db: Session, item: Item, typed: str | None) -> tuple[str, str] | None:
-    """Give the item the tags typed (separated by commas). Returns (before, after) if they changed."""
-    before_tags = sorted(t.label for t in tags_for(db, item.id))
+def typed_tags(typed: str | None) -> list[str]:
+    """The tags typed in a Tags box (separated by commas): each once, spaces tidied."""
     wanted: list[str] = []
     for raw in (typed or "").split(","):
         label = re.sub(r"\s+", " ", raw).strip()[:120]
         if label and tag_slug(label) not in [tag_slug(w) for w in wanted]:
             wanted.append(label)
+    return wanted
+
+
+def tag_named(db: Session, label: str) -> Tag:
+    """The tag with this label's slug, made if there is none."""
+    slug_t = tag_slug(label)
+    tag = db.execute(select(Tag).where(Tag.slug == slug_t)).scalar_one_or_none()
+    if tag is None:
+        tag = Tag(slug=slug_t, label=label)
+        db.add(tag)
+        db.flush()
+    return tag
+
+
+def set_tags(db: Session, item: Item, typed: str | None) -> tuple[str, str] | None:
+    """Give the item the tags typed (separated by commas). Returns (before, after) if they changed."""
+    before_tags = sorted(t.label for t in tags_for(db, item.id))
+    wanted = typed_tags(typed)
     if sorted(wanted) == before_tags:
         return None
     db.execute(delete(ItemTag).where(ItemTag.item_id == item.id))
     for label in wanted:
-        slug_t = tag_slug(label)
-        tag = db.execute(select(Tag).where(Tag.slug == slug_t)).scalar_one_or_none()
-        if tag is None:
-            tag = Tag(slug=slug_t, label=label)
-            db.add(tag)
-            db.flush()
-        db.add(ItemTag(item_id=item.id, tag_id=tag.id))
+        db.add(ItemTag(item_id=item.id, tag_id=tag_named(db, label).id))
     db.flush()
     return ", ".join(before_tags), ", ".join(sorted(wanted))
 
@@ -336,10 +347,52 @@ def languages(db: Session) -> list[DimLanguage]:
 # ---------- images ----------
 
 def images(db: Session, item_id: int) -> list[tuple[ItemMedia, Item, Media]]:
+    """The Images tab: not a class's practice audio, which has its own Audio tab (ninth review)."""
     return [tuple(r) for r in db.execute(
         select(ItemMedia, Item, Media).join(Item, Item.id == ItemMedia.media_id)
         .join(Media, Media.item_id == ItemMedia.media_id)
-        .where(ItemMedia.item_id == item_id).order_by(ItemMedia.role, ItemMedia.display_order)).all()]
+        .where(ItemMedia.item_id == item_id, ItemMedia.role != "audio")
+        .order_by(ItemMedia.role, ItemMedia.display_order)).all()]
+
+
+def share_picture(db: Session, item_id: int) -> str | None:
+    """The item's share picture (its first Social share image), as a picture field shows it: the link, or
+    the stored file's key."""
+    media = db.execute(select(Media).join(ItemMedia, ItemMedia.media_id == Media.item_id)
+                       .where(ItemMedia.item_id == item_id, ItemMedia.role == "share")
+                       .order_by(ItemMedia.display_order)).scalars().first()
+    return (media.external_ref or media.storage_key) if media else None
+
+
+def set_share_picture(db: Session, item: Item, actor: Account, raw: str | None) -> tuple | None:
+    """The share picture typed or uploaded in a "Search engines and sharing" box: it becomes the item's only
+    Social share image (the Images tab lists it). Empty takes it off; the picture itself is kept. Returns
+    (before, after) if it changed. Does not commit."""
+    from app import uploads
+    before = share_picture(db, item.id)
+    value = (raw or "").strip() or None
+    if value == before:
+        return None
+    if value is not None and not value.startswith((uploads.UPLOADED, "https://", uploads.LEGACY)):
+        raise ValidationError("The share picture must be a link starting with https://, or a picture uploaded "
+                              "from your computer.")
+    db.execute(delete(ItemMedia).where(ItemMedia.item_id == item.id, ItemMedia.role == "share"))
+    if value is not None:
+        if value.startswith(uploads.LEGACY):  # an old site's file: only one already in the library
+            media_id = db.execute(select(Media.item_id).where(Media.storage_key == value)).scalars().first()
+            if media_id is None:
+                raise ValidationError("That picture is not in NatyaSutra. Paste a link or upload one.")
+        else:
+            where = (uploads.media_columns(uploads.claim(value)) if value.startswith(uploads.UPLOADED)
+                     else {"source": "external", "external_ref": value[:500]})
+            photo = create_item(db, actor, "media", f"{item.title} share picture", status="published",
+                                visibility="public")
+            db.add(Media(item_id=photo.id, media_type="photo", alt_text=item.title[:255], **where))
+            db.flush()
+            media_id = photo.id
+        db.add(ItemMedia(item_id=item.id, media_id=media_id, role="share", display_order=1))
+    db.flush()
+    return before, value
 
 
 def add_image(db: Session, item: Item, actor: Account, role: str, media_id: int | None = None,

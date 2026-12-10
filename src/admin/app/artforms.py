@@ -19,13 +19,14 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app import items, publishing, richtext
 from app.content import ValidationError, require_text
 from app.models import (
-    Account, ArtFormQuote, Collection, Contributor, ContributorArea, DimCategory, DimLevel, Item, ItemCategory,
+    Account, ArtFormQuote, Collection, Contributor, ContributorArea, DimCategory, DimLevel, Item, ItemCategory, LevelTag,
+    Tag,
 )
 from app.web import audit
 
@@ -203,6 +204,10 @@ def save_art_form(db: Session, actor: Account, category: DimCategory, form) -> d
             tag_change = items.set_tags(db, page, data["tags"])
             if tag_change:
                 page_changes["tags"] = tag_change
+        if "share_image_key" in form:  # the page's Social share image, set in the box (ninth review)
+            share_change = items.set_share_picture(db, page, actor, form.get("share_image_key"))
+            if share_change:
+                page_changes["share picture"] = share_change
         before, description = items.description_text(db, page.id), richtext.clean(data["description"])
         if before != description:
             items.set_description(db, page.id, description)
@@ -360,8 +365,10 @@ def save_programme(db: Session, actor: Account, level: DimLevel, form) -> dict:
                   Field("meta_title", "Title for search engines", max=255),
                   Field("meta_description", "Description for search engines", "textarea", max=500),
                   Field("share_image_key", "Share picture", "picture", max=500),
+                  Field("tags", "Tags", max=1000),
                   Field("sort_order", "Order in lists", "int", min=0, max=9999),
                   Field("is_active", "Can be chosen", "bool")], form)
+    tags = data.pop("tags")
     if db.execute(select(DimLevel.id).where(func.lower(DimLevel.label) == data["label"].lower(),
                                             DimLevel.id != level.id)).first():
         raise ValidationError("Another programme already has that name.")
@@ -373,11 +380,34 @@ def save_programme(db: Session, actor: Account, level: DimLevel, form) -> dict:
     changed = {k: (getattr(level, k), v) for k, v in data.items() if getattr(level, k) != v}
     for key, (_, value) in changed.items():
         setattr(level, key, value)
+    if "tags" in form:
+        tag_change = set_programme_tags(db, level, tags)
+        if tag_change:
+            changed["tags"] = tag_change
     if changed:
         audit(db, actor, "programme.update", "dim_level", level.id,
               before={k: v[0] for k, v in changed.items()}, after={k: v[1] for k, v in changed.items()})
     db.commit()
     return changed
+
+
+def programme_tags(db: Session, level_id: int) -> str:
+    """A programme's tags as typed in its Tags box."""
+    return ", ".join(db.execute(select(Tag.label).join(LevelTag, LevelTag.tag_id == Tag.id)
+                                .where(LevelTag.level_id == level_id).order_by(Tag.label)).scalars())
+
+
+def set_programme_tags(db: Session, level: DimLevel, typed: str | None) -> tuple[str, str] | None:
+    """Give the programme the tags typed. Returns (before, after) if they changed."""
+    before = programme_tags(db, level.id)
+    wanted = items.typed_tags(typed)
+    if sorted(wanted) == sorted(t for t in before.split(", ") if t):
+        return None
+    db.execute(delete(LevelTag).where(LevelTag.level_id == level.id))
+    for label in wanted:
+        db.add(LevelTag(level_id=level.id, tag_id=items.tag_named(db, label).id))
+    db.flush()
+    return before, ", ".join(sorted(wanted))
 
 
 def classes_in(db: Session, level_id: int) -> list[tuple[Item, Collection, DimCategory | None]]:

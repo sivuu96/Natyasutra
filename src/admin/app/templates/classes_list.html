@@ -62,7 +62,7 @@
     {% for t in teachers %}<option value="{{ t.id }}" {% if teacher == t.id|string %}selected{% endif %}>{{ t.display_name }}</option>{% endfor %}
   </select></div>
   {% if workshops %}<label class="check"><input type="checkbox" name="free" value="1" {% if free %}checked{% endif %}> Free only</label>{% endif %}
-  <label class="check"><input type="checkbox" name="latest" value="1" {% if latest %}checked{% endif %}> In Latest</label>
+  {% if latest_filter %}<label class="check" title="The dance classes Latest shows on the site now"><input type="checkbox" name="latest" value="1" {% if latest %}checked{% endif %}> In Latest</label>{% endif %}
   <button class="btn-primary" type="submit">Show</button>
 </form>
 

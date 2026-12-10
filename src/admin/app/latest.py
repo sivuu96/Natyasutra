@@ -1,4 +1,8 @@
-"""Latest: the classes, workshops, webinars and music albums ticked "Show in Latest" (cnt_latest).
+"""Latest: the dance classes ticked "Show in Latest" (cnt_latest).
+
+Only dance classes (section Dance classes, format class) can be in Latest: they are NatyaSutra's
+highlight (ninth review, 2026-12-11). Workshops, webinars, other sections' classes and music albums
+were taken out of it (ddl/045_drop_latest_not_dance_classes.sql).
 
 "Show in Latest" is a tick box on each one (2026-12-07; it replaced a hand-ordered Latest page). A new
 class, workshop or album starts ticked. The site lists the ticked ones newest first: by when each was
@@ -26,9 +30,9 @@ from sqlalchemy.orm import Session
 
 from app import publishing
 from app.content import ValidationError, log_change
-from app.models import Account, Collection, ContentChange, Item, Latest, Setting
+from app.models import Account, Collection, ContentChange, DimClassArea, Item, Latest, Setting
 
-KINDS = ("programme", "album")  # classes, workshops and webinars; music albums
+AREA = "dance"  # the section whose classes can be in Latest (dim_class_area.code)
 MAX_CODE = "latest_max"
 DEFAULT_MAX = 3
 
@@ -61,14 +65,20 @@ class Entry:
 
 
 def can_be_in(db: Session, item: Item) -> bool:
+    """A dance class (not a workshop or webinar), not deleted."""
     collection = db.get(Collection, item.id)
-    return collection is not None and collection.kind in KINDS and item.deleted_at is None
+    if collection is None or collection.kind != "programme" or collection.format != "class" or item.deleted_at:
+        return False
+    area = db.get(DimClassArea, collection.area_id) if collection.area_id else None
+    return area is not None and area.code == AREA
 
 
-def _why_not(item: Item, row: Latest, now: datetime) -> str | None:
+def _why_not(item: Item, row: Latest, now: datetime, dance_class: bool = True) -> str | None:
     state = publishing.of_item(item, now).state
     if item.deleted_at is not None:
         return "Deleted"
+    if not dance_class:  # made a workshop, or moved to another section, after it was ticked
+        return "Only dance classes show in Latest"
     if state != "live":
         return {"scheduled": "Not live yet: it is scheduled", "ended": "Finished showing"}.get(state, "It is not live")
     if row.show_until is not None and row.show_until <= now:
@@ -82,11 +92,12 @@ def entries(db: Session, now: datetime | None = None) -> list[Entry]:
     now = now or publishing.india_now()
     limit, shown = max_shown(db), 0
     result = []
-    for row, item, collection in db.execute(
-            select(Latest, Item, Collection).join(Item, Item.id == Latest.item_id)
+    for row, item, collection, area in db.execute(
+            select(Latest, Item, Collection, DimClassArea.code).join(Item, Item.id == Latest.item_id)
             .join(Collection, Collection.item_id == Item.id)
+            .outerjoin(DimClassArea, DimClassArea.id == Collection.area_id)
             .order_by(Latest.added_at.desc(), Latest.item_id.desc())).all():
-        why = _why_not(item, row, now)
+        why = _why_not(item, row, now, collection.format == "class" and area == AREA)
         if why is None:
             shown += 1
             if shown > limit:
@@ -99,13 +110,14 @@ def state(db: Session, item: Item) -> dict:
     """What the "Show in Latest" box on an item's page needs."""
     row = db.get(Latest, item.id)
     if row is None:
-        return {"ticked": False, "until": None, "position": None, "why_not": None}
+        return {"ticked": False, "until": None, "position": None, "why_not": None, "can_be_in": can_be_in(db, item)}
     listed = entries(db)
     shown = [e.item.id for e in listed if e.on_site]
     own = next((e for e in listed if e.item.id == item.id), None)
     return {"ticked": True, "until": row.show_until,
             "position": shown.index(item.id) + 1 if item.id in shown else None,
             "why_not": own.why_not if own else _why_not(item, row, publishing.india_now()),
+            "can_be_in": True,  # ticked: the box shows, so it can be unticked
             "crowded_out": bool(own and own.why_not and own.why_not.startswith("Only the newest"))}
 
 
@@ -151,7 +163,7 @@ def set_shown(db: Session, actor: Account, item: Item, show: bool, until_raw: st
               now: datetime | None = None) -> bool:
     """Tick or untick "Show in Latest", with its optional show-until date. True if anything changed."""
     if not can_be_in(db, item):
-        raise ValidationError("Only a class, workshop, webinar or music album can be in Latest.")
+        raise ValidationError("Only dance classes can be in Latest.")
     row = db.get(Latest, item.id)
     if not show:
         until = None
@@ -186,5 +198,10 @@ def _parse_same(raw: str) -> datetime | None:
     return None
 
 
+def on_site_ids(db: Session) -> list[int]:
+    """The classes Latest shows on the site now, newest first."""
+    return [e.item.id for e in entries(db) if e.on_site]
+
+
 def count_on_site(db: Session) -> int:
-    return sum(1 for e in entries(db) if e.on_site)
+    return len(on_site_ids(db))

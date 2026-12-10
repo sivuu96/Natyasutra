@@ -28,7 +28,8 @@
    035_pages.sql / 036_drop_page_copies.sql brought it back on databases that were folded).
 9. Latest (second review). The old site's What's new list (tb_whatsnew_home), as shown when the
    site moved (status 1), becomes the Latest list (cnt_latest), newest first, with its show-until
-   dates. Only when Latest is still empty, so the team's own changes are never undone.
+   dates. Only when Latest is still empty, so the team's own changes are never undone. Then (ninth
+   review) only dance classes stay: ddl/045_drop_latest_not_dance_classes.sql, run at the end.
 10. Art forms and programmes (2026-12-07). Each programme gets the web address of its old listing
    page (tb_level.filename, such as beginners-course), in the old site's order. Old leftovers are hidden (is_active 0: kept,
    and kept on the classes that have them, but not offered for new ones): the misspelt copy
@@ -39,7 +40,8 @@
    choices are never undone.
 11. SEO (third review, 2026-12-07). The old site's search-engine title and description for each guru
    and music artist (tb_guru_basics, tb_music_artist) and each programme (tb_level), which the first
-   loads did not carry, are copied to their pages: only where none is set yet.
+   loads did not carry, are copied to their pages: only where none is set yet. A programme also gets its
+   old share picture (tb_level.share_img, as legacy/level/<file>; ninth review), where it has none.
 12. Galleries and music (fourth review, 2026-12-07). The Photo and Video gallery sections (the old
    tb_pgallery and tb_vgallery) get the old site's order (display_order, lower first), where they have
    none yet. The video gallery's Instagram reels, which the first load could not read (embed markup,
@@ -59,8 +61,9 @@
 14. Tags (sixth review, 2026-12-10). The old site's meta keywords become each item's tags, for the new
    site's own search: split on commas, spaces tidied, the same tag once per item, up to 120 characters
    each. Search engines are not given them (Google has ignored the keywords tag since 2009). Only items
-   with no tags yet get them, so the team's own tags are never undone. People, programmes and music
-   categories have no tags, so their keywords stay in the old database.
+   with no tags yet get them, so the team's own tags are never undone. Programmes get theirs too (ninth
+   review, dim_level_tag). People and music categories have no tags, so their keywords stay in the old
+   database.
 15. One description (seventh review, 2026-12-10). The old site's titled sections (a class's "More
    about this class", an art form page's Banner text, Mudra and Quote) are added to the end of the
    item's description, each title as a heading, and the sections go: the same file,
@@ -400,6 +403,10 @@ def seo_from_old_site(legacy: Connection, target: Connection, counts: Counter) -
                 "UPDATE dim_level SET meta_title = :t, meta_description = :d WHERE legacy_table = 'tb_level' "
                 "AND legacy_id = :i AND meta_title IS NULL AND meta_description IS NULL"),
                 {"t": title, "d": description, "i": row["id"]}).rowcount
+    for row in _rows(legacy, "SELECT id, share_img FROM tb_level WHERE TRIM(IFNULL(share_img, '')) <> ''"):
+        counts["programme_share_picture_from_old_site"] += target.execute(text(
+            "UPDATE dim_level SET share_image_key = :k WHERE legacy_table = 'tb_level' AND legacy_id = :i "
+            "AND share_image_key IS NULL"), {"k": f"legacy/level/{row['share_img'].strip()}"[:500], "i": row["id"]}).rowcount
 
 
 INSTAGRAM_REEL = re.compile(r"https://(?:www\.)?instagram\.com/(?:reel|reels|p|tv)/[A-Za-z0-9_-]+/?")
@@ -474,7 +481,29 @@ def keyword_tags(keywords: str | None) -> list[str]:
     return tags
 
 
+def _tag_id(target: Connection, label: str, counts: Counter) -> int:
+    slug = TAG_GAP.sub("-", label.lower()).strip("-")[:80]
+    tag = target.execute(text("SELECT id FROM cnt_tag WHERE slug = :s"), {"s": slug}).scalar()
+    if tag is None:
+        # two slugs MySQL compares as the same (case, accents) share the first tag
+        tag = target.execute(text("INSERT INTO cnt_tag (slug, label) VALUES (:s, :l) "
+                                  "ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)"), {"s": slug, "l": label}).lastrowid
+        counts["tag_made_from_keywords"] += 1
+    return tag
+
+
 def keywords_to_tags(legacy: Connection, target: Connection, counts: Counter) -> None:
+    for row in _rows(legacy, "SELECT id, meta_keywords FROM tb_level WHERE TRIM(IFNULL(meta_keywords, '')) <> ''"):
+        level = target.execute(text("SELECT id FROM dim_level WHERE legacy_table = 'tb_level' AND legacy_id = :i"),
+                               {"i": row["id"]}).scalar()
+        labels = keyword_tags(row["meta_keywords"])
+        if level is None or not labels or target.execute(text("SELECT 1 FROM dim_level_tag WHERE level_id = :l"),
+                                                          {"l": level}).first():
+            continue
+        for label in labels:
+            target.execute(text("INSERT IGNORE INTO dim_level_tag (level_id, tag_id) VALUES (:l, :t)"),
+                           {"l": level, "t": _tag_id(target, label, counts)})
+        counts["programme_tagged_from_keywords"] += 1
     for table in KEYWORD_TABLES:
         if "meta_keywords" not in _columns(legacy, table):
             continue
@@ -485,14 +514,7 @@ def keywords_to_tags(legacy: Connection, target: Connection, counts: Counter) ->
                                               {"i": item}).first():
                 continue
             for label in labels:
-                slug = TAG_GAP.sub("-", label.lower()).strip("-")[:80]
-                tag = target.execute(text("SELECT id FROM cnt_tag WHERE slug = :s"), {"s": slug}).scalar()
-                if tag is None:
-                    # two slugs MySQL compares as the same (case, accents) share the first tag
-                    tag = target.execute(text("INSERT INTO cnt_tag (slug, label) VALUES (:s, :l) "
-                                              "ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)"),
-                                         {"s": slug, "l": label}).lastrowid
-                    counts["tag_made_from_keywords"] += 1
+                tag = _tag_id(target, label, counts)
                 counts["item_tag_from_keywords"] += target.execute(text(
                     "INSERT IGNORE INTO cnt_item_tag (item_id, tag_id) VALUES (:i, :t)"), {"i": item, "t": tag}).rowcount
             counts["item_tagged_from_keywords"] += 1
@@ -500,6 +522,7 @@ def keywords_to_tags(legacy: Connection, target: Connection, counts: Counter) ->
 
 SECTIONS_INTO_DESCRIPTION = DDL_DIR / "040_drop_sections_into_description.sql"
 ART_FORM_TEXT = DDL_DIR / "041_drop_art_form_leftovers.sql"
+LATEST_DANCE_ONLY = DDL_DIR / "045_drop_latest_not_dance_classes.sql"
 
 
 def _run_file(target: Connection, path) -> None:
@@ -649,4 +672,5 @@ def apply(legacy: Connection, target: Connection) -> Counter:
     artist_kinds(legacy, target, counts)
     keywords_to_tags(legacy, target, counts)
     sections_into_description(target, counts)
+    _run_file(target, LATEST_DANCE_ONLY)  # Latest is for dance classes only (ninth review)
     return +counts  # only what changed

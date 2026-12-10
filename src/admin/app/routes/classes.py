@@ -9,6 +9,7 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
 from app import content, items, latest, people
+from app import latest as latest_svc  # _class_list has a parameter named latest
 from app import classes as classes_svc
 from app.content import ValidationError
 from app.db import get_db
@@ -51,7 +52,7 @@ def _class_list(request: Request, db: Session, me: Account, *, heading: str, lea
                                     category_id=int_or_none(category), teacher_id=int_or_none(teacher),
                                     free_only=free == "1", area_id=area_id, formats=formats,
                                     mode=mode if workshops else "", when=when if workshops else "",
-                                    latest_only=latest == "1")
+                                    latest_only=latest == "1" and area is not None and area.code == latest_svc.AREA)
     number = max(1, int_or_none(p) or 1)
     from app.web import Page
     paged = Page(rows=rows[(number - 1) * 50: number * 50], total=len(rows), page=number, per_page=50)
@@ -68,7 +69,7 @@ def _class_list(request: Request, db: Session, me: Account, *, heading: str, lea
                 needs_attention=(0 if workshops else len(rows) if attention == "1"
                                  else classes_svc.count_attention(db, area_id, formats)),
                 category=category, teacher=teacher, free=free == "1", section=section, mode=mode, when=when,
-                latest=latest == "1",
+                latest=latest == "1", latest_filter=area is not None and area.code == latest_svc.AREA,
                 type=type, sections=classes_svc.areas(db), category_groups=groups,
                 totals=_tab_totals(db, area_id, formats, len(rows), attention == "1", status),
                 teachers=people.teachers(db, area_id or None), new_link=new_link,

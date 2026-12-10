@@ -75,7 +75,7 @@ def test_a_new_class_starts_ticked_for_latest_and_can_be_unticked(db, refs, admi
 
 
 def test_latest_lists_newest_first_and_a_first_publish_moves_to_the_top(db, refs, admin):
-    older, newer = make_class(db, admin, "Older"), make_class(db, admin, "Newer")
+    older, newer = dance_class(db, admin, refs, "Older"), dance_class(db, admin, refs, "Newer")
     latest.set_shown(db, admin, db.get(Item, older.id), True)
     latest.set_shown(db, admin, db.get(Item, newer.id), True)
     db.get(Latest, older.id).added_at = datetime(2026, 1, 1)
@@ -88,9 +88,9 @@ def test_latest_lists_newest_first_and_a_first_publish_moves_to_the_top(db, refs
     assert not latest.never_published(db, db.get(Item, older.id))
 
 
-def test_show_in_latest_with_an_until_date_and_only_for_classes_and_albums(db, refs, admin):
+def test_show_in_latest_with_an_until_date_and_only_for_dance_classes(db, refs, admin):
     from app import items
-    cls = make_class(db, admin)
+    cls = dance_class(db, admin, refs)
     item = db.get(Item, cls.id)
     item.status, item.published_from = "published", datetime(2026, 1, 1)
     db.commit()
@@ -102,10 +102,16 @@ def test_show_in_latest_with_an_until_date_and_only_for_classes_and_albums(db, r
     db.rollback()
     assert latest.set_shown(db, admin, item, False)
     assert db.get(Latest, cls.id) is None
+    # ninth review: dance classes only; not albums, workshops or other sections' classes
     album = items.create_collection(db, admin, "album", "Ragas")
-    assert latest.set_shown(db, admin, db.get(Item, album.id), True)
-    with pytest.raises(ValidationError, match="Only a class"):
-        latest.set_shown(db, admin, make_video(db, "Not a class"), True)
+    workshop = dance_class(db, admin, refs, "Kathak Workshop")
+    db.get(Collection, workshop.id).format = "workshop"
+    music = make_class(db, admin, "Carnatic Basics")
+    db.commit()
+    for other in (db.get(Item, album.id), db.get(Item, workshop.id), db.get(Item, music.id),
+                  make_video(db, "Not a class")):
+        with pytest.raises(ValidationError, match="Only dance classes"):
+            latest.set_shown(db, admin, other, True)
     history = [c.changed_fields for c in db.query(ContentChange).filter_by(item_id=cls.id)]
     assert any("Latest" in (h or {}).get("fields", []) for h in history)
 
@@ -119,12 +125,16 @@ def test_latest_is_on_each_page_and_a_list_filter_not_a_page(db, refs, admin, cl
                                                  "back": f"/classes/{cls.id}"})
     page = client.get(f"/classes/{cls.id}").text
     assert "Not on the site yet: it is not live" in page
+    # ninth review: the "In Latest" filter lists what Latest shows on the site now: ticked and live
+    assert "Kathak Basics" not in client.get("/classes/section/dance?latest=1").text
+    db.get(Item, cls.id).status = "published"
+    db.commit()
     listed = client.get("/classes/section/dance?latest=1").text
-    assert "Kathak Basics" in listed  # found by the "In Latest" filter; no Latest tag on the row (sixth review)
-    assert 'title="Ticked: Show in Latest"' not in listed
+    assert "Kathak Basics" in listed and 'title="Ticked: Show in Latest"' not in listed
     other = dance_class(db, admin, refs, "Bharatanatyam Basics")
     assert "Bharatanatyam Basics" not in client.get("/classes/section/dance?latest=1").text
     assert other.id
+    assert 'name="latest"' not in client.get("/workshops").text  # only Dance classes has the filter
 
 
 # ---------- 4. SEO for every page ----------
@@ -161,7 +171,7 @@ def test_gurus_programmes_and_art_forms_have_seo(db, refs, admin, client):
     from app import artforms
     artforms.make_page(db, admin, db.get(DimCategory, refs["kathak"]))
     page = client.get(f"/art-forms/{refs['kathak']}").text
-    assert "Search engines and sharing" in page and "Social share" in page
+    assert "Search engines and sharing" in page and 'name="share_image_key"' in page
     client.post(f"/art-forms/{refs['kathak']}", data={
         "csrf_token": csrf(page), "label": "Kathak", "slug": "kathak", "short_description": "", "description": "",
         "meta_title": "Learn Kathak online", "meta_description": "Kathak classes", "sort_order": "0", "is_active": "1"})

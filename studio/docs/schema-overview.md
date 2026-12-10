@@ -38,6 +38,8 @@ Companion documents: `content-model.md` and `auth-rbac.md` (the reasoning behind
 | `041_drop_art_form_leftovers.sql` | Content | 0 | Art form pages: cuts the old Banner text, Mudra and Quote boxes that 040 added (18 pages; 10 left with no text lose their empty description) and makes each bold part title (History, Style, Today) a heading; catalogue_review runs the same file on a fresh load |
 | `042_art_form_quotes.sql` | Content | 1 | `cnt_art_form_quote`: an art form page's quote from each of its artists, with a picture and an order, shown together one artist after another |
 | `043_artist_delete.sql` | Content | 0 | `usr_contributors.deleted_at`: an artist deleted in the admin (only one with no earnings, payouts, bank account, revenue split or sign-in) |
+| `044_programme_tags.sql` | Content | 1 | `dim_level_tag`: a programme's tags, for the site's own search, from the old site's keywords; the old share pictures as `dim_level.share_image_key` |
+| `045_drop_latest_not_dance_classes.sql` | Content | 0 | Latest is for dance classes only: workshops, webinars, other sections' classes and albums are taken out of `cnt_latest` |
 
 Foreign keys that point at a table created in a later file are added by that later file:
 `eng_events` gets its block and slot keys in `010` and its visit and visitor keys in `013`.

@@ -321,7 +321,7 @@ def item_archive(request: Request, item_id: int, form: FormData = Depends(posted
 @router.post("/items/{item_id}/latest")
 def item_latest(request: Request, item_id: int, form: FormData = Depends(posted), me: Account = Depends(require(EDIT)),
                 db: Session = Depends(get_db)):
-    """The "Show in Latest" box on a class, workshop, webinar or music album."""
+    """The "Show in Latest" box on a dance class."""
     item = _item_or_404(db, item_id)
     back = form.get("back") or items.item_url(db, item)
     if not back.startswith("/") or back.startswith("//"):
@@ -333,8 +333,8 @@ def item_latest(request: Request, item_id: int, form: FormData = Depends(posted)
 
 
 def _tick_latest(db: Session, me: Account, item, form) -> None:
-    """A new class, workshop or album: "Show in Latest" starts ticked on its Add form."""
-    if form.get("show_in_latest") == "1":
+    """A new dance class: "Show in Latest" starts ticked on its Add form."""
+    if form.get("show_in_latest") == "1" and latest.can_be_in(db, item):  # dance classes only
         latest.set_shown(db, me, item, True)
 
 

@@ -26,12 +26,11 @@
 
 {% if rows %}
 <table class="table">
-  <thead><tr><th>Order</th><th>Programme</th><th>Web address</th><th>Live classes</th></tr></thead>
+  <thead><tr><th>Order</th><th>Programme</th><th>Live classes</th></tr></thead>
   <tbody>{% for r in rows %}
     <tr>
       <td>{{ r.level.sort_order }}</td>
       <td><a href="/programmes/{{ r.level.id }}"><strong>{{ r.level.label }}</strong></a></td>
-      <td>{% if r.level.slug %}/{{ r.level.slug }}{% else %}<span class="muted">Not set</span>{% endif %}</td>
       <td>{{ r.live_classes or '—' }}</td>
     </tr>
   {% endfor %}</tbody>

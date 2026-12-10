@@ -289,7 +289,7 @@
 
 <aside class="class-side">
   {{ ui.publish_card('/items/' ~ item.id ~ '/publish', request.url.path ~ ('?' ~ request.url.query if request.url.query else ''), publishing, publish_blockers, videos_not_live, 'this class', india_now) }}
-  {{ ui.latest_box(item, latest_state, request.url.path ~ ('?' ~ request.url.query if request.url.query else '')) }}
+  {% if latest_state.can_be_in %}{{ ui.latest_box(item, latest_state, request.url.path ~ ('?' ~ request.url.query if request.url.query else '')) }}{% endif %}
   {{ ui.checklist(checks, 'Before this class can go live') }}
 </aside>
 </div>

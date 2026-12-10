@@ -115,13 +115,7 @@
       <input id="m-to" name="published_to" type="datetime-local" value="{{ item.published_to|iso }}">
       <p class="hint">Leave empty to keep showing it.</p></div>
   </div>
-  <label for="m-mt">Title for search engines</label>
-  <input id="m-mt" name="meta_title" value="{{ item.meta_title or '' }}" maxlength="255">
-  <label for="m-md">Description for search engines</label>
-  <textarea id="m-md" name="meta_description" rows="2" maxlength="500">{{ item.meta_description or '' }}</textarea>
-  <label for="m-tags">Tags (separate with commas)</label>
-  <input id="m-tags" name="tags" value="{{ tags }}" maxlength="1000">
-  <p class="hint">For the site's own search. Search engines are not given them.</p>
+  {{ ui.seo_fields(item.meta_title, item.meta_description, prefix='m', tags=tags) }}
   {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save</button> {{ ui.save_back() }}</div>{% endif %}
 </form>
 {# A page with its own remove and delete card (classes, albums, playlists, pages) passes it with
