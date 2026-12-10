@@ -33,6 +33,7 @@ Companion documents: `content-model.md` and `auth-rbac.md` (the reasoning behind
 | `036_drop_page_copies.sql` | Content | 0 | Removes the copies the 6 December fold made (headings, pictures and videos on the 3 long articles, the collection's introduction), the pages' article rows and `cnt_article.parent_item_id` |
 | `037_drop_collection_share_copy.sql` | Content | 0 | Removes the Gita Govinda collection's share picture, a copy of the Epic page's made by the fold |
 | `038_drop_class_extras.sql` | Content | 0 | A class has two categories, art form and programme: removes the old extra category links on classes, calls the dance section's category "Art form", and takes deleted track uploads out of their album |
+| `039_tags_from_keywords.sql` | Content | 0 | The old site's meta keywords as tags (2,560 tags), by old item id, for a database whose old-site copy is gone; only items with no tags get them |
 
 Foreign keys that point at a table created in a later file are added by that later file:
 `eng_events` gets its block and slot keys in `010` and its visit and visitor keys in `013`.
