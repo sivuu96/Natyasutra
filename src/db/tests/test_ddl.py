@@ -1,7 +1,8 @@
 """Checks the schema files in db/ddl without a MySQL server.
 
 - Every file splits into statements that start with CREATE, ALTER, INSERT or UPDATE (UPDATE only to
-  correct seeded rows, such as a permission's description). DROP TABLE only in a file named *_drop_*.sql.
+  correct seeded rows, such as a permission's description). DROP TABLE, and DELETE of seeded rows, only in a
+  file named *_drop_*.sql.
 - Each table is created once, across all files.
 - Each foreign key points at a table created in an earlier file, or earlier in the same file.
 - Foreign key names are unique across the whole schema (MySQL requires this).
@@ -35,7 +36,7 @@ def test_every_statement_is_a_schema_statement():
     for name, statements in statements_by_file().items():
         assert statements, f"{name} has no statements"
         for statement in statements:
-            allowed = "CREATE|ALTER|INSERT|UPDATE|DROP TABLE" if "_drop_" in name else "CREATE|ALTER|INSERT|UPDATE"
+            allowed = "CREATE|ALTER|INSERT|UPDATE|DELETE|DROP TABLE" if "_drop_" in name else "CREATE|ALTER|INSERT|UPDATE"
             assert re.match(rf"^({allowed})\b", statement, re.I), f"{name}: {statement[:60]!r}"
 
 
@@ -229,3 +230,19 @@ def test_no_statement_contains_an_accidental_bind_parameter():
         for statement in statements:
             params = list(text(statement)._bindparams)
             assert not params, f"{name}: {statement[:60]!r} contains bind parameters {params}"
+
+
+def test_no_one_signs_in_with_a_password():
+    """Customers sign in like admins, with a one-time code sent to their email (decided 2026-12-10). 034 drops the
+    always-empty usr_accounts.password_hash and the password_reset.initiate permission; nothing may bring them back."""
+    statements = statements_by_file()
+    assert any("DROP COLUMN password_hash" in s for s in statements["034_drop_passwords.sql"])
+    for name, file_statements in statements.items():
+        if name <= "034_drop_passwords.sql":
+            continue
+        for statement in file_statements:
+            assert "password" not in statement.lower(), f"{name} brings passwords back"
+    src = DDL_DIR.parents[1]
+    for path in [*src.glob("admin/app/**/*.py"), *src.glob("admin/app/templates/**/*.html")]:
+        code = path.read_text(encoding="utf-8")
+        assert not re.search(r"password_hash|password_reset", code), f"{path.relative_to(src)} uses passwords"

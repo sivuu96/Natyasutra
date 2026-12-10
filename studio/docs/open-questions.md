@@ -38,8 +38,8 @@ The numbers point to the questions below that would settle each one.
 - Stock for physical products: the PDF lists it, and there is no table (17).
 - A tax-rate table, if tax varies by item or country (10).
 - Statements to contributors (28).
-- `usr_tokens` for customer activation and password reset: left out because only admins sign in today. It is
-  needed once customers can sign in.
+- `usr_tokens`: left out. Everyone signs in with a code sent to their email (customers too, decided
+  2026-12-10), so there are no passwords to reset.
 - Discussions and evaluations: on hold (33).
 
 **Found when checking the finished model against the plan and vision** (entries 49 to 55)
@@ -193,7 +193,7 @@ per table, so they are listed separately at the end.
 | 1 | A free-class teacher matched by a near spelling ("Deepti Omcherry Bhalla" to Dr Deepti Omchery Bhalla) | Check it is the same person |
 | 8 | Gallery videos with no link | Find the link, or remove them |
 | 3 | Pages with a YouTube link in their text | Add the video as media on the page |
-| 6,820 | The customers | Their old passwords are not carried over. Each must set a new one when customers can sign in |
+| 6,820 | The customers | Their old passwords are not carried over and none are needed: they will sign in with a code sent to their email |
 | 1 | A music category code used twice | Renamed with a number; rename it if it matters |
 | 4 | Files still on the old server: images, photos, tracks, and audio on videos | Part B |
 
@@ -410,8 +410,8 @@ Found by checking the finished 99-table model against the architecture PDF and t
     the learning states it suits, or an attribute? *Affects:* `cnt_attribute`, `dim_attribute_key`, or a new link table.
 52. **MFA and tokens.** The auth design had `usr_mfa_factors`, `usr_mfa_recovery_codes` and `usr_tokens`, with
     two-factor sign-in required for admins and contributors. *Today:* none exists. You decided the emailed PIN is
-    enough for admins. *Asking:* is it also enough for contributors when they start signing in? Customer sign-up,
-    activation and password reset will need `usr_tokens` when the customer site is built.
+    enough for admins. *Asking:* is it also enough for contributors when they start signing in? Customers will sign
+    in the same way, by emailed code, with no passwords (decided 2026-12-10).
 53. **Consent history.** The auth design asks for a consent record and a retention rule. *Today:* a status and a
     timestamp on each visitor, and a proposed 12 months. *Asking:* do we need a history of consent changes (what
     was agreed, when, and under which version of the policy)? *Affects:* `ctx_visitors`.

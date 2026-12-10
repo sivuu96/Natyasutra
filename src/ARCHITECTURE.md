@@ -386,7 +386,8 @@ sequenceDiagram
 
 ## 5. Sign-in
 
-There are no passwords. An admin enters their email address and receives a 6-digit code.
+There are no passwords. An admin enters their email address and receives a 6-digit code. Customers will sign in
+to the new site the same way (decided 2026-12-10), so accounts store no password.
 
 ```mermaid
 sequenceDiagram

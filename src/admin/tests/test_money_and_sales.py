@@ -240,8 +240,12 @@ def test_permission_codes_match_the_seeded_list():
             sensitive[code] = flag == "1"
         for flag, code in re.findall(r"SET is_sensitive = ([01]) WHERE code = '([a-z_.]+)'", text):
             sensitive[code] = flag == "1"
+        for code in re.findall(r"DELETE FROM usr_permissions WHERE code = '([a-z_.]+)'", text):
+            seeded.discard(code)
     missing = set(perms.PERMISSIONS) - seeded
     assert not missing, f"Seed these in a new db/ddl file: {sorted(missing)}"
+    extra = seeded - set(perms.PERMISSIONS)
+    assert not extra, f"Remove these in a new db/ddl file, or add them to perms.py: {sorted(extra)}"
     wrong = {code for code, (_, flag) in perms.PERMISSIONS.items() if sensitive.get(code) != flag}
     assert not wrong, f"The database's is_sensitive differs from perms.py for: {sorted(wrong)}"
 

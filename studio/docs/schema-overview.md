@@ -27,6 +27,8 @@ Companion documents: `content-model.md` and `auth-rbac.md` (the reasoning behind
 | `014_context_seed.sql` | 7 | 0 |
 | `031_discounts.sql` | Discounts | 10 | `txn_discount`, `txn_discount_code`, `txn_discount_item`, `txn_discount_category`, `txn_discount_audience`, `txn_discount_account`, `txn_discount_window`, `txn_discount_redemption`, `txn_order_discount`, `txn_order_item_discount`. Replaces the coupon tables |
 | `032_drop_coupons.sql` | Discounts | 0 | Drops `txn_coupon`, `txn_coupon_item`, `txn_coupon_account` and `txn_order.coupon_id`, after copying any coupons, their items, customers and orders into the discount tables |
+| `033_permission_gaps.sql` | Access | 0 | `customer.email` and `order.mark_paid` (split from `customer.update` and `order.update`), and `entitlement.update`, become sensitive |
+| `034_drop_passwords.sql` | Auth | 0 | Drops `usr_accounts.password_hash` and the `password_reset.initiate` permission: everyone signs in with a code sent to their email |
 
 Foreign keys that point at a table created in a later file are added by that later file:
 `eng_events` gets its block and slot keys in `010` and its visit and visitor keys in `013`.
@@ -62,7 +64,7 @@ names the PDF does give.
 
 - Discussions and evaluations (`eng_`): on hold, no design and no legacy data.
 - MFA and token tables (`usr_mfa_factors`, `usr_mfa_recovery_codes`, `usr_tokens`): sign-in is the emailed PIN.
-  Customer activation and password reset will need `usr_tokens` when the customer site is built.
+  Customers will sign in the same way, with a code sent to their email, so there are no passwords to reset.
 - A refund table, a stock table, a tax-rate table and a statements table: no design yet. See
   `open-questions.md` entries 10, 15, 17 and 28.
 - Anything in the legacy `ci_sessions`, `student_login_attempt_failed` and `tb_student_login_log` tables: dropped.

@@ -41,7 +41,6 @@ PERMISSIONS: dict[str, tuple[str, bool]] = {
     "customer.view": ("See customer accounts", False),
     "customer.update": ("Edit customer details and account status", False),
     "customer.email": ("Change a customer's email, or mark it verified by hand", True),
-    "password_reset.initiate": ("Start a password reset for a customer", True),
     "bank_details.reveal": ("See a full bank account number", True),
     "bank_details.update": ("Add and change bank details", True),
     # sales

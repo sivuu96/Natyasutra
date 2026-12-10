@@ -123,12 +123,12 @@ def migrate_accounts(legacy: Connection, target: Connection, rep: Report) -> int
             {"a": account_id},
         )
         rep.counts["accounts_customer"] += 1
-    rep.flag("tb_student", None, "legacy passwords are not migrated. Every customer must set a new one")
+    rep.flag("tb_student", None, "legacy passwords are not migrated. Customers sign in with a code sent to their email")
     return old_admin_id
 
 
 # Staff who sign in to the admin by emailed PIN, added in addition to the legacy admin.
-# Sign-in is by PIN, so no password is set.
+# Everyone signs in by emailed PIN; no one has a password.
 SEED_ADMINS = {
     "sudheesh@invis.in": "admin",
     "anitha@invis.in": "superadmin",

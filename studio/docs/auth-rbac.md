@@ -2,6 +2,8 @@
 
 Status: **draft for discussion.** Covers identity, MFA, tokens, visitor tracking, roles, permissions, policies, assignments and audit logs. Target: MySQL 8, InnoDB, utf8mb4. Table prefixes follow the target model in the architecture PDF (section 12): `usr_`, `ctx_`, `eng_`, `log_`.
 
+**Sign-in (decided 2026-12-10):** no one signs in with a password. Customers sign in like admins: they enter their email, a one-time code is sent to it, and the code signs them in. Accounts store no password (034_drop_passwords.sql removed the always-empty `password_hash`), and there are no password resets.
+
 Items marked **[reconstructed]** were not in the final version of the earlier RBAC reply (it was cut off). Check them before migrating.
 
 ---
@@ -44,11 +46,9 @@ CREATE TABLE usr_accounts (
   id                BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   email             VARCHAR(255) NOT NULL,
   phone             VARCHAR(20) NULL,
-  password_hash     VARCHAR(255) NULL,            -- argon2id or bcrypt; NULL until set
   status            ENUM('pending','active','suspended','closed') NOT NULL DEFAULT 'pending',
   email_verified_at DATETIME NULL,
   last_login_at     DATETIME NULL,
-  password_changed_at DATETIME NULL,
   legacy_source     VARCHAR(40) NULL,             -- e.g. 'tb_student', 'tb_admin'; for migration tracing
   created_at        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -120,7 +120,7 @@ CREATE TABLE usr_mfa_recovery_codes (
 CREATE TABLE usr_tokens (
   id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   account_id  BIGINT UNSIGNED NOT NULL,
-  purpose     ENUM('activation','password_reset','email_verify','api','mfa_challenge') NOT NULL,
+  purpose     ENUM('activation','email_verify','api','mfa_challenge') NOT NULL,
   token_hash  CHAR(64) NOT NULL,                  -- SHA-256; the raw token is sent once, never stored
   expires_at  DATETIME NOT NULL,
   used_at     DATETIME NULL,
@@ -131,7 +131,7 @@ CREATE TABLE usr_tokens (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 ```
 
-**Why:** activation, reset and API tokens need a home, and the legacy `tb_student` columns (`activation_key`, `verification_code`, `api_token`) cannot hold several live tokens with expiry. Storing hashes means a database leak does not expose live tokens. The PDF's 113 tables do not include these, so the total goes past 113. We accept that rather than hide it in a wide table.
+**Why:** activation and API tokens need a home, and the legacy `tb_student` columns (`activation_key`, `verification_code`, `api_token`) cannot hold several live tokens with expiry. Storing hashes means a database leak does not expose live tokens. The PDF's 113 tables do not include these, so the total goes past 113. We accept that rather than hide it in a wide table.
 
 ---
 
@@ -198,7 +198,7 @@ CREATE TABLE log_login_attempts (
   id                BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   account_id        BIGINT UNSIGNED NULL,         -- NULL when no account matched
   identifier_tried  VARCHAR(255) NULL,            -- what was typed; truncated
-  outcome           ENUM('success','bad_password','unknown_account','mfa_failed','locked','suspended') NOT NULL,
+  outcome           ENUM('success','bad_code','unknown_account','mfa_failed','locked','suspended') NOT NULL,
   ip_hash           CHAR(64) NULL,                -- salted hash, not raw IP
   user_agent        VARCHAR(255) NULL,
   created_at        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -321,7 +321,7 @@ A contributor (guru 7) holds "Contributor (own)" with `programme.update` and `pa
 | Catalogue manager | admin | all | programme, music, product CRUD and publish; pricing | payouts, refunds |
 | Content editor | admin | all | pages, banners, menus, homepage placement | pricing, money |
 | Finance | admin | filtered | payout view and approve, refund create, transaction and revenue reports, export | catalogue edits, account deletion |
-| Support | admin | filtered | customer view, purchase view, password-reset initiation | bank reveal, refunds |
+| Support | admin | filtered | customer view and update, purchases, orders and access | bank reveal, refunds |
 | Moderator | admin | all | feedback and review view, hide, respond | pricing, money |
 | Contributor (own) | contributor | filtered | own programmes and music view and update, own feedback respond, own earnings view, own bank update with step-up 2FA | any other contributor's data |
 
@@ -336,11 +336,11 @@ These are proposals. The list of permissions per policy is to be finalised with 
 | `tb_admin` | `usr_accounts` + `usr_account_roles` (admin) + policy assignments | Map `user_type` 1 to superadmin, 2 to admin with Catalogue or Content policy, 3 to admin with Finance policy. Map `accessible_menus` to real grants. Archive the table as `cms_archive_admin` once the rows exist. |
 | `tb_student` (login columns) | `usr_accounts` + `usr_account_roles` (customer) | Profile columns move to the Learners group. |
 | `tb_student_login_log` | `log_login_attempts` (outcome = success) | |
-| `student_login_attempt_failed` | `log_login_attempts` (outcome = bad_password / unknown_account) | Only 20 rows in the dump. Not yet decided whether to migrate. |
+| `student_login_attempt_failed` | not migrated | 20 failed password sign-ins, mostly IP addresses. The new site has no passwords. |
 | `ci_sessions` | unchanged | Kept while the CI backend is live. |
 | `tb_guru_basics`, `tb_producer` | `usr_contributor_links` | Confirm these are the four legacy tables the PDF means. |
 
-**Password migration:** legacy hashes look like unsalted MD5. Recommended: do not carry them forward. Force a password reset for every migrated account, issued as a `password_reset` token.
+**Password migration:** legacy hashes are unsalted MD5 and are not carried over. None are needed: customers sign in with a one-time code sent to their email, so migrated accounts work as they are.
 
 ---
 
