@@ -23,7 +23,8 @@ def reviews_list(request: Request, state: str = "pending", q: str = "", rating: 
                  me: Account = Depends(require("feedback.view")), db: Session = Depends(get_db)):
     paged = paginate(db, svc.reviews_query(state, q, int_or_none(rating)), p, scalars=False)
     return page(request, "reviews.html", me=me, paged=paged, state=state, q=q, rating=rating,
-                counts=svc.review_counts(db), urls=items.item_urls(db, [i for _, i, _ in paged.rows]))
+                counts=svc.review_counts(db), urls=items.item_urls(db, [i for _, i, _ in paged.rows]),
+                repeats=svc.repeats(db, [r for r, _, _ in paged.rows]))
 
 
 @router.post("/reviews/{review_id}/{action}")
@@ -36,9 +37,8 @@ def review_moderate(request: Request, review_id: int, action: str, form: FormDat
     if needed not in request.state.perms:
         raise HTTPException(status_code=403, detail="You don't have permission to do that to reviews.")
     back = form.get("back") if (form.get("back") or "").startswith("/") else "/reviews"
-    labels = {"approve": "Approved. It shows on the site.", "reject": "Rejected. It won't show on the site.",
-              "hide": "Hidden from the site.", "restore": "Brought back."}
-    return run(request, db, back, lambda: svc.moderate(db, me, review_id, action), labels[action])
+    return run(request, db, back, lambda: svc.moderate(db, me, review_id, action),
+               lambda review: svc.moderated_message(db, review, action))
 
 
 @router.get("/feedback", response_class=HTMLResponse)

@@ -283,7 +283,7 @@
 <table class="table">
   <thead><tr><th>Date</th><th>Stars</th><th>Review</th><th>Status</th><th></th></tr></thead>
   <tbody>{% for review, author in reviews %}
-    <tr><td>{{ review.created_at|day }}</td><td>{{ review.rating }}</td><td>{{ review.review_text or '—' }}<br><span class="muted small">{{ mask_email(author.email) }}</span></td>
+    <tr><td>{{ review.created_at|day }}</td><td>{{ review.rating }}</td><td>{{ review.review_text or '—' }}<br><span class="muted small">{{ mask_email(author.email) }}</span>{% if repeats.get(review.id) %}{% set rp = repeats[review.id] %}<br><span class="badge badge-draft" title="The same person has reviewed this {{ rp[1] }} times. Usually only one should be shown.">Same person: review {{ rp[0] }} of {{ rp[1] }}</span>{% endif %}</td>
       <td>{{ 'Hidden' if review.deleted_at else label(REVIEW_STATUS, review.moderation_status) }}</td>
       <td class="nowrap">{% if review.moderation_status != 'approved' and 'feedback.respond' in perms %}{{ ui.post_button('/reviews/' ~ review.id ~ '/approve', 'Approve', 'btn', '', {'back': request.url.path ~ '?tab=reviews'}) }}{% endif %}
         {% if review.moderation_status == 'pending' and 'feedback.hide' in perms %}{{ ui.post_button('/reviews/' ~ review.id ~ '/reject', 'Reject', 'btn-danger', '', {'back': request.url.path ~ '?tab=reviews'}) }}{% endif %}</td></tr>

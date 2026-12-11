@@ -1128,6 +1128,7 @@ class RatingReview(Base):
     moderation_status: Mapped[str] = mapped_column(String(10), default="pending")
     moderated_by: Mapped[int | None] = mapped_column(BigId, ForeignKey("usr_accounts.id"), nullable=True)
     moderated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    legacy_id: Mapped[int | None] = mapped_column(BigId, nullable=True)  # brought over from the old site
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 

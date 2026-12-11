@@ -55,7 +55,68 @@ def rating_summary(db: Session, item_id: int, status: str = "approved") -> tuple
     return count, (float(average) if average is not None else None)
 
 
-def moderate(db: Session, actor: Account, review_id: int, action: str) -> None:
+def repeats(db: Session, reviews: list[RatingReview]) -> dict[int, tuple[int, int]]:
+    """For a review that is one of several by the same person for the same thing: (which one it is,
+    oldest first, and how many there are), counting the ones not hidden. The old site let people send
+    the same review again and again (review, 2026-12-12)."""
+    pairs = {(r.account_id, r.item_id) for r in reviews}
+    if not pairs:
+        return {}
+    found: dict[tuple[int, int], list[int]] = {}
+    for review_id, account_id, item_id in db.execute(
+            select(RatingReview.id, RatingReview.account_id, RatingReview.item_id)
+            .where(RatingReview.deleted_at.is_(None),
+                   RatingReview.account_id.in_({a for a, _ in pairs}), RatingReview.item_id.in_({i for _, i in pairs}))
+            .order_by(RatingReview.created_at, RatingReview.id)):
+        if (account_id, item_id) in pairs:
+            found.setdefault((account_id, item_id), []).append(review_id)
+    marks = {}
+    for ids in found.values():
+        if len(ids) > 1:
+            for n, review_id in enumerate(ids, 1):
+                marks[review_id] = (n, len(ids))
+    return marks
+
+
+def save_review(db: Session, account: Account, item: Item, rating: int, text_value: str | None) -> RatingReview:
+    """A customer's review of something. One per person per thing: if they have reviewed it before, their
+    newest review is replaced and waits for approval again, so copies never pile up (review, 2026-12-12).
+    The database refuses a second one too (049_one_review_per_person.sql)."""
+    if not isinstance(rating, int) or not 1 <= rating <= 5:
+        raise ValidationError("Choose from 1 to 5 stars.")
+    text_value = (text_value or "").strip() or None
+    review = db.execute(select(RatingReview).where(
+        RatingReview.account_id == account.id, RatingReview.item_id == item.id, RatingReview.deleted_at.is_(None))
+        .order_by(RatingReview.created_at.desc(), RatingReview.id.desc())).scalars().first()
+    if review is None:
+        review = RatingReview(account_id=account.id, item_id=item.id)
+        db.add(review)
+    review.rating, review.review_text, review.moderation_status = rating, text_value, "pending"
+    review.moderated_by = review.moderated_at = None
+    review.created_at = datetime.utcnow()
+    db.commit()
+    return review
+
+
+MODERATED = {"approve": "Approved", "reject": "Rejected", "hide": "Hidden", "restore": "Brought back"}
+SHOWS = {"approve": "It shows on the site.", "reject": "It won't show on the site.", "hide": "It no longer shows on the site.",
+         "restore": ""}
+
+
+def moderated_message(db: Session, review: RatingReview, action: str) -> str:
+    """What a moderation did, naming the review, so each click shows a change even when the next review
+    in the list looks the same."""
+    author = db.get(Account, review.account_id)
+    item = db.get(Item, review.item_id)
+    waiting = db.execute(select(func.count()).select_from(RatingReview).where(
+        RatingReview.moderation_status == "pending", RatingReview.deleted_at.is_(None))).scalar_one()
+    who = author.email if author else "a customer"
+    return " ".join(part for part in (
+        f"{MODERATED[action]}: {who}'s review of {item.title if item else 'an item'}.", SHOWS[action],
+        f"{waiting} still waiting." if waiting else "Nothing is waiting now.") if part)
+
+
+def moderate(db: Session, actor: Account, review_id: int, action: str) -> RatingReview:
     review = db.get(RatingReview, review_id)
     if review is None:
         raise ValidationError("That review could not be found.")
@@ -67,6 +128,12 @@ def moderate(db: Session, actor: Account, review_id: int, action: str) -> None:
     elif action == "hide":
         review.deleted_at = datetime.utcnow()
     elif action == "restore":
+        if review.legacy_id is None and db.execute(select(RatingReview.id).where(
+                RatingReview.account_id == review.account_id, RatingReview.item_id == review.item_id,
+                RatingReview.legacy_id.is_(None), RatingReview.deleted_at.is_(None),
+                RatingReview.id != review.id)).first():
+            raise ValidationError("This person has another review of this that is not hidden. "
+                                  "Only one can be kept: hide that one first.")
         review.deleted_at = None
     else:
         raise ValidationError("Unknown action.")
@@ -74,6 +141,7 @@ def moderate(db: Session, actor: Account, review_id: int, action: str) -> None:
     audit(db, actor, f"review.{action}", "review", review.id, before=before,
           after={"status": review.moderation_status, "hidden": review.deleted_at is not None})
     db.commit()
+    return review
 
 
 def feedback_query(status: str = "new", q: str = ""):

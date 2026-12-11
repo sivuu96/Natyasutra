@@ -118,6 +118,7 @@ def tab_context(db: Session, item: Item, tab: str, q: str = "", query=None) -> d
             select(RatingReview, Account).join(Account, Account.id == RatingReview.account_id)
             .where(RatingReview.item_id == item.id).order_by(RatingReview.created_at.desc()).limit(100)).all()],
             rating=community.rating_summary(db, item.id), waiting=community.rating_summary(db, item.id, "pending"))
+        ctx["repeats"] = community.repeats(db, [r for r, _ in ctx["reviews"]])
     return ctx
 
 

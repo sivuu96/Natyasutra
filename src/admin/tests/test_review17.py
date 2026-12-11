@@ -2,6 +2,8 @@
 classes shows in the list of the section its classes are in, marked "Bundle", and opens its own page.
 An unpriced collection (a group for browsing, such as Gita Govinda) does not show."""
 
+import pytest
+
 from app import bundles, classes
 from app.models import Collection, Membership
 from app.pricing import set_price
@@ -106,3 +108,68 @@ def test_an_artist_has_tags_in_the_search_engines_box(db, refs, boss, heads, bos
     assert 'name="tags"' in box and "lucknow gharana" in box
     people.save_contributor(db, boss, person, {}, {}, "")
     assert db.query(ContributorTag).filter_by(contributor_id=person.id).count() == 0
+
+
+# ---------- reviews: a message that names the review, repeats marked, one per person (2026-12-12) ----------
+
+def _reviews(db, n, email="fan@example.org", legacy=True):
+    from app.models import Item, RatingReview
+    from tests.conftest import make_account
+    from datetime import datetime, timedelta
+    from sqlalchemy import select as sel
+    from app.models import Account
+    fan = db.execute(sel(Account).where(Account.email == email)).scalars().first() or make_account(db, email, "customer")
+    item = db.get(Item, 1) if db.get(Item, 1) else None
+    found = []
+    for k in range(n):
+        r = RatingReview(item_id=item.id, account_id=fan.id, rating=5, legacy_id=(100 + k) if legacy else None,
+                         created_at=datetime(2021, 5, 26) + timedelta(minutes=k))
+        db.add(r)
+        found.append(r)
+    db.commit()
+    return fan, item, found
+
+
+def test_approving_names_the_review_and_what_is_still_waiting(db, refs, boss, heads, boss_client):
+    from tests.conftest import make_class
+    make_class(db, boss, "Beginners Lessons")
+    fan, item, (first, second) = _reviews(db, 2)
+    page = boss_client.get("/reviews").text
+    after = boss_client.post(f"/reviews/{first.id}/approve",
+                             data={"csrf_token": boss_client.token(page), "back": "/reviews"}).text
+    assert "Approved: fan@example.org&#39;s review of Beginners Lessons. It shows on the site. 1 still waiting." in after
+
+
+def test_repeats_from_the_same_person_are_marked(db, refs, boss, heads, boss_client):
+    from app import community
+    from tests.conftest import make_class
+    make_class(db, boss, "Beginners Lessons")
+    fan, item, rows = _reviews(db, 3)
+    _, _, (single,) = _reviews(db, 1, "other@example.org")
+    marks = community.repeats(db, rows + [single])
+    assert [marks[r.id] for r in rows] == [(1, 3), (2, 3), (3, 3)] and single.id not in marks
+    assert "Same person: review 2 of 3" in boss_client.get("/reviews").text
+    assert "Same person: review 3 of 3" in boss_client.get(f"/classes/{item.id}?tab=reviews").text
+
+
+def test_one_review_per_person_a_new_one_replaces_theirs(db, refs, boss, heads):
+    from app import community
+    from app.content import ValidationError
+    from app.models import RatingReview
+    from tests.conftest import make_class, make_account
+    item = make_class(db, boss, "Beginners Lessons")
+    fan = make_account(db, "fan@example.org", "customer")
+    first = community.save_review(db, fan, item, 4, "Good")
+    community.moderate(db, boss, first.id, "approve")
+    again = community.save_review(db, fan, item, 5, " Even better ")
+    assert again.id == first.id and again.rating == 5 and again.review_text == "Even better"
+    assert again.moderation_status == "pending"                      # changed, so it is looked at again
+    assert db.query(RatingReview).count() == 1
+    with pytest.raises(ValidationError, match="1 to 5"):
+        community.save_review(db, fan, item, 6, "")
+    # bringing back a hidden one while another is shown is refused
+    community.moderate(db, boss, first.id, "hide")
+    newer = community.save_review(db, fan, item, 3, "Third try")
+    assert newer.id != first.id
+    with pytest.raises(ValidationError, match="hide that one first"):
+        community.moderate(db, boss, first.id, "restore")
