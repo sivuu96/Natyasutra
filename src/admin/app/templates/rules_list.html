@@ -1,34 +1,42 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui with context %}
-{% block title %}Split rules{% endblock %}
+{% block title %}Class exceptions{% endblock %}
 {% block content %}
-<div class="heading-row"><div><h1>Split rules</h1><p class="lead">For each class or album: what comes off the top (gateway, GST), how the rest is shared, and what is kept back as TDS. A rule covers sales between its dates.</p></div></div>
+<div class="heading-row"><div><h1>Class exceptions</h1>
+<p class="lead">Every sale is split by the <a href="/revenue/rates">rates</a>, and the class's main teacher gets their share. A class that is different gets an exception here: its own marketing, or who is paid what share (co-teachers, a special agreement). Anything an exception doesn't set comes from the rates.</p></div></div>
 {% if uncovered %}
-<p class="notice notice-error">{{ uncovered|length }} live classes and albums have no rule for today, so their sales can't be split: {{ uncovered[:8]|map(attribute='title')|join(', ') }}{% if uncovered|length > 8 %} and more{% endif %}.</p>
+<p class="notice notice-error">{{ uncovered|length }} live classes can't be split today (no site rates, or no main teacher and no exception): {{ uncovered[:8]|map(attribute='title')|join(', ') }}{% if uncovered|length > 8 %} and more{% endif %}.</p>
 {% endif %}
+<nav class="tabs" aria-label="Which rules">
+  <a {% if kind == 'exception' %}class="current" aria-current="page" {% endif %}href="/revenue/rules?kind=exception">Class exceptions</a>
+  <a {% if kind == 'full' %}class="current" aria-current="page" {% endif %}href="/revenue/rules?kind=full&active=">Old site rules (history)</a>
+</nav>
+{% if kind == 'full' %}<p class="hint">The old site gave every class all its lines (gateway, GST, marketing, shares, TDS) for each price and date. They are kept because past sales were worked out with them. They can't be changed.</p>{% endif %}
 <form method="get" class="filters">
-  <div><label for="item">Item</label><select id="item" name="item"><option value="">All</option>
+  <input type="hidden" name="kind" value="{{ kind }}">
+  <div><label for="item">Class</label><select id="item" name="item"><option value="">All</option>
     {% for it in choices %}<option value="{{ it.id }}" {% if item == it.id|string %}selected{% endif %}>{{ it.title }}</option>{% endfor %}</select></div>
-  <label class="check"><input type="checkbox" name="active" value="1" {% if active == '1' %}checked{% endif %}> In use only</label>
+  <label class="check"><input type="checkbox" name="active" value="1" {% if active == '1' %}checked{% endif %}> In use now or later only</label>
   <button class="btn" type="submit">Show</button>
 </form>
 {% if paged.rows %}
-<table class="table"><thead><tr><th>Item</th><th>From</th><th>Until</th><th>For price</th><th>In use</th></tr></thead><tbody>
+<table class="table"><thead><tr><th>Class</th><th>From</th><th>Until</th>{% if kind == 'full' %}<th>For price</th>{% endif %}<th>In use</th></tr></thead><tbody>
   {% for rule, it in paged.rows %}<tr><td><a href="/revenue/rules/{{ rule.id }}"><strong>{{ it.title }}</strong></a></td><td>{{ rule.valid_from|day }}</td>
-    <td>{{ rule.valid_to|day if rule.valid_to else 'No end' }}</td><td>{{ 'One price only' if rule.price_id else 'All prices' }}</td><td>{{ 'Yes' if rule.is_active else 'No' }}</td></tr>{% endfor %}
+    <td>{{ rule.valid_to|day if rule.valid_to else 'No end' }}</td>{% if kind == 'full' %}<td>{{ 'One price only' if rule.price_id else 'All prices' }}</td>{% endif %}<td>{{ 'Ended' if rule.valid_to and rule.valid_to < today else ('Yes' if rule.is_active else 'No') }}</td></tr>{% endfor %}
 </tbody></table>
 {{ ui.pager(paged) }}
-{% else %}{{ ui.empty('No rules yet.') }}{% endif %}
-{% if 'revenue.manage' in perms %}
+{% else %}{{ ui.empty('No class exceptions. Every class is split by the rates.' if kind == 'exception' else 'No old site rules.') }}{% endif %}
+{% if 'revenue.manage' in perms and kind == 'exception' %}
 <form method="post" action="/revenue/rules/new" class="card stack">
   {{ ui.csrf_input() }}
-  <h2>Add a rule</h2>
+  <h2>Make an exception</h2>
+  <p class="hint">It starts today or later. Sales before then keep what they were worked out with.</p>
   <div class="two-up">
-    <div class="field"><label for="ri">For</label><select id="ri" name="item_id" required><option value="">Choose</option>{% for it in choices %}<option value="{{ it.id }}">{{ it.title }}</option>{% endfor %}</select></div>
-    <div class="field"><label for="rf">Starts</label><input id="rf" name="valid_from" type="date" required></div>
-    <div class="field"><label for="rt">Ends (optional)</label><input id="rt" name="valid_to" type="date"></div>
+    <div class="field"><label for="ri">Class</label><select id="ri" name="item_id" required><option value="">Choose</option>{% for it in choices %}<option value="{{ it.id }}">{{ it.title }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="rf">Starts</label><input id="rf" name="valid_from" type="date" required value="{{ today|iso }}" min="{{ today|iso }}"></div>
+    <div class="field"><label for="rt">Ends (optional)</label><input id="rt" name="valid_to" type="date" min="{{ today|iso }}"></div>
   </div>
-  <div class="actions"><button class="btn-primary" type="submit">Create rule</button></div>
+  <div class="actions"><button class="btn-primary" type="submit">Make the exception</button></div>
 </form>
 {% endif %}
 {% endblock %}

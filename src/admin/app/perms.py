@@ -55,7 +55,7 @@ PERMISSIONS: dict[str, tuple[str, bool]] = {
     "payout.view": ("See revenue and payouts", False),
     "payout.request": ("Request a payout", False),
     "payout.approve": ("Approve and pay a payout. Not your own", True),
-    "revenue.manage": ("Change deduction heads and revenue split rules", True),
+    "revenue.manage": ("Change deduction heads, revenue rates, shares and class exceptions", True),
     # community
     "feedback.view": ("Read reviews and feedback", False),
     "feedback.respond": ("Approve reviews and reply to feedback", False),
@@ -167,7 +167,8 @@ NAV: list[tuple[str, list[NavLink]]] = [
     ]),
     ("Money", [
         NavLink("Revenue", "/revenue", "payout.view"),
-        NavLink("Split rules", "/revenue/rules", "payout.view"),
+        NavLink("Rates", "/revenue/rates", "payout.view"),
+        NavLink("Class exceptions", "/revenue/rules", "payout.view"),
         NavLink("Payouts", "/payouts", "payout.view"),
     ]),
     ("Community", [

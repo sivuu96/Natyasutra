@@ -502,7 +502,7 @@ def split_recent_sales(legacy: Connection, target: Connection, rep: Report) -> N
     from sqlalchemy.orm import Session
 
     from app import revenue
-    from app.models import Order, OrderItem, RevenueEntry, RevenueLine
+    from app.models import Order, OrderItem, RevenueEntry
 
     last = legacy.execute(text("SELECT MAX(added_on) FROM tb_revenue_generate WHERE amount_from = 's'")).scalar()
     since = r.legacy_datetime(last)
@@ -528,10 +528,7 @@ def split_recent_sales(legacy: Connection, target: Connection, rep: Report) -> N
                                  currency="INR", status="calculated", created_at=order.created_at)
             db.add(entry)
             db.flush()
-            for part in revenue.split(entry.gross_amount, revenue.rule_lines(db, rule.id)):
-                db.add(RevenueLine(entry_id=entry.id, head_id=part["head"].id, contributor_id=part["contributor_id"],
-                                   amount=part["amount"], rule_line_id=part["line"].id))
-            db.flush()
+            revenue.write_lines(db, entry, revenue.rule_lines(db, rule.id))
             rep.counts["revenue_entry_worked_out_for_recent_sales"] += 1
     finally:
         db.close()

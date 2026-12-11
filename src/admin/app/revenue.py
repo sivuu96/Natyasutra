@@ -12,9 +12,22 @@ this exactly; the rest had their settings changed after the sale):
      to every payee share on the rule.
 Amounts are rounded to the paisa (or cent), half up. Rounding differences stay with the platform.
 
-One revenue entry per paid order line, worked out when the order is paid (open question 22). A rule
-must cover the class (and price, if set) on the day of the sale. Sales with no rule are listed on the
-Revenue page, so finance can add a rule and work them out later.
+Where the percentages come from (layers, 2026-12-11; ddl/046_revenue_rates.sql), as they stood on the
+day of the sale, most specific first:
+  1. A class exception (a rule of kind 'exception'): only what differs for that class, such as its
+     marketing, or who is paid what share (co-teachers, a special agreement).
+  2. The guru's own share (rev_rate with a contributor): for the class's main teacher.
+  3. The site rates (rev_rate with no contributor): gateway, GST, marketing, TDS, and the standard
+     guru share (40%). The platform's share is what is left after the payee shares.
+  Without an exception, only the main teacher is paid. TDS is one site rate for everyone.
+  A 'full' rule (the old site's, every line given) still splits the sales in its dates, as before.
+Changes are forward only: rates, shares and exceptions start today or later, and anything a sale has
+used is locked. Each revenue line keeps the percentage it used, so worked-out sales never move. A
+mistake in a past sale is put right with a correction, not by changing the rule behind it.
+
+One revenue entry per paid order line, worked out when the order is paid (open question 22). Sales
+that can't be split (no rates yet, or no one to pay) are listed on the Revenue page, so finance can
+put that right and work them out later.
 
 Payouts:
   - A payout settles a contributor's unpaid payee lines, net of what was kept back (TDS), in one currency.
@@ -36,7 +49,8 @@ Payouts:
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import date, datetime
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import and_, case, func, or_, select
@@ -44,8 +58,8 @@ from sqlalchemy.orm import Session
 
 from app.content import ValidationError
 from app.models import (
-    Account, BankAccount, Collection, Contributor, DeductionHead, Item, Order, OrderItem, Payout, PayoutLine,
-    RevenueEntry, RevenueLine, SplitRule, SplitRuleLine,
+    Account, BankAccount, Collection, Contributor, DeductionHead, DimRole, Item, ItemContributor, Order, OrderItem,
+    Payout, PayoutLine, Rate, RevenueEntry, RevenueLine, SplitRule, SplitRuleLine,
 )
 from app.web import audit
 
@@ -57,13 +71,178 @@ def r2(value: Decimal) -> Decimal:
     return Decimal(value).quantize(CENT, rounding=ROUND_HALF_UP)
 
 
-# ---------- rules ----------
+# ---------- heads ----------
+
+def today() -> date:
+    return datetime.utcnow().date()
+
 
 def heads(db: Session, active_only: bool = False) -> list[DeductionHead]:
     stmt = select(DeductionHead)
     if active_only:
         stmt = stmt.where(DeductionHead.is_active.is_(True))
     return list(db.execute(stmt.order_by(DeductionHead.sort_order, DeductionHead.title)).scalars())
+
+
+def payee_head(db: Session) -> DeductionHead | None:
+    """The head that pays a guru their share (the first share that pays a person)."""
+    return next((h for h in heads(db, active_only=True) if h.stage == "share" and h.is_payee_line), None)
+
+
+def platform_head(db: Session) -> DeductionHead | None:
+    """The platform's share: what is left after the shares that pay people."""
+    return next((h for h in heads(db, active_only=True) if h.stage == "share" and not h.is_payee_line), None)
+
+
+def site_rate_heads(db: Session) -> list[DeductionHead]:
+    """What a site rate can be set for: what comes off the top, what is kept back from a share (TDS),
+    and the standard share of a guru. The platform's share has none: it is what is left."""
+    return [h for h in heads(db, active_only=True) if h.stage in ("off_the_top", "from_share") or h.is_payee_line]
+
+
+def exception_heads(db: Session) -> list[DeductionHead]:
+    """What a class exception can set: what comes off the top (such as marketing) and who is paid what
+    share. TDS is one rate for everyone, and the platform's share is what is left."""
+    return [h for h in heads(db, active_only=True) if h.stage == "off_the_top" or h.is_payee_line]
+
+
+# ---------- rates: the site's, and a person's own share ----------
+
+def _rate_at(db: Session, head_id: int, contributor_id: int | None, on: date) -> Rate | None:
+    who = Rate.contributor_id.is_(None) if contributor_id is None else Rate.contributor_id == contributor_id
+    return db.execute(select(Rate).where(Rate.head_id == head_id, who, Rate.valid_from <= on)
+                      .order_by(Rate.valid_from.desc(), Rate.id.desc())).scalars().first()
+
+
+def site_rates(db: Session, on: date) -> dict[int, Rate]:
+    """Each head's site rate on a day."""
+    found = {}
+    for head in heads(db, active_only=True):
+        rate = _rate_at(db, head.id, None, on)
+        if rate is not None:
+            found[head.id] = rate
+    return found
+
+
+def person_share(db: Session, contributor_id: int, head_id: int, on: date) -> Rate | None:
+    """Where a person's share comes from on a day: their own rate, else the site's standard share."""
+    own = _rate_at(db, head_id, contributor_id, on)
+    if own is not None and own.percent is not None:
+        return own
+    return _rate_at(db, head_id, None, on)
+
+
+def site_rate_rows(db: Session) -> list[tuple[Rate, DeductionHead]]:
+    return [tuple(r) for r in db.execute(
+        select(Rate, DeductionHead).join(DeductionHead, DeductionHead.id == Rate.head_id)
+        .where(Rate.contributor_id.is_(None)).order_by(DeductionHead.sort_order, Rate.valid_from.desc())).all()]
+
+
+def own_share_rows(db: Session, contributor_id: int | None = None) -> list[tuple[Rate, DeductionHead, Contributor]]:
+    """People's own shares, newest first."""
+    stmt = (select(Rate, DeductionHead, Contributor).join(DeductionHead, DeductionHead.id == Rate.head_id)
+            .join(Contributor, Contributor.id == Rate.contributor_id))
+    if contributor_id:
+        stmt = stmt.where(Rate.contributor_id == contributor_id)
+    return [tuple(r) for r in db.execute(stmt.order_by(Contributor.display_name, Rate.valid_from.desc())).all()]
+
+
+def rate_used(db: Session, rate_id: int) -> bool:
+    return db.execute(select(RevenueLine.id).where(RevenueLine.rate_id == rate_id).limit(1)).first() is not None
+
+
+def set_rate(db: Session, actor: Account, head_id: int | None, percent: Decimal | None, valid_from: date | None,
+             contributor_id: int | None = None, note: str | None = None, allow_past: bool = False) -> Rate:
+    """A site rate (no contributor) or a person's own share, from a date. For a person, percent None
+    means back to the site's standard share from that date. Forward only: today or later."""
+    head = db.get(DeductionHead, head_id) if head_id else None
+    if head is None or not head.is_active:
+        raise ValidationError("Choose what the rate is for.")
+    person = db.get(Contributor, contributor_id) if contributor_id else None
+    if contributor_id and person is None:
+        raise ValidationError("Choose the person.")
+    if person is None:
+        if head not in site_rate_heads(db):
+            raise ValidationError(f"“{head.title}” is what is left after the shares, so it has no rate of its own.")
+        if percent is None:
+            raise ValidationError("Enter a percentage between 0 and 100.")
+    elif not head.is_payee_line:
+        raise ValidationError("A person's own rate can only be their share of a sale.")
+    if percent is not None and (percent < 0 or percent > 100):
+        raise ValidationError("Enter a percentage between 0 and 100.")
+    if valid_from is None:
+        raise ValidationError("Enter the date it starts.")
+    if not allow_past and valid_from < today():
+        raise ValidationError("A change starts today or later. Sales before then keep what they were worked out with.")
+    who = Rate.contributor_id.is_(None) if person is None else Rate.contributor_id == person.id
+    rate = db.execute(select(Rate).where(Rate.head_id == head.id, who, Rate.valid_from == valid_from)).scalars().first()
+    before = None
+    if rate is not None:
+        if rate_used(db, rate.id):
+            raise ValidationError("Sales have already used the rate from that day. Start the change on a later day.")
+        before = {"percent": rate.percent}
+        rate.percent, rate.note = percent, note
+    else:
+        rate = Rate(head_id=head.id, contributor_id=person.id if person else None, percent=percent,
+                    valid_from=valid_from, note=note, created_by=actor.id, created_at=datetime.utcnow())
+        db.add(rate)
+    db.flush()
+    audit(db, actor, "rate.set", "rate", rate.id, before=before,
+          after={"head": head.title, "person": person.display_name if person else None,
+                 "percent": percent if percent is not None else "standard", "from": valid_from})
+    db.commit()
+    return rate
+
+
+def rate_locked(db: Session, rate: Rate) -> bool:
+    """Started before today, or used by a sale: it stays as it is."""
+    return rate.valid_from < today() or rate_used(db, rate.id)
+
+
+def share_summary(db: Session, contributor_id: int) -> dict | None:
+    """A person's share of sales today: their own, or the site's standard; and their own rows."""
+    head = payee_head(db)
+    if head is None:
+        return None
+    on = today()
+    own = _rate_at(db, head.id, contributor_id, on)
+    rows = own_share_rows(db, contributor_id)
+    return {"head": head, "own": own if own is not None and own.percent is not None else None,
+            "standard": _rate_at(db, head.id, None, on), "rows": rows,
+            "locked": {r.id for r, _, _ in rows if rate_locked(db, r)}}
+
+
+def delete_rate(db: Session, actor: Account, rate: Rate) -> None:
+    """Take back a change that hasn't been used and hasn't started before today."""
+    if rate_used(db, rate.id):
+        raise ValidationError("Sales have used this rate, so it stays. Start a new change on a later day instead.")
+    if rate.valid_from < today():
+        raise ValidationError("Only a change that starts today or later can be taken back.")
+    audit(db, actor, "rate.delete", "rate", rate.id,
+          before={"head_id": rate.head_id, "contributor_id": rate.contributor_id, "percent": rate.percent,
+                  "from": rate.valid_from})
+    db.delete(rate)
+    db.commit()
+
+
+# ---------- what a sale is split by ----------
+
+@dataclass
+class Part:
+    """One line of a split before it is worked out: a head, a percentage, who it pays, and where the
+    percentage came from (a rule line, a rate, or neither: the platform's share is what is left)."""
+    head: DeductionHead
+    percent: Decimal
+    contributor_id: int | None = None
+    rule_line: SplitRuleLine | None = None
+    rate_id: int | None = None
+
+
+def _as_parts(lines) -> list[Part]:
+    """Rule lines (line, head, person) or parts, as parts."""
+    return [l if isinstance(l, Part) else
+            Part(head=l[1], percent=Decimal(l[0].percent), contributor_id=l[0].contributor_id, rule_line=l[0])
+            for l in lines]
 
 
 def rule_lines(db: Session, rule_id: int, active_only: bool = True) -> list[tuple[SplitRuleLine, DeductionHead, Contributor | None]]:
@@ -76,87 +255,181 @@ def rule_lines(db: Session, rule_id: int, active_only: bool = True) -> list[tupl
     return [tuple(r) for r in db.execute(stmt.order_by(DeductionHead.sort_order, SplitRuleLine.id)).all()]
 
 
+def main_teacher_id(db: Session, item_id: int) -> int | None:
+    return db.execute(select(ItemContributor.contributor_id).join(DimRole, DimRole.id == ItemContributor.role_id)
+                      .where(ItemContributor.item_id == item_id, DimRole.code == "primary")
+                      .order_by(ItemContributor.display_order)).scalars().first()
+
+
 def find_rule(db: Session, item_id: int, price_id: int | None, on: date) -> SplitRule | None:
-    stmt = (select(SplitRule).where(
+    """The rule covering a sale: a class exception first, then an old site rule (one for the sale's price
+    before one for any price)."""
+    stmt = select(SplitRule).where(
         SplitRule.item_id == item_id, SplitRule.is_active.is_(True), SplitRule.valid_from <= on,
         or_(SplitRule.valid_to.is_(None), SplitRule.valid_to >= on),
         or_(SplitRule.price_id.is_(None), SplitRule.price_id == price_id))
-        .order_by(SplitRule.price_id.is_(None), SplitRule.valid_from.desc(), SplitRule.id.desc()))
-    return db.execute(stmt).scalars().first()
+    for kind in ("exception", "full"):
+        rule = db.execute(stmt.where(SplitRule.kind == kind).order_by(
+            SplitRule.price_id.is_(None), SplitRule.valid_from.desc(), SplitRule.id.desc())).scalars().first()
+        if rule is not None:
+            return rule
+    return None
 
 
-def split(gross: Decimal, lines: list[tuple[SplitRuleLine, DeductionHead, Contributor | None]]) -> list[dict]:
-    """The amounts a rule gives for a sale. Pure arithmetic, so it is easy to test and to preview."""
+def layered_parts(db: Session, item_id: int, on: date, exception: SplitRule | None = None) -> list[Part] | None:
+    """The parts from the layers: the exception's own lines, else the rates. None when there are no
+    site rates on that day, or nobody to pay (no exception shares and no main teacher)."""
+    site = site_rates(db, on)
+    if not site:
+        return None
+    own_top: dict[int, Part] = {}
+    payees: list[Part] = []
+    if exception is not None:
+        for line, head, _ in rule_lines(db, exception.id):
+            part = Part(head=head, percent=Decimal(line.percent), contributor_id=line.contributor_id, rule_line=line)
+            if head.is_payee_line:
+                payees.append(part)
+            elif head.stage == "off_the_top":
+                own_top[head.id] = part
+    active = heads(db, active_only=True)
+    parts = []
+    for head in active:
+        if head.stage != "off_the_top":
+            continue
+        if head.id in own_top:
+            parts.append(own_top[head.id])
+        elif head.id in site:
+            parts.append(Part(head=head, percent=Decimal(site[head.id].percent), rate_id=site[head.id].id))
+    if not payees:
+        head, teacher = payee_head(db), main_teacher_id(db, item_id)
+        if head is None or teacher is None:
+            return None
+        rate = person_share(db, teacher, head.id, on)
+        if rate is None or rate.percent is None:
+            return None
+        payees.append(Part(head=head, percent=Decimal(rate.percent), contributor_id=teacher, rate_id=rate.id))
+    parts.extend(payees)
+    rest = platform_head(db)
+    if rest is not None:
+        parts.append(Part(head=rest, percent=max(Decimal(100) - sum(p.percent for p in payees), Decimal(0))))
+    for head in active:
+        if head.stage == "from_share" and head.id in site:
+            parts.append(Part(head=head, percent=Decimal(site[head.id].percent), rate_id=site[head.id].id))
+    return parts
+
+
+def resolve(db: Session, item_id: int, price_id: int | None, on: date) -> tuple[SplitRule | None, list[Part]] | None:
+    """What a sale of this item on this day is split by, and the rule behind it (None when the rates
+    alone give it). None when it can't be split."""
+    rule = find_rule(db, item_id, price_id, on)
+    if rule is not None and rule.kind == "full":
+        return rule, _as_parts(rule_lines(db, rule.id))
+    parts = layered_parts(db, item_id, on, rule)
+    return None if parts is None else (rule, parts)
+
+
+def split(gross: Decimal, lines) -> list[dict]:
+    """The amounts for a sale. Pure arithmetic, so it is easy to test and to preview. lines: parts, or
+    rule lines (line, head, person)."""
     gross = Decimal(gross)
+    parts = _as_parts(lines)
     result = []
-    off = [(l, h) for l, h, _ in lines if h.stage == "off_the_top"]
-    shares = [(l, h) for l, h, _ in lines if h.stage == "share"]
-    kept = [(l, h) for l, h, _ in lines if h.stage == "from_share"]
-    left = gross
-    for line, head in off:  # one after another, each from what is left
-        amount = r2(left * Decimal(line.percent) / 100)
-        left -= amount
-        result.append({"line": line, "head": head, "contributor_id": line.contributor_id, "amount": amount})
-    payee_shares = []
-    for line, head in shares:
-        amount = r2(left * Decimal(line.percent) / 100)
-        entry = {"line": line, "head": head, "contributor_id": line.contributor_id, "amount": amount}
+
+    def add(part: Part, contributor_id, amount):
+        entry = {"line": part.rule_line, "head": part.head, "contributor_id": contributor_id, "amount": amount,
+                 "percent": part.percent, "rate_id": part.rate_id}
         result.append(entry)
-        if head.is_payee_line and line.contributor_id:
+        return entry
+
+    left = gross
+    for part in (p for p in parts if p.head.stage == "off_the_top"):  # one after another, each from what is left
+        amount = r2(left * part.percent / 100)
+        left -= amount
+        add(part, part.contributor_id, amount)
+    payee_shares = []
+    for part in (p for p in parts if p.head.stage == "share"):
+        entry = add(part, part.contributor_id, r2(left * part.percent / 100))
+        if part.head.is_payee_line and part.contributor_id:
             payee_shares.append(entry)
-    for line, head in kept:
-        targets = [s for s in payee_shares if not line.contributor_id or s["contributor_id"] == line.contributor_id]
-        for target in targets:
-            amount = r2(target["amount"] * Decimal(line.percent) / 100)
-            result.append({"line": line, "head": head, "contributor_id": target["contributor_id"], "amount": amount})
+    for part in (p for p in parts if p.head.stage == "from_share"):
+        for target in payee_shares:
+            if not part.contributor_id or target["contributor_id"] == part.contributor_id:
+                add(part, target["contributor_id"], r2(target["amount"] * part.percent / 100))
     return result
 
 
-def check_rule(lines: list[tuple[SplitRuleLine, DeductionHead, Contributor | None]]) -> list[str]:
-    """Problems a finance person should see before the rule is used."""
+def check_rule(lines) -> list[str]:
+    """Problems a finance person should see before the split is used."""
+    parts = _as_parts(lines)
     problems = []
-    shares = sum(Decimal(l.percent) for l, h, _ in lines if h.stage == "share")
-    for line, head, _ in lines:
-        if head.stage == "off_the_top" and Decimal(line.percent) >= 100:
-            problems.append(f"“{head.title}” takes {line.percent}% off the top, which leaves nothing to share.")
+    shares = sum(p.percent for p in parts if p.head.stage == "share")
+    for part in parts:
+        if part.head.stage == "off_the_top" and part.percent >= 100:
+            problems.append(f"“{part.head.title}” takes {part.percent:g}% off the top, which leaves nothing to share.")
     if shares > 100:
-        problems.append(f"The shares add up to {shares}%, more than everything that is left.")
-    elif lines and shares < 100:
-        problems.append(f"The shares add up to {shares}%. The other {100 - shares}% is not given to anyone.")
-    for line, head, person in lines:
-        if head.is_payee_line and not line.contributor_id:
-            problems.append(f"“{head.title}” pays a person, but no person is chosen.")
-    if not any(h.is_payee_line for _, h, _ in lines):
+        problems.append(f"The shares add up to {shares:g}%, more than everything that is left.")
+    elif parts and shares < 100:
+        problems.append(f"The shares add up to {shares:g}%. The other {100 - shares:g}% is not given to anyone.")
+    for part in parts:
+        if part.head.is_payee_line and not part.contributor_id:
+            problems.append(f"“{part.head.title}” pays a person, but no person is chosen.")
+    if not any(p.head.is_payee_line for p in parts):
         problems.append("No line pays a guru or artist.")
     return problems
 
 
+def split_today(db: Session, item_id: int) -> tuple[SplitRule | None, list[Part]] | None:
+    """How a sale of the item made today would be split."""
+    return resolve(db, item_id, None, today())
+
+
+# ---------- class exceptions (and the old site's rules, kept as history) ----------
+
+def rule_used(db: Session, rule_id: int) -> bool:
+    return db.execute(select(RevenueEntry.id).where(RevenueEntry.rule_id == rule_id).limit(1)).first() is not None
+
+
+def _editable(db: Session, rule: SplitRule) -> None:
+    if rule.kind != "exception":
+        raise ValidationError("This is one of the old site's rules. It is kept as the history of past sales and "
+                              "can't be changed.")
+    if rule_used(db, rule.id):
+        raise ValidationError("Sales have used this exception, so it can't change now. To change it for later sales, "
+                              "use Change from a date.")
+
+
 def create_rule(db: Session, actor: Account, item_id: int | None, price_id: int | None, valid_from: date | None,
-                valid_to: date | None) -> SplitRule:
+                valid_to: date | None, kind: str = "exception") -> SplitRule:
+    """A class exception (the admin makes only these). kind 'full' is for loads and tests."""
     item = db.get(Item, item_id) if item_id else None
     if item is None:
-        raise ValidationError("Choose the class or album this rule is for.")
+        raise ValidationError("Choose the class this exception is for.")
     if valid_from is None:
-        raise ValidationError("Enter the date the rule starts.")
+        raise ValidationError("Enter the date it starts.")
+    if kind == "exception" and valid_from < today():
+        raise ValidationError("An exception starts today or later. Sales before then keep what they were worked out with.")
     if valid_to and valid_to < valid_from:
         raise ValidationError("The end date must be on or after the start date.")
-    rule = SplitRule(item_id=item.id, price_id=price_id, valid_from=valid_from, valid_to=valid_to, is_active=True,
-                     created_by=actor.id, created_at=datetime.utcnow())
+    rule = SplitRule(item_id=item.id, price_id=price_id, kind=kind, valid_from=valid_from, valid_to=valid_to,
+                     is_active=True, created_by=actor.id, created_at=datetime.utcnow())
     db.add(rule)
     db.flush()
     audit(db, actor, "split_rule.create", "split_rule", rule.id,
-          after={"item": item.title, "from": valid_from, "to": valid_to})
+          after={"item": item.title, "kind": kind, "from": valid_from, "to": valid_to})
     db.commit()
     return rule
 
 
 def copy_rule(db: Session, actor: Account, rule: SplitRule, valid_from: date | None) -> SplitRule:
-    """Close this rule the day before valid_from and start a copy of it on valid_from."""
+    """Close this exception the day before valid_from and start a copy of it on valid_from."""
+    if rule.kind != "exception":
+        raise ValidationError("This is one of the old site's rules, kept as history. Make a class exception instead.")
     if valid_from is None or valid_from <= rule.valid_from:
-        raise ValidationError("The new rule must start after this one starts.")
-    from datetime import timedelta
-    new = SplitRule(item_id=rule.item_id, price_id=rule.price_id, valid_from=valid_from, valid_to=rule.valid_to,
-                    is_active=True, created_by=actor.id, created_at=datetime.utcnow())
+        raise ValidationError("The new version must start after this one starts.")
+    if valid_from < today():
+        raise ValidationError("A change starts today or later. Sales before then keep what they were worked out with.")
+    new = SplitRule(item_id=rule.item_id, price_id=rule.price_id, kind="exception", valid_from=valid_from,
+                    valid_to=rule.valid_to, is_active=True, created_by=actor.id, created_at=datetime.utcnow())
     rule.valid_to = valid_from - timedelta(days=1)
     db.add(new)
     db.flush()
@@ -170,13 +443,21 @@ def copy_rule(db: Session, actor: Account, rule: SplitRule, valid_from: date | N
 
 def add_rule_line(db: Session, actor: Account, rule: SplitRule, head_id: int | None, contributor_id: int | None,
                   percent: Decimal | None) -> None:
+    _editable(db, rule)
     head = db.get(DeductionHead, head_id) if head_id else None
-    if head is None:
-        raise ValidationError("Choose what the line is for.")
+    if head is None or head not in exception_heads(db):
+        raise ValidationError("Choose what the line is for: something taken off the top, or a person's share.")
     if percent is None or percent < 0 or percent > 100:
         raise ValidationError("Enter a percentage between 0 and 100.")
     if head.is_payee_line and not contributor_id:
         raise ValidationError(f"“{head.title}” pays a person. Choose who.")
+    if not head.is_payee_line:
+        contributor_id = None  # taken off the top: nobody's
+    lines = rule_lines(db, rule.id)
+    if any(l.head_id == head.id and l.contributor_id == contributor_id for l, _, _ in lines):
+        raise ValidationError("The exception already has that line. Remove it first to change it.")
+    if head.is_payee_line and sum(Decimal(l.percent) for l, h, _ in lines if h.is_payee_line) + percent > 100:
+        raise ValidationError("The shares would add up to more than 100%.")
     db.add(SplitRuleLine(rule_id=rule.id, head_id=head.id, contributor_id=contributor_id or None, percent=percent,
                          is_active=True))
     audit(db, actor, "split_rule.add_line", "split_rule", rule.id,
@@ -185,16 +466,42 @@ def add_rule_line(db: Session, actor: Account, rule: SplitRule, head_id: int | N
 
 
 def remove_rule_line(db: Session, actor: Account, rule: SplitRule, line_id: int) -> None:
+    _editable(db, rule)
     line = db.get(SplitRuleLine, line_id)
     if line is None or line.rule_id != rule.id:
-        raise ValidationError("That line is not on this rule.")
-    used = db.execute(select(func.count()).select_from(RevenueLine).where(RevenueLine.rule_line_id == line.id)).scalar_one()
-    if used:
-        line.is_active = False      # sales already used it: keep it for the record
-    else:
-        db.delete(line)
+        raise ValidationError("That line is not on this exception.")
+    db.delete(line)
     audit(db, actor, "split_rule.remove_line", "split_rule", rule.id, before={"line": line_id})
     db.commit()
+
+
+def set_rule_dates(db: Session, actor: Account, rule: SplitRule, valid_to: date | None, is_active: bool) -> None:
+    if rule.kind != "exception":
+        raise ValidationError("This is one of the old site's rules, kept as history. It can't be changed.")
+    if valid_to and valid_to < max(rule.valid_from, today()):
+        raise ValidationError("The end date must be today or later, and on or after the start date.")
+    if not is_active and rule.is_active and rule_used(db, rule.id):
+        raise ValidationError("Sales have used this exception, so it stays in use for them. Set an end date instead.")
+    audit(db, actor, "split_rule.update", "split_rule", rule.id, before={"to": rule.valid_to, "active": rule.is_active},
+          after={"to": valid_to, "active": is_active})
+    rule.valid_to, rule.is_active = valid_to, is_active
+    db.commit()
+
+
+def exception_parts(db: Session, rule: SplitRule) -> list[Part] | None:
+    """How a sale would be split under this exception, on the later of its start and today."""
+    return layered_parts(db, rule.item_id, max(rule.valid_from, today()), rule)
+
+
+def check_exception(db: Session, rule: SplitRule) -> list[str]:
+    lines = rule_lines(db, rule.id)
+    problems = []
+    if not any(h.is_payee_line for _, h, _ in lines) and main_teacher_id(db, rule.item_id) is None:
+        problems.append("The class has no main teacher, so nobody is paid. Add who is paid what share, or set the "
+                        "main teacher on the class.")
+    if not site_rates(db, max(rule.valid_from, today())):
+        problems.append("There are no site rates yet. Set them under Money > Rates.")
+    return problems
 
 
 # ---------- revenue entries ----------
@@ -207,18 +514,26 @@ def gross_for(line: OrderItem, order: Order) -> Decimal:
 def calculate_entry(db: Session, line: OrderItem, order: Order) -> RevenueEntry | None:
     if db.execute(select(RevenueEntry.id).where(RevenueEntry.order_item_id == line.id)).first():
         return None
-    rule = find_rule(db, line.item_id, line.price_id, order.created_at.date())
-    if rule is None:
+    found = resolve(db, line.item_id, line.price_id, order.created_at.date())
+    if found is None:
         return None
-    entry = RevenueEntry(order_item_id=line.id, rule_id=rule.id, gross_amount=gross_for(line, order),
+    rule, parts = found
+    entry = RevenueEntry(order_item_id=line.id, rule_id=rule.id if rule else None, gross_amount=gross_for(line, order),
                          currency=order.currency, status="calculated", created_at=datetime.utcnow())
     db.add(entry)
     db.flush()
-    for part in split(entry.gross_amount, rule_lines(db, rule.id)):
-        db.add(RevenueLine(entry_id=entry.id, head_id=part["head"].id, contributor_id=part["contributor_id"],
-                           amount=part["amount"], rule_line_id=part["line"].id))
-    db.flush()
+    write_lines(db, entry, parts)
     return entry
+
+
+def write_lines(db: Session, entry: RevenueEntry, parts) -> None:
+    """The entry's lines, each with the percentage it used and where it came from, so it never moves."""
+    for part in split(entry.gross_amount, parts):
+        db.add(RevenueLine(entry_id=entry.id, head_id=part["head"].id, contributor_id=part["contributor_id"],
+                           amount=part["amount"], percent=part["percent"],
+                           rule_line_id=part["line"].id if part["line"] is not None else None,
+                           rate_id=part["rate_id"]))
+    db.flush()
 
 
 def sales_without_revenue(db: Session, limit: int = 200) -> list[tuple[OrderItem, Order, Item]]:
@@ -550,20 +865,21 @@ def payouts_query(status: str = "", contributor_id: int | None = None):
     return stmt.order_by(Payout.created_at.desc(), Payout.id.desc())
 
 
-def rules_query(item_id: int | None = None, active: str = "1"):
+def rules_query(item_id: int | None = None, active: str = "1", kind: str = "exception"):
     stmt = select(SplitRule, Item).join(Item, Item.id == SplitRule.item_id)
+    if kind in ("exception", "full"):
+        stmt = stmt.where(SplitRule.kind == kind)
     if item_id:
         stmt = stmt.where(SplitRule.item_id == item_id)
     if active == "1":
-        stmt = stmt.where(SplitRule.is_active.is_(True))
+        today_ = today()
+        stmt = stmt.where(SplitRule.is_active.is_(True), or_(SplitRule.valid_to.is_(None), SplitRule.valid_to >= today_))
     return stmt.order_by(Item.title, SplitRule.valid_from.desc())
 
 
 def no_rule_items(db: Session) -> list[Item]:
-    """Live classes with no active rule for today."""
-    today = datetime.utcnow().date()
-    covered = select(SplitRule.item_id).where(SplitRule.is_active.is_(True), SplitRule.valid_from <= today,
-                                              or_(SplitRule.valid_to.is_(None), SplitRule.valid_to >= today))
-    return list(db.execute(select(Item).join(Collection, Collection.item_id == Item.id).where(
-        and_(Collection.kind == "programme", Item.status == "published", Item.deleted_at.is_(None),
-             Item.id.not_in(covered))).order_by(Item.title)).scalars())
+    """Live classes whose sales made today couldn't be split: no site rates, or nobody to pay."""
+    live = db.execute(select(Item).join(Collection, Collection.item_id == Item.id).where(
+        and_(Collection.kind == "programme", Item.status == "published", Item.deleted_at.is_(None)))
+        .order_by(Item.title)).scalars()
+    return [item for item in live if split_today(db, item.id) is None]

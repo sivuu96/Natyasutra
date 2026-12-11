@@ -90,7 +90,9 @@ def person_detail(request: Request, person_id: int, tab: str = "profile",
                 all_kinds=svc.kinds(db), main_choices=svc.category_choices(db), GURU_LEVELS=svc.GURU_LEVELS,
                 LEVEL_AREA=svc.LEVEL_AREA, PRODUCER=svc.PRODUCER, artist_kind=svc.kind_label, SOCIAL_TYPES=svc.SOCIAL_TYPES,
                 bank_ready=bank_key_available(), roles={r.id: r.label for r in items.roles(db)},
-                delete_blockers=svc.delete_blockers(db, person) if tab == "profile" else [], **detail)
+                delete_blockers=svc.delete_blockers(db, person) if tab == "profile" else [],
+                share=revenue.share_summary(db, person.id) if tab == "bank" else None,
+                today_iso=revenue.today().isoformat(), **detail)
 
 
 def _person_action(request, db, person_id, tab, fn, ok, permission_ok=True):

@@ -101,7 +101,15 @@ def mask_email(email: str | None) -> str:
     return (name[:2] + "•••@" + domain) if len(name) > 2 else ("•••@" + domain)
 
 
-FILTERS = {"inr": inr, "usd": usd, "when": when, "day": day, "iso": iso}
+def pct(value) -> str:
+    """A percentage as people write it: 5.5%, 40%, 84.7%."""
+    if value is None:
+        return "—"
+    text = format(Decimal(str(value)).normalize(), "f")
+    return f"{text}%"
+
+
+FILTERS = {"inr": inr, "usd": usd, "when": when, "day": day, "iso": iso, "pct": pct}
 GLOBALS = {
     "cur": cur, "label": label, "mask_email": mask_email,
     "ORDER_STATUS": ORDER_STATUS, "PAYOUT_KINDS": PAYOUT_KINDS, "PAYMENT_STATUS": PAYMENT_STATUS, "ENTITLEMENT_STATUS": ENTITLEMENT_STATUS,

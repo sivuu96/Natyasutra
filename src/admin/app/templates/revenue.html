@@ -19,7 +19,7 @@
 
 {% if missing %}
 <h2>Paid sales with no split <span class="count">{{ missing|length }}</span></h2>
-<p class="muted">These items had no split rule on the day of the sale. Add a rule on <a href="/revenue/rules">Split rules</a>, then work them out.</p>
+<p class="muted">These sales could not be split: there were no site rates on the day of the sale, or the class had no main teacher and no exception. Set the <a href="/revenue/rates">rates</a>, the main teacher or a <a href="/revenue/rules">class exception</a>, then work them out. (The old site never split some of its sales; those stay unsplit as history.)</p>
 <table class="table"><tbody>{% for oi, o, it in missing %}
   <tr><td>{{ o.created_at|day }}</td><td><a href="/orders/{{ o.id }}">{{ o.order_number }}</a></td><td>{{ it.title }}</td>
     <td>{{ cur(oi.line_total_usd if o.currency == 'USD' else oi.line_total_inr, o.currency, 2) }}</td></tr>{% endfor %}</tbody></table>

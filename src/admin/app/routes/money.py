@@ -1,4 +1,4 @@
-"""Money pages: revenue (who earned what), split rules, and payouts to gurus and artists."""
+"""Money pages: revenue (who earned what), rates and class exceptions, and payouts to gurus and artists."""
 
 from __future__ import annotations
 
@@ -51,30 +51,71 @@ def revenue_calculate(request: Request, form: FormData = Depends(posted), me: Ac
     def calc():
         return revenue.calculate_missing(db, me)
     return run(request, db, "/revenue", calc,
-               lambda r: f"Worked out {r[0]} sales. {r[1]} still have no rule." if r[1] else f"Worked out {r[0]} sales.")
+               lambda r: f"Worked out {r[0]} sales. {r[1]} still can't be split." if r[1] else f"Worked out {r[0]} sales.")
 
 
-# ---------- split rules ----------
+# ---------- rates: the site's, and people's own shares ----------
+
+@router.get("/revenue/rates", response_class=HTMLResponse)
+def rates_page(request: Request, me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+    today = revenue.today()
+    current = revenue.site_rates(db, today)
+    rows = revenue.site_rate_rows(db)
+    return page(request, "rates.html", me=me, heads=revenue.site_rate_heads(db), current=current, today=today,
+                rows=rows, own=revenue.own_share_rows(db), locked={r.id for r, *_ in rows if revenue.rate_locked(db, r)},
+                payee=revenue.payee_head(db), platform=revenue.platform_head(db))
+
+
+@router.post("/revenue/rates/set")
+def rate_set(request: Request, form: FormData = Depends(posted), me: Account = Depends(require("revenue.manage")),
+             db: Session = Depends(get_db)):
+    back = "/revenue/rates"
+    person = int_or_none(form.get("contributor_id"))
+    if person:
+        back = f"/people/{person}?tab=bank"
+
+    def save():
+        standard = person and form.get("standard") == "1"
+        percent = None if standard else pricing.money_input(form.get("percent"), "The percentage", required=True)
+        revenue.set_rate(db, me, int_or_none(form.get("head_id")), percent, _date(form.get("valid_from"), "Start date"),
+                         contributor_id=person, note=(form.get("note") or "").strip() or None)
+    return run(request, db, back, save, "Saved. Sales from that day use it; sales before keep what they were worked out with.")
+
+
+@router.post("/revenue/rates/{rate_id}/delete")
+def rate_delete(request: Request, rate_id: int, form: FormData = Depends(posted),
+                me: Account = Depends(require("revenue.manage")), db: Session = Depends(get_db)):
+    from app.models import Rate
+    rate = db.get(Rate, rate_id)
+    if rate is None:
+        raise not_found("rate")
+    back = f"/people/{rate.contributor_id}?tab=bank" if rate.contributor_id else "/revenue/rates"
+    return run(request, db, back, lambda: revenue.delete_rate(db, me, rate), "Change taken back.")
+
+
+# ---------- class exceptions, and the old site's rules ----------
 
 @router.get("/revenue/rules", response_class=HTMLResponse)
-def rules_list(request: Request, item: str = "", active: str = "1", p: str = "1", me: Account = Depends(require(VIEW)),
-               db: Session = Depends(get_db)):
-    paged = paginate(db, revenue.rules_query(int_or_none(item), active), p, scalars=False)
-    return page(request, "rules_list.html", me=me, paged=paged, item=item, active=active,
-                uncovered=revenue.no_rule_items(db), choices=items.sellable_items(db, "", limit=300))
+def rules_list(request: Request, item: str = "", active: str = "1", kind: str = "exception", p: str = "1",
+               me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+    kind = kind if kind in ("exception", "full") else "exception"
+    paged = paginate(db, revenue.rules_query(int_or_none(item), active, kind), p, scalars=False)
+    return page(request, "rules_list.html", me=me, paged=paged, item=item, active=active, kind=kind,
+                uncovered=revenue.no_rule_items(db), choices=items.sellable_items(db, "", limit=300),
+                today=revenue.today())
 
 
 @router.post("/revenue/rules/new")
 def rule_new(request: Request, form: FormData = Depends(posted), me: Account = Depends(require("revenue.manage")),
              db: Session = Depends(get_db)):
     try:
-        rule = revenue.create_rule(db, me, int_or_none(form.get("item_id")), int_or_none(form.get("price_id")),
+        rule = revenue.create_rule(db, me, int_or_none(form.get("item_id")), None,
                                    _date(form.get("valid_from"), "Start date"), _date(form.get("valid_to"), "End date"))
     except ValidationError as exc:
         db.rollback()
         flash(request, str(exc), "error")
-        return redirect("/revenue/rules")
-    flash(request, "Rule created. Add its lines next.")
+        return redirect(form.get("back") or "/revenue/rules")
+    flash(request, "Exception made. Add what is different for this class.")
     return redirect(f"/revenue/rules/{rule.id}")
 
 
@@ -90,12 +131,18 @@ def rule_detail(request: Request, rule_id: int, me: Account = Depends(require(VI
     rule = _rule(db, rule_id)
     lines = revenue.rule_lines(db, rule.id)
     preview_gross = Decimal("1000")
+    if rule.kind == "exception":
+        parts = revenue.exception_parts(db, rule)
+        problems = revenue.check_exception(db, rule) + (revenue.check_rule(parts) if parts else [])
+    else:
+        parts, problems = lines, revenue.check_rule(lines)
+    people = items.contributors(db)
     return page(request, "rule_detail.html", me=me, rule=rule, item=db.get(Item, rule.item_id),
-                price=db.get(Price, rule.price_id) if rule.price_id else None, lines=lines,
-                problems=revenue.check_rule(lines), preview=revenue.split(preview_gross, lines),
-                preview_gross=preview_gross, heads=revenue.heads(db, active_only=True), people=items.contributors(db),
-                names={c.id: c.display_name for c in items.contributors(db)},
-                prices=pricing.price_history(db, rule.item_id))
+                price=db.get(Price, rule.price_id) if rule.price_id else None, lines=lines, parts=parts or [],
+                problems=problems, preview=revenue.split(preview_gross, parts) if parts else [],
+                preview_gross=preview_gross, heads=revenue.exception_heads(db), people=people,
+                names={c.id: c.display_name for c in people}, used=revenue.rule_used(db, rule.id),
+                editable=rule.kind == "exception" and not revenue.rule_used(db, rule.id), today=revenue.today())
 
 
 def _rule_action(request, db, rule_id, fn, ok):
@@ -115,7 +162,7 @@ def rule_line_add(request: Request, rule_id: int, form: FormData = Depends(poste
 def rule_line_remove(request: Request, rule_id: int, line_id: int, form: FormData = Depends(posted),
                      me: Account = Depends(require("revenue.manage")), db: Session = Depends(get_db)):
     return _rule_action(request, db, rule_id, lambda rule: revenue.remove_rule_line(db, me, rule, line_id),
-                        "Line removed. Sales already worked out keep their amounts.")
+                        "Line removed.")
 
 
 @router.post("/revenue/rules/{rule_id}/copy")
@@ -128,24 +175,15 @@ def rule_copy(request: Request, rule_id: int, form: FormData = Depends(posted),
         db.rollback()
         flash(request, str(exc), "error")
         return redirect(f"/revenue/rules/{rule_id}")
-    flash(request, "A copy starts on that date, and this rule now ends the day before. Change the copy's lines as needed.")
+    flash(request, "A new version starts on that date, and this one now ends the day before. Change the new one as needed.")
     return redirect(f"/revenue/rules/{new.id}")
 
 
 @router.post("/revenue/rules/{rule_id}/dates")
 def rule_dates(request: Request, rule_id: int, form: FormData = Depends(posted),
                me: Account = Depends(require("revenue.manage")), db: Session = Depends(get_db)):
-    def save(rule):
-        from app.web import audit
-        end = _date(form.get("valid_to"), "End date")
-        if end and end < rule.valid_from:
-            raise ValidationError("The end date must be on or after the start date.")
-        active = form.get("is_active") == "1"
-        audit(db, me, "split_rule.update", "split_rule", rule.id, before={"to": rule.valid_to, "active": rule.is_active},
-              after={"to": end, "active": active})
-        rule.valid_to, rule.is_active = end, active
-        db.commit()
-    return _rule_action(request, db, rule_id, save, "Rule saved.")
+    return _rule_action(request, db, rule_id, lambda rule: revenue.set_rule_dates(
+        db, me, rule, _date(form.get("valid_to"), "End date"), form.get("is_active") == "1"), "Saved.")
 
 
 # ---------- payouts ----------

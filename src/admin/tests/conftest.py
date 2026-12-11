@@ -151,7 +151,7 @@ def world(db, refs):
     from app.models import (
         BankAccount, CertificateDownload, Cart, CartItem, CmsBlock, CmsBlockSlot, CmsBlockVariant, CmsCtaStyle,
         CmsLayout, CmsZone, Discount, DiscountCode, DeductionHead, DeliveryAddress, DimLearningState, Feedback, Media, Membership,
-        Policy, Product, RatingReview, Shipment, Visit, Visitor,
+        Policy, Product, RatingReview, Shipment, SplitRuleLine, Visit, Visitor,
     )
     from app.pricing import set_price
     boss = make_account(db, "sudheesh@invis.in", "superadmin")
@@ -190,11 +190,13 @@ def world(db, refs):
         heads[code] = DeductionHead(code=code, title=code.upper(), stage=s, is_payee_line=payee, sort_order=len(heads))
         db.add(heads[code])
     db.commit()
-    rule = revenue.create_rule(db, boss, cls.id, None, date(2020, 1, 1), None)
-    revenue.add_rule_line(db, boss, rule, heads["gst"].id, None, Decimal("18"))
-    revenue.add_rule_line(db, boss, rule, heads["guru"].id, refs["guru"], Decimal("60"))
-    revenue.add_rule_line(db, boss, rule, heads["admin"].id, None, Decimal("40"))
-    revenue.add_rule_line(db, boss, rule, heads["tds"].id, refs["guru"], Decimal("10"))
+    # An old site rule (every line given), as the loads make them.
+    rule = revenue.create_rule(db, boss, cls.id, None, date(2020, 1, 1), None, kind="full")
+    for code, who, percent in (("gst", None, "18"), ("guru", refs["guru"], "60"), ("admin", None, "40"),
+                               ("tds", refs["guru"], "10")):
+        db.add(SplitRuleLine(rule_id=rule.id, head_id=heads[code].id, contributor_id=who, percent=Decimal(percent),
+                             is_active=True))
+    db.commit()
 
     order = sales.record_offline_sale(db, admin, {"email": customer.email, "item_id": cls.id, "price_kind": "fresh",
                                                   "currency": "INR", "amount": None, "reference": "UTR123",

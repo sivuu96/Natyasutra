@@ -1,49 +1,60 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui with context %}
-{% block title %}Split rule: {{ item.title }}{% endblock %}
+{% set exception = rule.kind == 'exception' %}
+{% block title %}{{ 'Class exception' if exception else 'Old site rule' }}: {{ item.title }}{% endblock %}
 {% block content %}
-{% call ui.back() %}<p><a href="/revenue/rules">&larr; Split rules</a></p>{% endcall %}
-<h1>Split rule: {{ item.title }}</h1>
-<p class="lead">Sales from {{ rule.valid_from|day }} {{ 'to ' ~ rule.valid_to|day if rule.valid_to else 'with no end' }}{% if price %} · only at {{ price_text(price) }}{% endif %} · {{ 'In use' if rule.is_active else 'Not in use' }}</p>
+{% call ui.back() %}<p><a href="/revenue/rules{{ '' if exception else '?kind=full&active=' }}">&larr; {{ 'Class exceptions' if exception else 'Old site rules' }}</a></p>{% endcall %}
+<h1>{{ 'Class exception' if exception else 'Old site rule' }}: {{ item.title }}</h1>
+<p class="lead">Sales from {{ rule.valid_from|day }} {{ 'to ' ~ rule.valid_to|day if rule.valid_to else 'with no end' }}{% if price %} · only at {{ price_text(price) }}{% endif %} · {{ 'Ended' if rule.valid_to and rule.valid_to < today else ('In use' if rule.is_active else 'Not in use') }}</p>
+{% if not exception %}<p class="notice">One of the old site's rules, with every line given. It is kept because past sales were worked out with it, and it can't be changed. Sales after it ends use the <a href="/revenue/rates">rates</a> and any <a href="/revenue/rules">class exception</a>.</p>
+{% elif used %}<p class="notice">Sales have used this exception, so it can't change now. To change it for later sales, use Change from a date.</p>{% endif %}
 {% for p in problems %}<p class="notice notice-error">{{ p }}</p>{% endfor %}
 <div class="class-layout">
 <section class="class-main">
-<h2>Lines</h2>
+<h2>{{ 'What is different for this class' if exception else 'Lines' }}</h2>
+{% if exception %}<p class="hint">Anything not listed comes from the <a href="/revenue/rates">rates</a>. With no shares listed, the class's main teacher gets their usual share. The platform's share is what is left after the shares.</p>{% endif %}
 {% if lines %}
-<table class="table"><thead><tr><th>What</th><th>How</th><th>Who</th><th>%</th><th></th></tr></thead><tbody>
+<table class="table"><thead><tr><th>What</th><th>How</th><th>Who</th><th>%</th>{% if editable %}<th></th>{% endif %}</tr></thead><tbody>
   {% for line, head, who in lines %}<tr><td>{{ head.title }}</td><td>{{ label(HEAD_STAGES, head.stage) }}</td><td>{{ who.display_name if who else ('Every payee' if head.stage == 'from_share' else 'NatyaSutra') }}</td>
-    <td>{{ as_text(line.percent, 'decimal') }}%</td>
-    <td>{% if 'revenue.manage' in perms %}{{ ui.post_button('/revenue/rules/' ~ rule.id ~ '/lines/' ~ line.id ~ '/remove', 'Remove', 'btn-danger', 'Remove this line? Sales already worked out keep their amounts.') }}{% endif %}</td></tr>{% endfor %}
+    <td>{{ line.percent|pct }}</td>
+    {% if editable %}<td>{% if 'revenue.manage' in perms %}{{ ui.post_button('/revenue/rules/' ~ rule.id ~ '/lines/' ~ line.id ~ '/remove', 'Remove', 'btn-danger', 'Remove this line?') }}{% endif %}</td>{% endif %}</tr>{% endfor %}
 </tbody></table>
-{% else %}{{ ui.empty('No lines yet. Add them below.') }}{% endif %}
-{% if 'revenue.manage' in perms %}
+{% else %}{{ ui.empty('Nothing different yet. Add what is different below.') }}{% endif %}
+{% if editable and 'revenue.manage' in perms %}
 <form method="post" action="/revenue/rules/{{ rule.id }}/lines/add" class="card filters">
   {{ ui.csrf_input() }}
-  <div><label for="lh">What</label><select id="lh" name="head_id" required><option value="">Choose</option>{% for h in heads %}<option value="{{ h.id }}">{{ h.title }} ({{ label(HEAD_STAGES, h.stage)|lower }})</option>{% endfor %}</select></div>
-  <div><label for="lc">Who (for a share or TDS)</label><select id="lc" name="contributor_id"><option value="">Nobody / everyone</option>{% for p in people %}<option value="{{ p.id }}">{{ p.display_name }}</option>{% endfor %}</select></div>
+  <div><label for="lh">What</label><select id="lh" name="head_id" required><option value="">Choose</option>{% for h in heads %}<option value="{{ h.id }}">{{ h.title }}{% if h.is_payee_line %} (a person's share){% else %} (off the top){% endif %}</option>{% endfor %}</select></div>
+  <div><label for="lc">Who (for a share)</label><select id="lc" name="contributor_id"><option value="">Nobody</option>{% for p in people %}<option value="{{ p.id }}">{{ p.display_name }}</option>{% endfor %}</select></div>
   <div><label for="lp">Percent</label><input id="lp" name="percent" inputmode="decimal" required></div>
   <button class="btn-primary" type="submit">Add line</button>
 </form>
-<p class="hint">Heads are set up in <a href="/settings/lists/deduction-heads">Settings &gt; Lists</a>.</p>
+{% endif %}
+{% if exception and parts %}
+<h2>The whole split</h2>
+<table class="table"><thead><tr><th>What</th><th>Who</th><th>%</th><th>From</th></tr></thead><tbody>
+  {% for part in parts %}<tr><td>{{ part.head.title }}</td><td>{{ names.get(part.contributor_id, '') if part.contributor_id else ('Every payee' if part.head.stage == 'from_share' else '') }}</td>
+    <td>{{ part.percent|pct }}</td><td>{{ 'This exception' if part.rule_line else ('The rates' if part.rate_id else 'What is left') }}</td></tr>{% endfor %}
+</tbody></table>
 {% endif %}
 </section>
 <aside class="class-side stack">
   <div class="card">
     <h2>Example: a sale of {{ preview_gross|inr }}</h2>
     {% if preview %}<table class="table"><tbody>{% for part in preview %}<tr><td>{{ part.head.title }}{% if part.contributor_id %} ({{ names.get(part.contributor_id, '') }}){% endif %}</td><td>{{ part.amount|inr(2) }}</td></tr>{% endfor %}</tbody></table>
-    {% else %}<p class="muted">Add lines to see the split.</p>{% endif %}
+    {% else %}<p class="muted">Nothing to show yet.</p>{% endif %}
   </div>
-  {% if 'revenue.manage' in perms %}
+  {% if exception and 'revenue.manage' in perms %}
   <form method="post" action="/revenue/rules/{{ rule.id }}/dates" class="card stack">{{ ui.csrf_input() }}
     <h2>Dates</h2>
-    <label for="dt">Ends</label><input id="dt" name="valid_to" type="date" value="{{ rule.valid_to|iso if rule.valid_to else '' }}">
-    <label class="check"><input type="checkbox" name="is_active" value="1" {% if rule.is_active %}checked{% endif %}> In use</label>
+    <label for="dt">Ends</label><input id="dt" name="valid_to" type="date" min="{{ today|iso }}" value="{{ rule.valid_to|iso if rule.valid_to else '' }}">
+    {% if not used %}<label class="check"><input type="checkbox" name="is_active" value="1" {% if rule.is_active %}checked{% endif %}> In use</label>
+    {% else %}<input type="hidden" name="is_active" value="1">{% endif %}
     <button class="btn" type="submit">Save</button></form>
   <form method="post" action="/revenue/rules/{{ rule.id }}/copy" class="card stack">{{ ui.csrf_input() }}
     <h2>Change from a date</h2>
-    <p class="hint">Rules aren't changed for past sales. To change the split, start a copy on a date; this rule then ends the day before.</p>
-    <label for="cf">Copy starts</label><input id="cf" name="valid_from" type="date" required>
-    <button class="btn" type="submit">Make a copy</button></form>
+    <p class="hint">An exception isn't changed for past sales. To change it, start a new version on a date, today or later; this one then ends the day before.</p>
+    <label for="cf">New version starts</label><input id="cf" name="valid_from" type="date" required min="{{ today|iso }}">
+    <button class="btn" type="submit">Start a new version</button></form>
   {% endif %}
 </aside>
 </div>

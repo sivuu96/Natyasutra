@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}Rates{% endblock %}
+{% block content %}
+<div class="heading-row"><div><h1>Rates</h1>
+<p class="lead">How every sale is split, unless a class has its own exception. What comes off the top is taken one after another; the guru's share and {{ platform.title if platform else "the platform's share" }} split what is left; TDS is kept back from the guru's share.</p></div></div>
+{% if not current %}<p class="notice notice-error">There are no site rates yet, so new sales can't be split. Set them below.</p>{% endif %}
+
+<h2>Today</h2>
+<table class="table"><thead><tr><th>What</th><th>How</th><th>Rate</th><th>Since</th></tr></thead><tbody>
+  {% for h in heads %}{% set r = current.get(h.id) %}<tr>
+    <td><strong>{{ h.title }}</strong>{% if h.is_payee_line %}<br><span class="muted">The standard share: a guru gets this unless they have their own (set on their Bank tab)</span>{% endif %}</td>
+    <td>{{ label(HEAD_STAGES, h.stage) }}</td>
+    <td>{{ r.percent|pct if r else 'Not set' }}</td><td>{{ r.valid_from|day if r else '' }}</td></tr>{% endfor %}
+  {% if platform %}<tr><td><strong>{{ platform.title }}</strong></td><td>{{ label(HEAD_STAGES, platform.stage) }}</td><td colspan="2" class="muted">What is left after the guru's share</td></tr>{% endif %}
+</tbody></table>
+
+{% set coming = rows|selectattr('0.valid_from', 'gt', today)|list %}
+{% if coming %}
+<h2>Coming changes</h2>
+<table class="table"><thead><tr><th>What</th><th>New rate</th><th>From</th><th>Note</th><th></th></tr></thead><tbody>
+  {% for r, h in coming %}<tr><td>{{ h.title }}</td><td>{{ r.percent|pct }}</td><td>{{ r.valid_from|day }}</td><td>{{ r.note or '' }}</td>
+    <td>{% if 'revenue.manage' in perms and r.id not in locked %}{{ ui.post_button('/revenue/rates/' ~ r.id ~ '/delete', 'Take back', 'btn-danger', 'Take back this change?') }}{% endif %}</td></tr>{% endfor %}
+</tbody></table>
+{% endif %}
+
+{% if 'revenue.manage' in perms %}
+<form method="post" action="/revenue/rates/set" class="card stack">
+  {{ ui.csrf_input() }}
+  <h2>Change a rate</h2>
+  <p class="hint">A change starts today or later. Sales before then keep what they were worked out with: to put a past sale right, use a correction on the sale.</p>
+  <div class="two-up">
+    <div class="field"><label for="rh">What</label><select id="rh" name="head_id" required><option value="">Choose</option>{% for h in heads %}<option value="{{ h.id }}">{{ h.title }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="rp">New rate (%)</label><input id="rp" name="percent" inputmode="decimal" required></div>
+    <div class="field"><label for="rf">From</label><input id="rf" name="valid_from" type="date" required value="{{ today|iso }}" min="{{ today|iso }}"></div>
+    <div class="field"><label for="rn">Note (optional)</label><input id="rn" name="note" maxlength="255" placeholder="For example: new gateway charges"></div>
+  </div>
+  <div class="actions"><button class="btn-primary" type="submit">Save the change</button></div>
+</form>
+{% endif %}
+
+<h2>Gurus with their own share</h2>
+{% if own %}
+<table class="table"><thead><tr><th>Who</th><th>Share</th><th>From</th><th>Note</th></tr></thead><tbody>
+  {% for r, h, person in own %}<tr><td><a href="/people/{{ person.id }}?tab=bank">{{ person.display_name }}</a></td>
+    <td>{{ r.percent|pct if r.percent is not none else 'Back to the standard share' }}</td><td>{{ r.valid_from|day }}</td><td>{{ r.note or '' }}</td></tr>{% endfor %}
+</tbody></table>
+{% else %}<p class="muted">No one yet: every guru gets the standard share.</p>{% endif %}
+<p class="hint">A class can have its own marketing or shares: see <a href="/revenue/rules">Class exceptions</a>.</p>
+
+<details class="card"><summary>Every rate since the start</summary>
+<table class="table"><thead><tr><th>What</th><th>Rate</th><th>From</th><th>Note</th></tr></thead><tbody>
+  {% for r, h in rows %}<tr><td>{{ h.title }}</td><td>{{ r.percent|pct }}</td><td>{{ r.valid_from|day }}</td><td>{{ r.note or '' }}</td></tr>{% endfor %}
+</tbody></table>
+</details>
+{% endblock %}

@@ -970,9 +970,27 @@ class SplitRule(Base):
     id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
     item_id: Mapped[int] = mapped_column(BigId, ForeignKey("cnt_item.id"))
     price_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("cnt_price.id"), nullable=True)
+    # 'full': every line, as the old site kept them (history). 'exception': a class's own marketing or
+    # shares; the rest comes from the rates (046).
+    kind: Mapped[str] = mapped_column(String(10), default="full")
     valid_from: Mapped[date] = mapped_column(Date)
     valid_to: Mapped[date | None] = mapped_column(Date, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by: Mapped[int | None] = mapped_column(BigId, ForeignKey("usr_accounts.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class Rate(Base):
+    """A percentage for a head from a date (046). No contributor: a site rate. A contributor: that
+    person's own share; percent None there means back to the site's standard share."""
+    __tablename__ = "rev_rate"
+
+    id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    head_id: Mapped[int] = mapped_column(SmallId, ForeignKey("rev_deduction_head.id"))
+    contributor_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("usr_contributors.id"), nullable=True)
+    percent: Mapped[float | None] = mapped_column(Numeric(6, 3), nullable=True)
+    valid_from: Mapped[date] = mapped_column(Date)
+    note: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_by: Mapped[int | None] = mapped_column(BigId, ForeignKey("usr_accounts.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
@@ -1008,7 +1026,9 @@ class RevenueLine(Base):
     head_id: Mapped[int] = mapped_column(SmallId, ForeignKey("rev_deduction_head.id"))
     contributor_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("usr_contributors.id"), nullable=True)
     amount = money(scale=12)
+    percent: Mapped[float | None] = mapped_column(Numeric(6, 3), nullable=True)  # what it used (046)
     rule_line_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("rev_split_rule_line.id"), nullable=True)
+    rate_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("rev_rate.id"), nullable=True)
 
 
 class Payout(Base):
