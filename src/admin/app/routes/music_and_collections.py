@@ -8,7 +8,7 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import galleries, items, latest, pricing
+from app import bundles, galleries, items, latest, pricing
 from app import classes as classes_svc
 from app.content import ValidationError
 from app.db import get_db
@@ -53,7 +53,8 @@ def _collection_list(request, db, me, kinds: tuple[str, ...], title: str, path: 
     return page(request, "collections_list.html", me=me, paged=paged, counts=counts, q=q, status=status,
                 kind=kind, kinds=kinds, title=title, path=path, types=items.COLLECTION_TYPES, free_count=free_count,
                 summaries=pricing.price_summaries(db, [i.id for i, c in paged.rows
-                                                      if items.COLLECTION_TYPES[c.kind].priced]))
+                                                      if items.COLLECTION_TYPES[c.kind].priced
+                                                      or items.COLLECTION_TYPES[c.kind].bundle]))
 
 
 @router.get("/music", response_class=HTMLResponse)
@@ -206,8 +207,14 @@ def _collection_detail(request, db, me, item_id, kinds, tab, q):
         ctx.update(members=items.members(db, item.id), picture_url=galleries.picture_url,
                    youtube_thumb=galleries.youtube_thumb, typed=request.session.pop("gallery_typed", {}))
     elif tab == "members":
-        ctx.update(members=items.members(db, item.id), addable=items.addable(db, item.id, ctype.member_types, q),
+        ctx.update(members=items.members(db, item.id),
+                   addable=items.addable(db, item.id, ctype.member_types, q, member_kinds=ctype.member_kinds),
                    member_q=q)
+        if ctype.bundle:
+            ids = [member.id for _, member, _ in ctx["members"]]
+            ctx.update(bundle_total=bundles.total(db, item.id), bundle_problems=bundles.problems(db, item.id),
+                       bundle_priced=pricing.fresh_price(db, item.id) is not None, is_live=bundles.is_live,
+                       class_prices=pricing.price_summaries(db, ids))
     if tab == "details":
         ctx["description"] = items.description_text(db, item.id)
         if collection.kind in ("collection", "project"):
@@ -223,6 +230,10 @@ def _collection_detail(request, db, me, item_id, kinds, tab, q):
     if ctype.priced:
         checks = [classes_svc.Check("Has a price", pricing.has_price(db, item.id), True, "Set it on the Pricing tab."),
                   classes_svc.Check("Has tracks", bool(items.members(db, item.id)), True, "Add them on the Tracks tab.")]
+    elif ctype.bundle and pricing.fresh_price(db, item.id) is not None:
+        found = bundles.problems(db, item.id)
+        checks = [classes_svc.Check("Parts add up to 100%", not found, True,
+                                    " ".join(found) + " Set them on the Classes tab." if found else "")]
     owner = db.get(Account, item.created_by) if collection.kind == "playlist" and item.created_by else None
     if collection.kind == "video_playlist":
         ctx["sections"] = classes_svc.areas(db, active_only=False)

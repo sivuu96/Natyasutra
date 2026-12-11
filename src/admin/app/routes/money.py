@@ -39,8 +39,10 @@ def revenue_home(request: Request, person: str = "", date_from: str = "", date_t
                  me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
     paged = paginate(db, revenue.entries_query(int_or_none(person), None, _quiet_date(date_from), _quiet_date(date_to)),
                      p, per_page=30, scalars=False)
-    lines = {e.id: l for e, l in revenue.entries_for_lines(db, [oi.id for _, oi, _, _ in paged.rows])}
+    entries = revenue.entries_for_lines(db, [oi.id for _, oi, _, _ in paged.rows])
+    lines = {e.id: l for e, l in entries}
     return page(request, "revenue.html", me=me, balances=revenue.balances(db), paged=paged, lines=lines,
+                class_titles=revenue.class_titles(db, entries),
                 missing=revenue.sales_without_revenue(db, limit=20), person=person, date_from=date_from,
                 date_to=date_to, people=items.contributors(db))
 

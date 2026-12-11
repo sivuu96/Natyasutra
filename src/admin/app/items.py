@@ -19,7 +19,7 @@ from app.content import VISIBILITY_LABELS, ValidationError, log_change, move_in,
 from app.models import (
     Account, Collection, ContentSection, Contributor, DiscountItem, DimCategory, DimLanguage,
     DimRole, DimSectionType, Entitlement, Item, ItemCategory, ItemContributor, ItemMedia, ItemTag, Media,
-    Membership, OrderItem, Payout, Product, RatingReview, Tag,
+    Membership, OrderItem, Payout, Price, Product, RatingReview, Tag,
 )
 
 
@@ -38,6 +38,12 @@ class CollectionType:
     can_create: bool = True
     intro: str = ""
     tabs: list[str] = field(default_factory=list)
+    bundle: bool = False                  # sold as a bundle of classes once it has a price (app/bundles.py)
+    member_kinds: tuple[str, ...] | None = None  # collection kinds allowed as members, such as programmes
+
+    @property
+    def member_plural(self) -> str:
+        return self.member_noun + ("es" if self.member_noun.endswith("s") else "s")
 
 
 COLLECTION_TYPES: dict[str, CollectionType] = {
@@ -52,8 +58,10 @@ COLLECTION_TYPES: dict[str, CollectionType] = {
                                     intro="Sections of the Video gallery: YouTube videos and Instagram reels."),
     "project": CollectionType("project", "Project", "Projects", "/collections", None, "item",
                               intro="Productions, such as Gita Govindam. Artist fees are paid as payouts."),
-    "collection": CollectionType("collection", "Collection", "Collections", "/collections", None, "item",
-                                 intro="Hand-picked groups of classes or other content."),
+    "collection": CollectionType("collection", "Collection", "Collections", "/collections", None, "class",
+                                 bundle=True, member_kinds=("programme",),
+                                 intro="Hand-picked groups of classes, from any section. Give one a price "
+                                       "and it is sold as a bundle."),
     "category": CollectionType("category", "Topic page", "Topic pages", "/collections", None, "item",
                                category_domain="culture",
                                intro="Pages for a topic, such as Ayurveda or Heritage. Dance art form pages are under Art forms."),
@@ -67,7 +75,7 @@ COLLECTION_TYPES: dict[str, CollectionType] = {
 }
 for _t in COLLECTION_TYPES.values():
     _t.tabs = ["details", "members"] + (["videos"] if _t.kind == "album" else []) \
-        + ["images", "people", "categories"] + (["pricing", "sales"] if _t.priced else []) + ["more", "history"]
+        + ["images", "people", "categories"] + (["pricing", "sales"] if _t.priced or _t.bundle else []) + ["more", "history"]
 
 KIND_PATHS = {"article": "/articles", "page": "/pages", "media": "/media", "product": "/products"}
 
@@ -551,9 +559,11 @@ def members(db: Session, collection_id: int) -> list[tuple[Membership, Item, Med
 
 
 def addable(db: Session, collection_id: int, media_types: tuple[str, ...] | None, q: str = "",
-            limit: int = 50) -> list[Item]:
+            limit: int = 50, member_kinds: tuple[str, ...] | None = None) -> list[Item]:
     in_it = select(Membership.item_id).where(Membership.collection_item_id == collection_id)
     stmt = select(Item).where(Item.deleted_at.is_(None), Item.id != collection_id, Item.id.not_in(in_it))
+    if member_kinds:
+        stmt = stmt.join(Collection, Collection.item_id == Item.id).where(Collection.kind.in_(member_kinds))
     if media_types:
         stmt = stmt.join(Media, Media.item_id == Item.id).where(Media.media_type.in_(media_types))
         if collection_kind(db, collection_id) == "video_playlist":
@@ -568,6 +578,9 @@ def add_member(db: Session, collection: Item, actor: Account, item_id: int,
     member = db.get(Item, item_id)
     if member is None or member.deleted_at is not None or member.id == collection.id:
         raise ValidationError("Please choose an item from the list.")
+    ctype = COLLECTION_TYPES.get(collection_kind(db, collection.id))
+    if ctype is not None and ctype.member_kinds and collection_kind(db, item_id) not in ctype.member_kinds:
+        raise ValidationError("Only classes can go in a collection.")
     if media_types:
         media = db.get(Media, item_id)
         if media is None or media.media_type not in media_types:
@@ -821,10 +834,13 @@ def free_albums(db: Session, removed: bool | None = False) -> list[Item]:
 
 
 def sellable_items(db: Session, q: str = "", limit: int = 40) -> list[Item]:
-    """Classes, albums and products: the things an order line or coupon can point at."""
+    """Classes, albums, bundles (collections with a price) and products: the things an order line or
+    coupon can point at."""
+    priced = select(Price.item_id).where(Price.is_active.is_(True))
     stmt = (select(Item).outerjoin(Collection, Collection.item_id == Item.id)
             .where(Item.deleted_at.is_(None),
-                   (Item.kind == "product") | Collection.kind.in_(("programme", "album"))))
+                   (Item.kind == "product") | Collection.kind.in_(("programme", "album"))
+                   | ((Collection.kind == "collection") & Item.id.in_(priced))))
     if q.strip():
         stmt = stmt.where(Item.title.like(f"%{q.strip()}%"))
     return list(db.execute(stmt.order_by(Item.title).limit(limit)).scalars())

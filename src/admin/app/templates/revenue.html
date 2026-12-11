@@ -41,7 +41,7 @@
     <tr><td><a href="/orders/{{ o.id }}">{{ o.order_number }}</a><br><span class="muted small">{{ o.created_at|day }}</span></td>
       <td>{{ it.title }}</td>
       <td>{{ cur(entry.gross_amount, entry.currency, 2) }}{% if entry.status != 'calculated' %}<br>{{ ui.badge('Reversed', 'archived') }}{% endif %}</td>
-      <td class="small">{% for rl, head, who in lines.get(entry.id, []) %}{{ head.title }}{% if who %} ({{ who.display_name }}){% endif %}: {{ cur(rl.amount, entry.currency, 2) }}<br>{% endfor %}</td></tr>
+      <td class="small">{% for rl, head, who in lines.get(entry.id, []) %}{% if rl.item_id and (loop.first or lines[entry.id][loop.index0 - 1][0].item_id != rl.item_id) %}<strong>{{ class_titles.get(rl.item_id, 'A class') }} ({{ rl.item_percent|pct }})</strong><br>{% endif %}{{ head.title }}{% if who %} ({{ who.display_name }}){% endif %}: {{ cur(rl.amount, entry.currency, 2) }}<br>{% endfor %}</td></tr>
   {% endfor %}</tbody>
 </table>
 {{ ui.pager(paged) }}

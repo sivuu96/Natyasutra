@@ -138,6 +138,8 @@ def free_not_allowed(db: Session, item: Item) -> None:
     can be free."""
     from app.models import Collection
     collection = db.get(Collection, item.id)
+    if collection is not None and collection.kind == "collection":
+        raise ValidationError("A bundle of classes can't be free: every class in it is paid.")
     if collection is None or collection.kind != "programme" or collection.format != "class":
         return
     raise ValidationError("A class can't be free. Its free part is its YouTube trailers; "
@@ -215,4 +217,21 @@ def set_price(db: Session, item: Item, actor: Account, form: dict[str, str]) -> 
                      renew_before_days=renew_days, valid_from=now, is_active=True, created_by=actor.id))
     db.flush()
     log_change(db, item, actor, {"price": (before_text, price_summary(db, item.id))})
+    db.commit()
+
+
+def stop_selling(db: Session, item: Item, actor: Account) -> None:
+    """A bundle's price taken away: it is a list of classes again. The old prices stay in the history,
+    and past sales and people's access are not touched."""
+    from app.models import Collection
+    collection = db.get(Collection, item.id)
+    if collection is None or collection.kind != "collection":
+        raise ValidationError("Only a bundle of classes can stop being sold this way. Change the price instead.")
+    if not active_prices(db, item.id):
+        raise ValidationError("It isn't being sold.")
+    before_text = price_summary(db, item.id)
+    db.execute(update(Price).where(Price.item_id == item.id, Price.is_active.is_(True))
+               .values(is_active=False, valid_to=datetime.utcnow()))
+    db.flush()
+    log_change(db, item, actor, {"price": (before_text, "not sold")})
     db.commit()

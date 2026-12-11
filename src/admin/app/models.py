@@ -329,6 +329,7 @@ class Membership(Base):
     item_id: Mapped[int] = mapped_column(BigId, ForeignKey("cnt_item.id"), primary_key=True)
     is_preview: Mapped[bool] = mapped_column(Boolean, default=False)
     display_order: Mapped[int] = mapped_column(Integer, default=0)
+    share_percent: Mapped[float | None] = mapped_column(Numeric(6, 3), nullable=True)  # a bundle's class (047)
 
 
 class Article(Base):
@@ -1023,6 +1024,8 @@ class RevenueLine(Base):
 
     id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
     entry_id: Mapped[int] = mapped_column(BigId, ForeignKey("rev_revenue_entry.id"))
+    item_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("cnt_item.id"), nullable=True)  # bundle's class (047)
+    item_percent: Mapped[float | None] = mapped_column(Numeric(6, 3), nullable=True)
     head_id: Mapped[int] = mapped_column(SmallId, ForeignKey("rev_deduction_head.id"))
     contributor_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("usr_contributors.id"), nullable=True)
     amount = money(scale=12)

@@ -13,7 +13,7 @@
     <p class="lead">{{ ctype.label }} · {{ ui.item_badge(item) }}{% if owner %} · made by {{ owner.email }}{% endif %}</p>
   </div>
 </div>
-{% set member_label = (ctype.member_noun ~ 's')|capitalize if ctype.member_noun != 'item' else 'Contents' %}
+{% set member_label = ctype.member_plural|capitalize if ctype.member_noun != 'item' else 'Contents' %}
 <nav class="tabs" aria-label="Sections">
   {% for name in ctype.tabs %}
     <a href="{{ base }}?tab={{ name }}" {% if name == tab %}class="current" aria-current="page"{% endif %}>{{ member_label if name == 'members' else TAB_LABELS.get(name, name) }}</a>

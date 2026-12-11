@@ -208,7 +208,8 @@ def order_detail(db: Session, order: Order) -> dict:
         "access": [tuple(r) for r in db.execute(
             select(Entitlement, Item).join(Item, Item.id == Entitlement.item_id)
             .where(Entitlement.order_item_id.in_(line_ids))).all()],
-        "revenue": revenue.entries_for_lines(db, line_ids),
+        "revenue": (entries := revenue.entries_for_lines(db, line_ids)),
+        "class_titles": revenue.class_titles(db, entries),
         "total": order_total(order),
         "refunded": order_refunded(order),
     }
@@ -251,7 +252,9 @@ def grant_ticket(db: Session, account_id: int, line: OrderItem) -> Entitlement:
 
 
 def _pay(db: Session, order: Order, actor: Account, gateway: str, reference: str | None) -> None:
-    from app import revenue
+    from app import bundles, revenue
+    for line, _ in order_lines(db, order.id):
+        bundles.check_sellable(db, line.item_id)
     amount = order_total(order)
     db.add(Payment(order_id=order.id, gateway=gateway, gateway_payment_id=reference or None, status="completed",
                    amount=amount, currency=order.currency, created_at=now()))
@@ -261,6 +264,8 @@ def _pay(db: Session, order: Order, actor: Account, gateway: str, reference: str
         price = db.get(Price, line.price_id) if line.price_id else None
         if price is not None and price.access_model == "ticket":
             grant_ticket(db, order.account_id, line)
+        elif bundles.is_bundle_kind(db, line.item_id):
+            bundles.grant(db, order.account_id, line.item_id, line, line.validity_value, line.validity_unit)
         else:
             grant_access(db, order.account_id, line.item_id, line, line.validity_value, line.validity_unit)
     db.flush()

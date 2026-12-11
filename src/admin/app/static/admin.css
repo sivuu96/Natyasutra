@@ -357,3 +357,4 @@ fieldset.period .hint { margin-top: 0.3rem; }
 .picture-preview.large img { max-width: 480px; max-height: 360px; }
 .picture-row { display: inline-flex; align-items: center; gap: .5rem; }
 .picture-row img { width: 64px; height: 48px; object-fit: cover; border-radius: 3px; }
+.part-input { width: 5.5rem; }

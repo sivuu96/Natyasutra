@@ -151,8 +151,10 @@
   {% endfor %}
 </ul>
 {% if not prices|selectattr('price_usd')|list and prices[0].access_model != 'free' %}<p class="notice notice-error">There is no dollar price, so customers abroad can't buy {{ noun }}.</p>{% endif %}
+{% if ctype is defined and ctype.bundle and 'price.update' in perms %}<div class="actions">{{ ui.post_button('/items/' ~ item.id ~ '/pricing/stop', 'Stop selling', 'btn-danger', 'Stop selling this bundle? The price is taken away and it is a list of classes again. Past sales and the price history are kept, and people who bought it keep their access.') }}</div>{% endif %}
 {% else %}
-<div class="notice notice-error" role="alert">There is no price yet, so {{ noun }} can't go live.</div>
+{% if ctype is defined and ctype.bundle %}<p class="hint">No price: this is a list of classes to show together. Give it a price to sell it as a bundle. Set each class's part of the money on the Classes tab first.</p>
+{% else %}<div class="notice notice-error" role="alert">There is no price yet, so {{ noun }} can't go live.</div>{% endif %}
 {% endif %}
 
 {% if 'price.update' in perms %}
@@ -166,7 +168,7 @@
     {% if event or access == 'ticket' %}<label><input type="radio" name="access" value="ticket" {% if access == 'ticket' %}checked{% endif %}> Pay to attend (a ticket)</label>{% endif %}
     <label><input type="radio" name="access" value="pay_once" {% if access == 'pay_once' %}checked{% endif %}> Pay once, keep for life</label>
     <label><input type="radio" name="access" value="subscription" {% if access == 'subscription' %}checked{% endif %}> Pay for a period, then renew</label>
-    <label><input type="radio" name="access" value="free" {% if access == 'free' %}checked{% endif %}> Free</label>
+    {% if not (ctype is defined and ctype.bundle) %}<label><input type="radio" name="access" value="free" {% if access == 'free' %}checked{% endif %}> Free</label>{% endif %}
   </fieldset>
   <div class="two-up" data-access-paid {% if access == 'free' %}hidden{% endif %}>
     <div class="field"><label for="price">Price in rupees</label>
@@ -291,15 +293,22 @@
 {%- endmacro %}
 
 {% macro members_tab(item, ctype, read_only=False) -%}
-<h2>{{ ctype.member_noun|capitalize }}s in this {{ ctype.label|lower }}</h2>
+<h2>{{ ctype.member_plural|capitalize }} in this {{ ctype.label|lower }}</h2>
+{% set can_share = ctype.bundle and 'price.update' in perms %}
+{% if ctype.bundle %}<p class="hint">Given a price, this is sold as a bundle: a buyer gets every live class in it. Each class's part of the money is then split by that class's own revenue share. The parts must add up to 100% before it can be sold.</p>
+{% if bundle_priced and bundle_problems and members %}<p class="notice notice-error" role="alert"><strong>Not ready to sell:</strong> {{ bundle_problems|join(' ') }}</p>{% endif %}{% endif %}
 {% if members %}
+{% if can_share %}<form method="post" action="/items/{{ item.id }}/members/shares" id="shares-form">{{ ui.csrf_input() }}</form>{% endif %}
 <table class="table">
-  <thead><tr><th>#</th><th>Title</th><th>Kind</th><th>Status</th>{% if not read_only %}{% if ctype.priced %}<th>Free preview</th>{% endif %}<th>Move</th><th></th>{% endif %}</tr></thead>
+  <thead><tr><th>#</th><th>Title</th><th>Kind</th><th>Status</th>{% if ctype.bundle %}<th>Part of the money</th><th>Price on its own</th>{% endif %}{% if not read_only %}{% if ctype.priced %}<th>Free preview</th>{% endif %}<th>Move</th><th></th>{% endif %}</tr></thead>
   <tbody {% if not read_only and 'programme.update' in perms %}data-reorder{% endif %}>{% for m, member, media in members %}
     <tr><td class="move-num">{{ loop.index }}</td>
       <td><a href="{{ '/media/' if member.kind == 'media' else '/items/' }}{{ member.id }}">{{ member.title }}</a></td>
       <td>{{ label(MEDIA_TYPES, media.media_type) if media else kind_label(member.kind) }}</td>
       <td>{{ ui.item_badge(member) }}</td>
+      {% if ctype.bundle and not is_live(member) %}<td class="muted small">Not live, so not sold</td><td></td>
+      {% elif ctype.bundle %}<td class="nowrap">{% if can_share %}<input form="shares-form" name="share_{{ member.id }}" value="{{ m.share_percent|pct|replace('%', '') if m.share_percent is not none else '' }}" inputmode="decimal" class="part-input" aria-label="Part for {{ member.title }}"> %{% else %}{{ m.share_percent|pct if m.share_percent is not none else 'Not set' }}{% endif %}</td>
+      <td class="small">{{ class_prices.get(member.id, 'No price') }}</td>{% endif %}
       {% if not read_only %}
       {% if ctype.priced %}<td>{% if 'programme.update' in perms %}{{ ui.post_button('/items/' ~ item.id ~ '/members/preview', 'Free preview: on' if m.is_preview else 'Make free preview', 'btn-on' if m.is_preview else 'btn', '', {'member_id': member.id}) }}{% else %}{{ 'Yes' if m.is_preview else '' }}{% endif %}</td>{% endif %}
       <td class="nowrap move-cell">{% if 'programme.update' in perms %}{{ ui.move_buttons('/items/' ~ item.id ~ '/members/move', {'member_id': member.id}) }}{% endif %}</td>
@@ -307,7 +316,10 @@
       {% endif %}
     </tr>
   {% endfor %}</tbody>
+  {% if ctype.bundle %}<tfoot><tr><th colspan="4">Total</th><th>{{ bundle_total|pct }}</th><th colspan="4"></th></tr></tfoot>{% endif %}
 </table>
+{% if can_share %}<div class="actions"><button class="btn-primary" type="submit" form="shares-form">Save the parts</button>
+  {{ ui.post_button('/items/' ~ item.id ~ '/members/fill', 'Work out from the class prices', 'btn', 'Set each part from the classes\' own first-purchase prices? You can change them after.') }}</div>{% endif %}
 {% else %}{{ ui.empty('Nothing here yet.') }}{% endif %}
 
 {% if not read_only and 'programme.update' in perms %}

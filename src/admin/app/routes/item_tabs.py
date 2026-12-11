@@ -11,14 +11,14 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
-from app import catalogue, community, content, galleries, items, latest, people, pricing, publishing
+from app import bundles, catalogue, community, content, galleries, items, latest, people, pricing, publishing
 from app import classes as classes_svc
 from app.content import ValidationError
 from app.db import get_db
 from app.forms import Field, parse
 from app.models import Account, Collection, Item, Order, OrderItem, RatingReview
 from app.web import (
-    FormData, int_or_none, not_found, paginate, posted, redirect, require, run,
+    FormData, demand, int_or_none, not_found, paginate, posted, redirect, require, run,
 )
 
 router = APIRouter()
@@ -149,6 +149,8 @@ def publish_blockers(db: Session, item: Item) -> list[str]:
         return [] if items.members(db, item.id) else [f"a {noun}"]
     ctype = items.COLLECTION_TYPES.get(kind)
     missing = []
+    if ctype and ctype.bundle and pricing.fresh_price(db, item.id) is not None and bundles.problems(db, item.id):
+        missing.append("the classes' parts of the bundle adding up to 100%")
     if ctype and ctype.priced and not pricing.has_price(db, item.id):
         missing.append("a price")
     if ctype and ctype.priced and not items.members(db, item.id):
@@ -295,9 +297,14 @@ def members_change(request: Request, item_id: int, action: str, form: FormData =
         "remove": (lambda: items.remove_member(db, item, me, member_id), "Removed. The item itself is kept."),
         "move": (lambda: items.move_member(db, item, me, member_id, form.get("direction") or ""), None),
         "preview": (lambda: items.toggle_preview(db, item, me, member_id), None),
+        "shares": (lambda: bundles.set_shares(db, item, me, form), "Parts saved."),
+        "fill": (lambda: bundles.fill_from_prices(db, item, me), "Parts worked out from the class prices. "
+                 "Change any of them and save."),
     }
     if action not in actions:
         raise not_found("page")
+    if action in ("shares", "fill"):
+        demand(request, "price.update")
     fn, ok = actions[action]
     return run(request, db, _back(db, item, "members"), fn, ok)
 
@@ -308,6 +315,14 @@ def price_save(request: Request, item_id: int, form: FormData = Depends(posted),
     item = _item_or_404(db, item_id)
     return run(request, db, _back(db, item, "pricing"), lambda: pricing.set_price(db, item, me, form),
                "Price saved. The old price is kept in the history.")
+
+
+@router.post("/items/{item_id}/pricing/stop")
+def price_stop(request: Request, item_id: int, form: FormData = Depends(posted),
+               me: Account = Depends(require("price.update")), db: Session = Depends(get_db)):
+    item = _item_or_404(db, item_id)
+    return run(request, db, _back(db, item, "pricing"), lambda: pricing.stop_selling(db, item, me),
+               "No longer sold. It is a list of classes again; the old price is kept in the history.")
 
 
 @router.post("/items/{item_id}/archive")

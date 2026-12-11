@@ -41,6 +41,7 @@ Companion documents: `content-model.md` and `auth-rbac.md` (the reasoning behind
 | `044_programme_tags.sql` | Content | 1 | `dim_level_tag`: a programme's tags, for the site's own search, from the old site's keywords; the old share pictures as `dim_level.share_image_key` |
 | `045_drop_latest_not_dance_classes.sql` | Content | 0 | Latest is for dance classes only: workshops, webinars, other sections' classes and albums are taken out of `cnt_latest` |
 | `046_revenue_rates.sql` | Revenue | 1 | Revenue share in layers: `rev_rate` (site rates, and a guru's own share, each from a date), `rev_split_rule.kind` (the old site's full rules as history, or a class exception), and the percentage each revenue line used. Structure only: `db/revenue_layers.py` moves the old rules onto it once, on the switch day |
+| `047_bundles.sql` | Content, Revenue | 0 | Bundles: a collection of classes with a price. `cnt_membership.share_percent` (each class's part of the money, adding up to 100), and the class and part each bundle revenue line is for (`rev_revenue_line.item_id`, `item_percent`) |
 
 Foreign keys that point at a table created in a later file are added by that later file:
 `eng_events` gets its block and slot keys in `010` and its visit and visitor keys in `013`.

@@ -514,6 +514,9 @@ def gross_for(line: OrderItem, order: Order) -> Decimal:
 def calculate_entry(db: Session, line: OrderItem, order: Order) -> RevenueEntry | None:
     if db.execute(select(RevenueEntry.id).where(RevenueEntry.order_item_id == line.id)).first():
         return None
+    from app import bundles
+    if bundles.is_bundle_kind(db, line.item_id):
+        return _bundle_entry(db, line, order)
     found = resolve(db, line.item_id, line.price_id, order.created_at.date())
     if found is None:
         return None
@@ -526,11 +529,35 @@ def calculate_entry(db: Session, line: OrderItem, order: Order) -> RevenueEntry 
     return entry
 
 
-def write_lines(db: Session, entry: RevenueEntry, parts) -> None:
-    """The entry's lines, each with the percentage it used and where it came from, so it never moves."""
-    for part in split(entry.gross_amount, parts):
-        db.add(RevenueLine(entry_id=entry.id, head_id=part["head"].id, contributor_id=part["contributor_id"],
-                           amount=part["amount"], percent=part["percent"],
+def _bundle_entry(db: Session, line: OrderItem, order: Order) -> RevenueEntry | None:
+    """A bundle sale: one entry, with each class's part split by that class's own share. Nothing is
+    written unless every class can be split, and the parts add up to 100."""
+    from app import bundles
+    if bundles.problems(db, line.item_id):
+        return None
+    gross, on = gross_for(line, order), order.created_at.date()
+    worked = []
+    for item, percent, amount in bundles.portions(db, line.item_id, gross):
+        found = resolve(db, item.id, None, on)
+        if found is None:
+            return None
+        worked.append((item, percent, amount, found[1]))
+    entry = RevenueEntry(order_item_id=line.id, rule_id=None, gross_amount=gross, currency=order.currency,
+                         status="calculated", created_at=datetime.utcnow())
+    db.add(entry)
+    db.flush()
+    for item, percent, amount, parts in worked:
+        write_lines(db, entry, parts, amount, item.id, percent)
+    return entry
+
+
+def write_lines(db: Session, entry: RevenueEntry, parts, gross: Decimal | None = None, item_id: int | None = None,
+                item_percent: Decimal | None = None) -> None:
+    """The entry's lines, each with the percentage it used and where it came from, so it never moves.
+    For a class in a bundle: its amount of the sale, the class, and its part of the bundle."""
+    for part in split(entry.gross_amount if gross is None else gross, parts):
+        db.add(RevenueLine(entry_id=entry.id, item_id=item_id, item_percent=item_percent, head_id=part["head"].id,
+                           contributor_id=part["contributor_id"], amount=part["amount"], percent=part["percent"],
                            rule_line_id=part["line"].id if part["line"] is not None else None,
                            rate_id=part["rate_id"]))
     db.flush()
@@ -570,9 +597,15 @@ def entries_for_lines(db: Session, order_item_ids: list[int]) -> list[tuple[Reve
             select(RevenueLine, DeductionHead, Contributor).join(DeductionHead, DeductionHead.id == RevenueLine.head_id)
             .outerjoin(Contributor, Contributor.id == RevenueLine.contributor_id)
             .where(RevenueLine.entry_id.in_([e.id for e in entries] or [0]))
-            .order_by(DeductionHead.sort_order, RevenueLine.id)).all():
+            .order_by(RevenueLine.item_id, DeductionHead.sort_order, RevenueLine.id)).all():
         lines[row[0].entry_id].append(tuple(row))
     return [(entry, lines[entry.id]) for entry in entries]
+
+
+def class_titles(db: Session, entries: list[tuple[RevenueEntry, list]]) -> dict[int, str]:
+    """The classes named on bundle sales' lines, by id."""
+    ids = {rl.item_id for _, lines in entries for rl, _, _ in lines if rl.item_id}
+    return dict(db.execute(select(Item.id, Item.title).where(Item.id.in_(ids or {0}))).all())
 
 
 def entries_query(contributor_id: int | None = None, item_id: int | None = None, date_from: date | None = None,
@@ -582,8 +615,9 @@ def entries_query(contributor_id: int | None = None, item_id: int | None = None,
     if contributor_id:
         stmt = stmt.where(RevenueEntry.id.in_(select(RevenueLine.entry_id)
                                               .where(RevenueLine.contributor_id == contributor_id)))
-    if item_id:
-        stmt = stmt.where(OrderItem.item_id == item_id)
+    if item_id:  # sold on its own, or as a class in a bundle
+        stmt = stmt.where(or_(OrderItem.item_id == item_id,
+                              RevenueEntry.id.in_(select(RevenueLine.entry_id).where(RevenueLine.item_id == item_id))))
     if date_from:
         stmt = stmt.where(Order.created_at >= datetime.combine(date_from, datetime.min.time()))
     if date_to:
