@@ -10,7 +10,7 @@ from sqlalchemy import create_engine, text
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from migrate_legacy import SEED_ADMINS, Report, ensure_admin_accounts  # noqa: E402
+from seed_admins import SEED_ADMINS, ensure_admin_accounts  # noqa: E402
 
 
 def make_db():
@@ -35,10 +35,9 @@ def test_seed_roles():
 
 def test_seeding_creates_active_admins_and_is_idempotent():
     engine = make_db()
-    rep = Report()
     with engine.begin() as conn:
-        ensure_admin_accounts(conn, SEED_ADMINS, rep)
-        ensure_admin_accounts(conn, SEED_ADMINS, rep)  # second run changes nothing
+        created = ensure_admin_accounts(conn, SEED_ADMINS)
+        created += ensure_admin_accounts(conn, SEED_ADMINS)  # second run changes nothing
         accounts = conn.execute(text("SELECT email, status FROM usr_accounts ORDER BY email")).all()
         roles = conn.execute(text(
             "SELECT COUNT(*) FROM usr_account_roles WHERE role IN ('admin','superadmin') AND revoked_at IS NULL")).scalar()
@@ -49,14 +48,14 @@ def test_seeding_creates_active_admins_and_is_idempotent():
     assert all(a[1] == "active" for a in accounts)
     assert roles == 3
     assert sorted(superadmins) == [("anitha@invis.in",)]
-    assert rep.counts["accounts_seeded"] == 3
+    assert created == 3
 
 
 def test_seeding_reactivates_an_existing_admin_without_duplicating():
     engine = make_db()
     with engine.begin() as conn:
         conn.execute(text("INSERT INTO usr_accounts (email, status) VALUES ('saju@invis.in', 'suspended')"))
-        ensure_admin_accounts(conn, {"saju@invis.in": "admin"}, Report())
+        ensure_admin_accounts(conn, {"saju@invis.in": "admin"})
         status = conn.execute(text("SELECT status FROM usr_accounts WHERE email = 'saju@invis.in'")).scalar()
         count = conn.execute(text("SELECT COUNT(*) FROM usr_accounts")).scalar()
     assert status == "active" and count == 1

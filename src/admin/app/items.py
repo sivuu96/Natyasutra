@@ -142,7 +142,7 @@ def get_collection(db: Session, item_id: int, ckind: str) -> tuple[Item, Collect
 
 _slug_re = re.compile(r"[^a-z0-9]+")
 # A tag's slug keeps letters of any script (Malayalam, Tamil, ...), so two different tags never share
-# one; only spaces and punctuation become hyphens. db/catalogue_review.py makes the same slugs.
+# one; only spaces and punctuation become hyphens. The old-site load made the same slugs.
 _tag_gap = re.compile(r"[\s\-_/\\.,;:!?'\"()\[\]{}|&+*#@%=<>~`^$]+")
 
 
@@ -235,7 +235,7 @@ def set_description(db: Session, item_id: int, text_value: str) -> None:
 
 # ---------- section text ----------
 # An item's long text is one description with headings in it (seventh review, 2026-12-10): the old
-# site's titled sections were added to it by ddl/040_drop_sections_into_description.sql. A person's
+# site's titled sections were added to it by a one-off schema change. A person's
 # biography sections are still separate (people.py) and use this for their rich-text boxes.
 
 def section_text(value: str | None) -> str:

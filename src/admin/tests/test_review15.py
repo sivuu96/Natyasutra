@@ -11,7 +11,7 @@ from sqlalchemy import select
 
 from app import bundles, items, revenue, sales
 from app.content import ValidationError
-from app.models import Entitlement, ItemContributor, Membership, OrderItem, RevenueEntry, RevenueLine
+from app.models import Entitlement, Membership, OrderItem, RevenueEntry, RevenueLine
 from app.pricing import set_price
 from tests.conftest import make_account, make_collection
 from tests.test_review14 import START, _class, _person, _sell, _site_rates, boss, boss_client, heads  # noqa: F401

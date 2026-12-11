@@ -1,4 +1,4 @@
-"""Bundles: a collection of classes with a price (047_bundles.sql, 2026-12-11).
+"""Bundles: a collection of classes with a price (2026-12-11).
 
 Rules:
 - A collection holds classes, from any section. Given a price on its Pricing tab, it is a bundle.

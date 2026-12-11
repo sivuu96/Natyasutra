@@ -1,7 +1,6 @@
 """The eighth review (2026-12-10): quotes from an art form's artists, live classes only on art forms and
 programmes, deleting an artist, deleting a video, track or photo, and the art form texts tidied."""
 
-from pathlib import Path
 
 import pytest
 
@@ -13,7 +12,6 @@ from app.models import (
 from tests.conftest import make_class, make_video
 from tests.test_review3 import admin, client, csrf  # noqa: F401 (admin and client are fixtures)
 
-DDL = Path(__file__).resolve().parents[2] / "db" / "ddl"
 
 
 def _kathak(db, refs) -> DimCategory:
@@ -155,11 +153,3 @@ def test_a_video_can_be_deleted_once_nothing_uses_it(db, refs, admin, client):
 
 
 # ---------- 3. the art form texts ----------
-
-def test_the_art_form_tidy_file_cuts_the_old_boxes_and_makes_bold_titles_headings():
-    sql = (DDL / "041_drop_art_form_leftovers.sql").read_text(encoding="utf-8")
-    for box in ("Banner text", "Mudra", "Quote"):
-        assert f"LOCATE('<h2>{box}</h2>', s.html_text)" in sql
-    assert "'</p><h2>$1</h2><p>'" in sql  # a bold title on its own line becomes a heading
-    assert sql.count("c.kind = 'category'") == 4  # art form pages only
-    assert "DELETE s FROM cnt_content_section" in sql

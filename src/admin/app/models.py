@@ -812,7 +812,7 @@ class Entitlement(Base):
 
 
 class Discount(Base):
-    """One offer: automatic (no code) or coupon (one or more codes). See db/ddl/031_discounts.sql."""
+    """One offer: automatic (no code) or coupon (one or more codes). The txn_discount tables are in db/ddl/000_06_shop.sql."""
     __tablename__ = "txn_discount"
 
     id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
@@ -1252,7 +1252,7 @@ class CmsCtaStyle(Base):
 # ======================================================================
 
 class DimIntentDimension(Base):
-    """The kinds of interest the site tracks, for example dance_form (013_context_intent.sql)."""
+    """The kinds of interest the site tracks, for example dance_form (db/ddl/000_03_visitors.sql)."""
     __tablename__ = "dim_intent_dimension"
 
     id: Mapped[int] = mapped_column(SmallId, primary_key=True, autoincrement=True)

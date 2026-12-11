@@ -12,7 +12,7 @@ this exactly; the rest had their settings changed after the sale):
      to every payee share on the rule.
 Amounts are rounded to the paisa (or cent), half up. Rounding differences stay with the platform.
 
-Where the percentages come from (layers, 2026-12-11; ddl/046_revenue_rates.sql), as they stood on the
+Where the percentages come from (layers, 2026-12-11; rev_rate), as they stood on the
 day of the sale, most specific first:
   1. A class exception (a rule of kind 'exception'): only what differs for that class, such as its
      marketing, or who is paid what share (co-teachers, a special agreement).

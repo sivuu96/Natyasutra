@@ -30,7 +30,7 @@ required reviewer on its GitHub environment.
 | MySQL 8.4 | RDS, private subnets, no public access | Only the app's security group can reach port 3306. TLS required for the app users |
 | Email | Brevo SMTP relay (`smtp-relay.brevo.com:587`, free plan, 300 emails a day) | Sends the 6-digit sign-in codes |
 | DNS | HostGator India (nameservers `dns1`–`dns4.hostgator.in`) | An `A` record per admin host. The domain's mail is Google Workspace (MX records), untouched |
-| Legacy data | Schema `natya_legacy` on the same RDS, used once | Loaded from `studio/existing-app/db.sql`, dropped after checking |
+| Legacy data | Loaded into dev once, December 2026 | The load scripts are in git under the tag `before-squash`. Drop `natya_legacy` if it is still there |
 | Deploys | GitHub Actions → AWS Systems Manager → `deploy.sh` on the instance | No SSH and no stored AWS keys |
 
 ## Before you start
@@ -46,10 +46,9 @@ required reviewer on its GitHub environment.
   use Session Manager. A "default" user with no policies cannot even open CloudShell.
 - **Ignore "Free tier" labels.** The account is older than 12 months, so the free tier does
   not apply. The "Free tier" templates and badges only set defaults.
-- **The legacy dump holds personal data** (emails, a password column, phone numbers,
-  addresses and IP addresses). It is read from the clone in step 5. Drop `natya_legacy`
-  once the load is checked. If the repository is ever made private, the instance needs a
-  read-only deploy key to clone it (step 3).
+- **The old site's data holds personal data** (emails, phone numbers, addresses). It was loaded
+  into dev once; drop any `natya_legacy` copy still on the server. If the repository is ever made
+  private, the instance needs a read-only deploy key to clone it (step 3).
 - **Sign-in codes need an authenticated sender.** For production, authenticate the domain in
   Brevo (step 7) and send from an address on it. A gmail.com sender works for testing but
   is flagged by Brevo ("Freemail domain is not recommended") and may land in spam.
@@ -181,10 +180,8 @@ mysql --ssl-ca=/etc/ssl/certs/rds-global-bundle.pem -h <endpoint> -u admin -p
 
 ```sql
 CREATE DATABASE natyasutra CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
-CREATE DATABASE natya_legacy CHARACTER SET utf8mb4;
 CREATE USER 'natya_migrate'@'%' IDENTIFIED BY '<migrate-password>' REQUIRE SSL;
 GRANT ALL ON natyasutra.* TO 'natya_migrate'@'%';
-GRANT ALL ON natya_legacy.* TO 'natya_migrate'@'%';
 CREATE USER 'natya_app'@'%' IDENTIFIED BY '<app-password>' REQUIRE SSL;
 GRANT SELECT, INSERT, UPDATE, DELETE ON natyasutra.* TO 'natya_app'@'%';
 SELECT user FROM mysql.user WHERE user LIKE 'natya%';
@@ -195,12 +192,11 @@ Why two databases and two users:
 | Name | What it is |
 |---|---|
 | `natyasutra` | The app's database: the tables from `db/ddl` |
-| `natya_legacy` | A temporary copy of the old site's dump, read once by the migration, then dropped |
-| `natya_app` | Used by the running app. Rows only: if the app is compromised, the schema and the legacy data are out of reach |
-| `natya_migrate` | Schema changes and the legacy load. Used by `deploy.sh` and step 5, never by the app |
+| `natya_app` | Used by the running app. Rows only: if the app is compromised, the schema is out of reach |
+| `natya_migrate` | Schema changes. Used by `deploy.sh` and step 5, never by the app |
 | `admin` | The RDS master user. Used only to create the above |
 
-## 5. Settings files, schema and legacy data
+## 5. Settings files and schema
 
 Set the endpoint once per shell:
 
@@ -208,7 +204,7 @@ Set the endpoint once per shell:
 E=<endpoint>
 ```
 
-**Migration settings** (`/etc/natyasutra-migrate.env`, read by `deploy.sh` and the legacy load):
+**Migration settings** (`/etc/natyasutra-migrate.env`, read by `deploy.sh`):
 
 ```bash
 sudo cp /opt/natyasutra/src/infra/ec2/migrate.env.example /etc/natyasutra-migrate.env
@@ -217,71 +213,23 @@ sudo sed -i "s/CHANGE_ME/$P/; s/your-db\.xxxxxxxx\.eu-west-1\.rds\.amazonaws\.co
 sudo chown natya:natya /etc/natyasutra-migrate.env && sudo chmod 600 /etc/natyasutra-migrate.env && sudo grep -c "$E" /etc/natyasutra-migrate.env
 ```
 
-The last line prints `2` (both URLs). Then the schema, the dump and the migration:
+The last line prints `1`. Then the schema and the staff admins:
 
 ```bash
 sudo -u natya bash -c 'set -a; . /etc/natyasutra-migrate.env; set +a; cd /opt/natyasutra/src; DATABASE_URL="$MIGRATE_DATABASE_URL" admin/.venv/bin/python db/migrate.py'
-mysql --ssl-ca=/etc/ssl/certs/rds-global-bundle.pem -h "$E" -u natya_migrate -p natya_legacy < /opt/natyasutra/studio/existing-app/db.sql
-sudo -u natya bash -c 'set -a; . /etc/natyasutra-migrate.env; set +a; cd /opt/natyasutra/src; DATABASE_URL="$MIGRATE_DATABASE_URL" admin/.venv/bin/python db/migrate_legacy.py --report /home/natya/migration-report.json'
+sudo -u natya bash -c 'set -a; . /etc/natyasutra-migrate.env; set +a; cd /opt/natyasutra/src; DATABASE_URL="$MIGRATE_DATABASE_URL" admin/.venv/bin/python db/seed_admins.py'
 ```
 
-Expected output on dev: `Applied: 001_auth.sql, 002_content.sql, 003_seed.sql`, then
-`Done. 9369 rows loaded`, `Excluded: 51  Held: 80  To review: 357`.
-
-- `db/migrate.py` records applied files in `schema_migrations`; re-running skips them. MySQL
-  commits each `CREATE TABLE` at once, so if a file fails halfway, drop the tables it created
-  before running it again.
-- The legacy load refuses to run if the target already holds migrated accounts, and runs in
-  one transaction: a failure leaves nothing behind.
-- The legacy load is the only step that creates admin accounts: the `tb_admin` superadmin and
-  the staff in `SEED_ADMINS` in `db/migrate_legacy.py`. Without it, add the first superadmin
-  with SQL (a `usr_accounts` row with `status = 'active'`, then a `usr_account_roles` row with
-  `role = 'superadmin'`).
-- The second load, `db/migrate_legacy_rest.py`, loads the rest of the dump (music, galleries,
-  products, projects, free classes, profiles, countries and states, dance-form pages, item images
-  and videos, coupons, revenue split rules, project payments, reviews, feedback, and the old
-  site's own tables into `cms_archive_*`). It needs `017_media_roles.sql`, so deploy first. Run it
-  after the first load, the same way:
-
-  ```bash
-  sudo -u natya bash -c 'set -a; . /etc/natyasutra-migrate.env; set +a; cd /opt/natyasutra/src; DATABASE_URL="$MIGRATE_DATABASE_URL" admin/.venv/bin/python db/migrate_legacy_rest.py --report /home/natya/migration-report-rest.json'
-  ```
-
-  Expected output: `Done. 34312 rows loaded`, `Excluded: 1403  Held: 7  To review: 81`. It
-  takes a few minutes. It also refuses to run twice and runs in one transaction.
-  Without a shell on the instance, use `.github/workflows/legacy-load.yml`: set the first line of
-  `src/infra/ec2/legacy-load.request` to `load` and push it to the branch (v1 for dev, main for
-  production). After that push is deployed, the deploy workflow runs the same command through
-  Systems Manager with the deploy role. Its log shows
-  only totals, because the repository is public; any error stays in `/home/natya/migration-rest.log`.
-- A database loaded before the video-audio fix (dev, 2026-12-05) has its audio on videos without
-  file names. `db/repair_video_audio.py` fills them in (about 10,300 rows; a second run changes
-  nothing). Run it like the load, or with `repair-video-audio` as the first line of the request file.
-- A database loaded before the class-teacher fix (dev, 2026-12-05) has most classes without a main
-  teacher: the old site kept the teacher in `tb_programme_artist`, and the load filed those as
-  co-teachers. `db/repair_class_teachers.py` promotes them (137 classes), and matches free
-  classes' typed teacher names that are lists or near spellings. A second run changes nothing.
-  Request file action: `repair-class-teachers`.
-- A database loaded before class sections (dev, 2026-12-06) has no class in a section, no
-  workshops, workshops without dates and free albums with no price. After the deploy has applied
-  `018_class_sections.sql`, `db/repair_class_sections.py` fixes all of it (rules in
-  `db/class_sections.py`; a second run changes nothing). Request file action: `repair-class-sections`.
-- A database loaded before the first catalogue review (dev, 2026-12-06) has each class's practice
-  audio on an unrelated video, free classes listed as dance classes, class trailers with no video
-  link, no live dates, every Gita Govinda sub-page as its own article and an empty Latest list. After the
-  deploy has applied `020_catalogue_review.sql` and `021_second_review.sql`, `db/repair_catalogue_review.py` fixes it (rules in
-  `db/catalogue_review.py`; a second run changes nothing). Request file action: `repair-catalogue-review`.
-- To change a staff member's role when nobody can sign in as a superadmin, edit `SEED_ADMINS` in
-  `db/migrate_legacy.py` and request `seed-admins` (runs `db/seed_admins.py`). It adds missing
-  accounts and roles and never takes a role away; to remove one, use `/admins`.
-- Read `/home/natya/migration-report.json` before go-live: every excluded, held and
-  to-review row. The business decisions behind those lists are in
-  `studio/docs/content-model.md`. Then drop the legacy copy, which holds personal data, and
-  remove `LEGACY_DATABASE_URL` from `/etc/natyasutra-migrate.env`:
-
-  ```sql
-  DROP DATABASE natya_legacy;
-  ```
+- On an empty database `db/migrate.py` applies the baseline (`000_*.sql`) and any later files.
+  It records applied files in `schema_migrations`; re-running skips them. MySQL commits each
+  `CREATE TABLE` at once, so if a file fails halfway, drop the tables it created before running it
+  again. On a database built from the older files (dev) it records the baseline as applied without
+  running it.
+- `db/seed_admins.py` gives the staff in `SEED_ADMINS` their accounts and roles. It adds missing
+  accounts and roles and never takes a role away; to remove one, use `/admins`. Edit `SEED_ADMINS`
+  and run it again to change a role when nobody can sign in as a superadmin.
+- The old site's data is in dev already: it was loaded once, in December 2026, by scripts that are
+  now in git under the tag `before-squash`. The dev database is the one that goes live.
 
 **App settings** (`/etc/natyasutra-admin.env`, the only file the app loads). This fills in the
 database URL and a new `SECRET_KEY`; the Brevo lines are filled in at step 7:
@@ -349,7 +297,7 @@ The app sends by **SMTP**, not with a Brevo API key.
    ```
 
    This prints `0` and `active`.
-4. Sign in at `https://<host>/login` with a superadmin's address (from the legacy load). The
+4. Sign in at `https://<host>/login` with a superadmin's address (from `db/seed_admins.py`). The
    code arrives by email and is valid for 10 minutes. Then open **Who can sign in** to add
    others, and keep at least two superadmins. If no email arrives:
    `sudo journalctl -u natyasutra-admin -n 30 --no-pager`.
@@ -398,25 +346,9 @@ picture fields take links only.
 
    Then the Images tab of a class shows **Upload from this computer**.
 
-**The old site's pictures** are recorded under `legacy/…` but are still only on the old server.
-Copy them once with `db/copy_legacy_files.py`. It reads the zip of the old site's `uploads`
-folder as it is, gives each picture the key of its exact old file (the old site kept a class's
-cover, share and home pictures in separate folders under the same name), and copies them with
-their web sizes:
-
-1. S3 console, the media bucket, Upload the zip as `transfer/uploads.zip`.
-2. On the instance, fetch it (the role can read the bucket):
-
-   ```bash
-   /opt/natyasutra/src/admin/.venv/bin/python -c "import boto3; boto3.client('s3', region_name='ap-southeast-1').download_file('BUCKET_NAME', 'transfer/uploads.zip', '/tmp/uploads.zip')"
-   ```
-
-3. A dry run, then the copy, as in the script's docstring (`--folder /tmp/uploads.zip`). The
-   report lists the records whose file the old site no longer has (`missing`), and a few
-   pictures whose old folder was a best guess (`check_by_eye`).
-4. Delete `transfer/uploads.zip` in the console, and `/tmp/uploads.zip` on the instance.
-
-It copies pictures only, unless `--all`.
+**The old site's pictures** sit in the bucket under `legacy/…`, each with its web sizes. They were
+copied once from the old site's `uploads` folder by a script that is now in git under the tag
+`before-squash`.
 
 ## Looking at the database
 
@@ -601,14 +533,14 @@ authenticated domain (step 7) before production.
 | `/opt/natyasutra` | Git clone, checked out at the deployed commit (detached) | `natya` |
 | `/opt/natyasutra/src/admin/.venv` | Python 3.12 venv with `requirements.txt` | `natya` |
 | `/etc/natyasutra-admin.env` | App settings: `natya_app` URL, `SECRET_KEY`, Brevo SMTP, sender | `natya`, `600` |
-| `/etc/natyasutra-migrate.env` | `natya_migrate` URL (and `LEGACY_DATABASE_URL` until removed) | `natya`, `600` |
+| `/etc/natyasutra-migrate.env` | `natya_migrate` URL | `natya`, `600` |
 | `/etc/ssl/certs/rds-global-bundle.pem` | RDS CA bundle, used for TLS to the database | `root` |
 | `/etc/systemd/system/natyasutra-admin.service` | The app: uvicorn on `127.0.0.1:8000` as `natya`, read-only filesystem, restarts on failure | `root` |
 | `/etc/nginx/sites-enabled/natyasutra-admin` | Link to `sites-available/natyasutra-admin`: HTTP→HTTPS, TLS, security headers, `/login` limited to 10 a minute per address (burst 5, then 429), `/static` served directly | `root` |
 | `/etc/letsencrypt/live/<host>/` | Certificate and key; `certbot.timer` renews them | `root` |
 | `/etc/sudoers.d/natya` | Lets `natya` restart the service and read its status, nothing else | `root`, `440` |
 | `/swapfile` | 2 GiB swap, in `/etc/fstab` | `root`, `600` |
-| `/home/natya/migration-report.json` | The legacy load's report | `natya` |
+| `/home/natya/migration-report*.json` | The old-site loads' reports, kept from December 2026 | `natya` |
 | `natya` | System user, no login shell, runs the app and deployments | |
 | `ssm-user` | Created by Session Manager for interactive shells; has sudo | |
 
@@ -857,6 +789,6 @@ Also check:
 ## Backups and recovery
 
 - RDS automated backups: 14 days in production. Test a restore once before go-live.
-- The legacy migration is a one-off. If it has to be redone, restore an empty database first.
+- The old-site load was done once, in December 2026; its scripts are in git under the tag `before-squash`.
 - The instance holds no data: rebuilding it means steps 3 and 5 to 7 (the settings files need
   the passwords from the password manager), with the same database.

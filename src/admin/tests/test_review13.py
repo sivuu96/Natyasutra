@@ -3,7 +3,6 @@ only, tags and the share picture in the "Search engines and sharing" box, progra
 column on Programmes, and People after the class sections in the sidebar."""
 
 import re
-from pathlib import Path
 
 import pytest
 
@@ -14,7 +13,6 @@ from tests.conftest import make_class
 from tests.test_review3 import admin, client, csrf  # noqa: F401 (admin and client are fixtures)
 from tests.test_review12 import _kathak
 
-DDL = Path(__file__).resolve().parents[2] / "db" / "ddl"
 
 
 def _seo_box(html: str) -> str:
@@ -80,9 +78,6 @@ def test_only_dance_classes_have_the_latest_box_and_the_filter_lists_the_newest_
     assert [t for t in shown if t in listed] == shown[2:]  # the newest 3
 
 
-def test_the_045_file_unticks_everything_but_dance_classes():
-    sql = (DDL / "045_drop_latest_not_dance_classes.sql").read_text(encoding="utf-8")
-    assert "c.format <> 'class'" in sql and "a.code <> 'dance'" in sql and sql.count("DELETE") == 2
 
 
 # ---------- 3. tags and the share picture in the search engines box ----------
@@ -135,11 +130,6 @@ def test_a_programme_has_tags_and_the_list_has_no_web_address(db, refs, admin, c
     assert re.findall(r"<th>([^<]*)</th>", listing) == ["Order", "Programme", "Live classes"]
 
 
-def test_the_044_file_tags_programmes_and_sets_their_share_pictures_once():
-    sql = (DDL / "044_programme_tags.sql").read_text(encoding="utf-8")
-    assert "CREATE TABLE dim_level_tag" in sql
-    assert sql.count("INSERT INTO dim_level_tag") == 9 and "NOT EXISTS" in sql
-    assert "'legacy/level/beginners.jpg'" in sql and "share_image_key IS NULL" in sql
 
 
 # ---------- 5. People after the class sections ----------

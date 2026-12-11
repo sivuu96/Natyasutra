@@ -2,10 +2,8 @@
 tracks, lessons and trailers, the class thumbnail, a class's two categories, tags from the old keywords,
 a Sales tab by period, and the Reviews tab's waiting reviews."""
 
-import sys
 from datetime import date, datetime, timedelta
 from decimal import Decimal
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -18,8 +16,6 @@ from app.routes.item_tabs import sales_period
 from tests.conftest import make_video
 from tests.test_pages import sign_in
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "db"))
-import catalogue_review  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -118,10 +114,7 @@ def test_the_reviews_tab_shows_what_is_waiting(db, world):
     assert "Waiting for approval" in page and "2 reviews, ★ 4.0 on average" in page and "Not rated yet" in page
 
 
-def test_old_keywords_become_tidy_tags():
-    assert catalogue_review.keyword_tags("Kathak,  Kathak Lessons , kathak, ,Guru   Pali Chandra") == [
-        "Kathak", "Kathak Lessons", "Guru Pali Chandra"]
-    assert catalogue_review.keyword_tags(None) == []
+def test_tags_get_tidy_web_addresses():
     assert items.tag_slug("Guru   P. K. Narayanan") == "guru-p-k-narayanan"
     malayalam = "തെയ്യം"  # Theyyam
     assert items.tag_slug(malayalam) == malayalam and items.tag_slug("!!") == "tag"

@@ -4,8 +4,6 @@
 # CI runs first. Then, through AWS Systems Manager (no SSH), the instance runs
 # src/infra/ec2/deploy.sh with the exact commit CI tested, and the public sign-in
 # page is checked. Each environment holds its own AWS role, instance and URL.
-# A push that changes src/infra/ec2/legacy-load.request then runs the legacy load or repair it
-# names (legacy-load.yml), after the deploy, so the instance has the scripts it runs.
 # Setup and the required names: src/infra/ec2/README.md.
 name: Deploy
 
@@ -98,38 +96,3 @@ jobs:
           curl --fail --silent --show-error --output /dev/null --dump-header headers.txt "$URL/login"
           grep -qi '^strict-transport-security:' headers.txt
           echo "The sign-in page answers over HTTPS with HSTS."
-
-  # A change to src/infra/ec2/legacy-load.request in this push asks for a legacy load or repair.
-  # It runs only after the instance has this push's code, which has the scripts it needs.
-  legacy-request:
-    name: Legacy data request?
-    runs-on: ubuntu-latest
-    needs: admin
-    if: github.event_name == 'push'
-    outputs:
-      action: ${{ steps.read.outputs.action }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - id: read
-        env:
-          BEFORE: ${{ github.event.before }}
-        run: |
-          FILE=src/infra/ec2/legacy-load.request
-          if git cat-file -e "$BEFORE^{commit}" 2>/dev/null              && git diff --quiet "$BEFORE" "$GITHUB_SHA" -- "$FILE"; then
-            echo "The request file did not change in this push."
-            exit 0
-          fi
-          ACTION=$(head -n 1 "$FILE" | tr -d '[:space:]')
-          echo "Requested: $ACTION"
-          echo "action=$ACTION" >> "$GITHUB_OUTPUT"
-
-  legacy:
-    name: Legacy data
-    needs: legacy-request
-    if: needs.legacy-request.outputs.action != ''
-    uses: ./.github/workflows/legacy-load.yml
-    with:
-      action: ${{ needs.legacy-request.outputs.action }}
-    secrets: inherit

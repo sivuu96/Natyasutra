@@ -16,7 +16,7 @@ Storage:
 
 Web sizes: the original is kept as uploaded; WIDTHS copies (no wider than the original) are written
 as WebP at <key without extension>/w<width>.webp, so the site can choose one by name.
-The old site's pictures, once copied into the bucket (db/copy_legacy_files.py), sit under legacy/
+The old site's pictures, copied into the bucket once (a script now in git under the tag before-squash), sit under legacy/
 with web sizes made the same way.
 """
 

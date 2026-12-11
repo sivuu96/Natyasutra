@@ -47,7 +47,6 @@ jobs:
     env:
       MYSQL_PWD: root
       MIGRATE_URL: mysql+pymysql://natya_migrate:migrate@127.0.0.1:3306/natyasutra?charset=utf8mb4
-      LEGACY_URL: mysql+pymysql://natya_migrate:migrate@127.0.0.1:3306/natya_legacy?charset=utf8mb4
       APP_URL: mysql+pymysql://natya_app:app@127.0.0.1:3306/natyasutra?charset=utf8mb4
     defaults:
       run:
@@ -66,10 +65,8 @@ jobs:
         run: |
           mysql -h 127.0.0.1 -u root <<'SQL'
           CREATE DATABASE natyasutra CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
-          CREATE DATABASE natya_legacy CHARACTER SET utf8mb4;
           CREATE USER 'natya_migrate'@'%' IDENTIFIED BY 'migrate';
           GRANT ALL ON natyasutra.* TO 'natya_migrate'@'%';
-          GRANT ALL ON natya_legacy.* TO 'natya_migrate'@'%';
           CREATE USER 'natya_app'@'%' IDENTIFIED BY 'app';
           GRANT SELECT, INSERT, UPDATE, DELETE ON natyasutra.* TO 'natya_app'@'%';
           SQL
@@ -87,66 +84,19 @@ jobs:
           fi
           grep -q "CREATE command denied" denied.txt
 
-      - name: Load the legacy dump and migrate it
-        run: |
-          DUMP=../studio/existing-app/db.sql
-          if [ ! -f "$DUMP" ]; then
-            echo "::notice::No legacy dump in the repository, so the legacy load is not tested."
-            exit 0
-          fi
-          mysql -h 127.0.0.1 -u root natya_legacy < "$DUMP"
-          LEGACY_DATABASE_URL="$LEGACY_URL" DATABASE_URL="$MIGRATE_URL" \
-            python db/migrate_legacy.py --report migration-report.json
-          python - <<'PY'
-          import json
-          report = json.load(open("migration-report.json"))
-          print({key: len(value) for key, value in report.items() if isinstance(value, list)})
-          assert sum(report["counts"].values()) > 0, "the legacy load loaded nothing"
-          assert report["counts"].get("page"), "the legacy load loaded no pages"
-          PY
-          # The second load: music, galleries, products, profiles, discounts, revenue rules, reviews.
-          LEGACY_DATABASE_URL="$LEGACY_URL" DATABASE_URL="$MIGRATE_URL" \
-            python db/migrate_legacy_rest.py --report migration-report-rest.json
-          python - <<'PY'
-          import json
-          report = json.load(open("migration-report-rest.json"))
-          print({key: len(value) for key, value in report.items() if isinstance(value, list)})
-          counts = report["counts"]
-          for key in ("album", "track", "split_rule", "discount", "discount_item", "photo_gallery", "product", "contributor_profile",
-                      "country", "dance_form_page", "item_image", "video_trailer", "cms_archive_menu",
-                      "class_teacher_from_links", "class_dance_class", "class_dance_workshop",
-                      "class_culture_class", "album_made_free", "class_audio", "free_class_to_playlist",
-                      "live_date_set", "person_page_published", "trailer_link_moved",
-                      "latest_from_old_site", "programme_address_set", "leftover_hidden",
-                      "person_seo_from_old_site", "programme_seo_from_old_site",
-                      "gallery_order_from_old_site", "gallery_reel_link_from_old_site",
-                      "music_category_address_from_old_site", "music_category_seo_from_old_site",
-                      "people_merged", "dance_artists_from_old_site", "music_artists_from_old_site",
-                      "culture_artists_from_old_site", "veteran_gurus_from_old_site",
-                      "item_tagged_from_keywords", "track_deleted_not_in_album"):
-              assert counts.get(key), f"the second load loaded no {key}"
-          PY
-          # It must refuse to run twice.
-          if LEGACY_DATABASE_URL="$LEGACY_URL" DATABASE_URL="$MIGRATE_URL" \
-               python db/migrate_legacy_rest.py --report again.json 2> again.txt; then
-            echo "::error::the second load ran twice"; exit 1
-          fi
-          grep -q "already run" again.txt
-          # The load already put classes into sections, so the repair finds nothing left to do.
-          LEGACY_DATABASE_URL="$LEGACY_URL" DATABASE_URL="$MIGRATE_URL" python db/repair_class_sections.py | tee sections.txt
-          grep -q "Nothing to change." sections.txt
-          LEGACY_DATABASE_URL="$LEGACY_URL" DATABASE_URL="$MIGRATE_URL" python db/repair_catalogue_review.py | tee review.txt
-          grep -q "Done. Nothing to change." review.txt
-
-      - name: Add a CI superadmin
+      - name: Add a CI superadmin, a class and an article
         run: |
           mysql -h 127.0.0.1 -u root natyasutra <<'SQL'
           INSERT INTO usr_accounts (email, status) VALUES ('ci-admin@example.com', 'active');
           INSERT INTO usr_account_roles (account_id, role) VALUES (LAST_INSERT_ID(), 'superadmin');
           INSERT INTO cnt_item (kind, slug, title, status, visibility)
-            SELECT 'article', 'ci-item', 'CI item', 'draft', 'public' FROM DUAL
-            WHERE NOT EXISTS (SELECT 1 FROM cnt_item);
+            VALUES ('collection', 'ci-class', 'CI class', 'draft', 'public');
+          INSERT INTO cnt_collection (item_id, kind, format, area_id)
+            SELECT LAST_INSERT_ID(), 'programme', 'class', id FROM dim_class_area WHERE code = 'dance';
+          INSERT INTO cnt_item (kind, slug, title, status, visibility)
+            VALUES ('article', 'ci-item', 'CI item', 'draft', 'public');
           SQL
+          DATABASE_URL="$MIGRATE_URL" python db/seed_admins.py
 
       - name: Sign in and edit as the app user
         working-directory: src/admin

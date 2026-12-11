@@ -4,7 +4,6 @@ description with headings (no separate sections), art form tags, and filters on 
 import re
 from datetime import datetime, timedelta
 from decimal import Decimal
-from pathlib import Path
 
 import pytest
 
@@ -14,7 +13,6 @@ from app.models import Collection, DimCategory, Item, Order, OrderItem, Setting
 from tests.conftest import make_class, make_collection
 from tests.test_review3 import admin, client, csrf  # noqa: F401 (admin and client are fixtures)
 
-DDL = Path(__file__).resolve().parents[2] / "db" / "ddl"
 
 
 # ---------- 1. India and abroad on the Sales tab ----------
@@ -98,13 +96,6 @@ def test_there_are_no_separate_sections_any_more(db, refs, admin, client):
     assert client.post(f"/items/{cls.id}/sections/add", data={"csrf_token": csrf(page)}).status_code in (404, 405)
 
 
-def test_the_merge_file_adds_sections_to_the_end_of_the_description():
-    sql = (DDL / "040_drop_sections_into_description.sql").read_text(encoding="utf-8")
-    assert "SET SESSION group_concat_max_len" in sql
-    assert "ORDER BY s.display_order, s.id" in sql  # in their order
-    assert "'&amp;'" in sql and "'&lt;'" in sql  # titles are escaped
-    assert "CONCAT(IFNULL(d.html_text, ''), m.more_text)" in sql  # after the description
-    assert sql.rstrip().endswith("x.code = 'extra';")  # and the sections go
 
 
 # ---------- 5. Art form tags ----------

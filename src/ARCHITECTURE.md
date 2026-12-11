@@ -448,9 +448,8 @@ in `admin` and `superadmin`. What each may do is worked out in [admin/app/perms.
 - A **superadmin** has every permission.
 - An **admin with one or more policies** (`usr_policy_assignments`) has exactly the permissions of
   those policies (`usr_policy_permissions`). Policies are seeded in
-  [db/ddl/006_access_seed.sql](db/ddl/006_access_seed.sql) and
-  [db/ddl/015_admin_permissions.sql](db/ddl/015_admin_permissions.sql): catalogue manager, content
-  editor, finance, support, moderator.
+  [db/ddl/000_11_seed.sql](db/ddl/000_11_seed.sql): catalogue manager, content editor, finance,
+  support, moderator.
 - An **admin with no policy** has every permission that is not sensitive. This keeps the existing
   admins working, and a superadmin narrows someone down by giving them a policy.
 
@@ -473,7 +472,8 @@ Safeguards on `/admins`: you can't remove yourself, and the last superadmin can'
 Roles are revoked by setting `revoked_at`, never deleted, so the history stays.
 
 The admin accounts on dev came from the legacy load: the old site's `tb_admin` superadmin and
-the staff listed in `SEED_ADMINS` in [db/migrate_legacy.py](db/migrate_legacy.py).
+the staff listed in `SEED_ADMINS` in [db/seed_admins.py](db/seed_admins.py), which adds them to
+any database and brings back a role changed later.
 
 ## 7. The database
 
@@ -500,26 +500,20 @@ Prefixes group the tables: `usr_` people and access, `cnt_` content, `dim_` fixe
 
 | File | Tables | Used by the admin app today |
 |---|---|---|
-| [db/ddl/001_auth.sql](db/ddl/001_auth.sql) | `usr_accounts`, `usr_account_roles`, `usr_login_pins`, `log_login_attempts`, `usr_contributors`, `usr_contributor_links`, `log_admin_actions` | Accounts, roles, codes, sign-in log, contributors, admin changes |
-| [db/ddl/002_content.sql](db/ddl/002_content.sql) | `dim_*` (languages, categories, levels, track types, article types, contributor roles, attribute keys, section types), `cnt_item` and its detail tables (`cnt_collection`, `cnt_media`, `cnt_article`, `cnt_membership`, sections, subtitles, media links, contributors, categories, prices, tags, attributes, stats), `log_content_changes` | All of it: Catalogue pages, Settings > Lists |
-| [db/ddl/003_seed.sql](db/ddl/003_seed.sql) | Rows for the fixed lists | Settings > Lists |
-| [db/ddl/004_people.sql](db/ddl/004_people.sql) | Customer profiles, interests, contributor profiles, biographies, social links, dance forms, bank accounts | Customers, Artists |
-| [db/ddl/005_access_control.sql](db/ddl/005_access_control.sql), [006](db/ddl/006_access_seed.sql), [015](db/ddl/015_admin_permissions.sql) | Permissions, policies and who holds them | Admins and policies, every permission check |
-| [db/ddl/007_commerce.sql](db/ddl/007_commerce.sql) | Products, carts, orders and their lines, payments, status history, access (`txn_entitlement`), coupons, delivery addresses, shipments | Products, Orders, Access, Coupons, Shipments, Carts |
-| [db/ddl/008_revenue.sql](db/ddl/008_revenue.sql) | Deduction heads, split rules, revenue per sale, payouts | Revenue, Split rules, Payouts |
-| [db/ddl/009_engagement.sql](db/ddl/009_engagement.sql) | Events, ratings and reviews, feedback, certificates | Reviews, Feedback, Certificates |
-| [db/ddl/010_composer.sql](db/ddl/010_composer.sql), [011](db/ddl/011_composer_seed.sql) | Page zones, layouts, blocks, slots, variants, call-to-action styles | Page blocks |
-| [db/ddl/012_archive.sql](db/ddl/012_archive.sql) | Legacy rows kept for reference | |
-| [db/ddl/013_context_intent.sql](db/ddl/013_context_intent.sql), [014](db/ddl/014_context_seed.sql) | Visitors, visits, learner profiles, learning states, referral sources | Visitors |
-| [db/ddl/016_admin_indexes.sql](db/ddl/016_admin_indexes.sql) | No new tables: indexes on the columns the admin lists sort by (newest first) | Every list page and the sales reports |
-| [db/ddl/017_media_roles.sql](db/ddl/017_media_roles.sql) | No new tables: `cnt_item_media` can also hold a video, a trailer or an extra image | Images tab on every item |
-| [db/ddl/018_class_sections.sql](db/ddl/018_class_sections.sql) | Class sections (`dim_class_area`); a class's section, format (class, workshop, webinar), how a workshop is attended and its venue; category kinds become text | Dance, Music and Culture classes, Workshops, Free, Settings > Lists > Class sections |
-| [db/ddl/020_catalogue_review.sql](db/ddl/020_catalogue_review.sql) | Free video playlists (`cnt_collection.kind = 'video_playlist'`); the wait before buyers can download a class's practice audio (per section, 14 days, and per class); a class's single trailer column goes (a class can have several trailers); "Culture classes" named Culture; teacher and artist pages get a publish state and date | Audio tab, Free, Publish card, Settings > Lists > Class sections |
-| [db/ddl/021_second_review.sql](db/ddl/021_second_review.sql) | Headings and smaller headings in titled sections (`heading_level`); the hand-picked Latest list (`cnt_latest`) | Latest, an article's sections, a class's Latest card |
-| [db/ddl/022_programme_addresses.sql](db/ddl/022_programme_addresses.sql) | A programme's web address (`dim_level.slug`), kept from the old site's listing pages | Programmes |
-| [db/ddl/023_third_review.sql](db/ddl/023_third_review.sql) | Culture renamed Beyond Dance; Latest loses its hand-set order (newest first by `added_at`); search-engine title, description and share picture for gurus and artists and for programmes (whose description becomes long text); the site's fixed pages and their search-engine text (`cnt_site_page`) | Beyond Dance, a class's Latest card, a guru's Profile, Programmes, Site SEO |
-| [db/ddl/024_dance_music_galleries.sql](db/ddl/024_dance_music_galleries.sql) | Galleries split into Photo gallery and Video gallery sections (`photo_gallery`, `video_gallery`) with their order (`cnt_collection.sort_order`); Instagram as a video source; a music category's web address, search-engine text and share picture (`dim_category`); the two gallery pages in `cnt_site_page` | Photo gallery, Video gallery, Music > Categories, Site SEO |
-| [db/ddl/025_artists.sql](db/ddl/025_artists.sql) | Kinds of artist (`usr_contributor_area`: one row per section an artist works in, with their main category and, for dance, their guru level); a person merged into another (`usr_contributors.merged_into_id`); what a section calls its things (`dim_class_area.item_noun`, "series" in Beyond Dance); Music's list named "Music category" | Artists, a class section's list and Add form |
+| [db/ddl/000_01_reference.sql](db/ddl/000_01_reference.sql) | `dim_*`: categories (art forms), levels (programmes), class sections, roles, languages, countries, the visitor-context lists | Settings > Lists, Art forms, Programmes |
+| [db/ddl/000_02_accounts.sql](db/ddl/000_02_accounts.sql) | `usr_accounts`, roles, sign-in codes, customer sessions, permissions, policies, `cfg_setting`, the sign-in and admin action logs | Sign-in, Admins and policies, every permission check, Settings |
+| [db/ddl/000_03_visitors.sql](db/ddl/000_03_visitors.sql) | `ctx_*`: visitors, visits, intent and conversation state | Visitors |
+| [db/ddl/000_04_people.sql](db/ddl/000_04_people.sql) | Contributors and their profiles, links and areas; customer and learner profiles; bank accounts | Artists, Customers |
+| [db/ddl/000_05_content.sql](db/ddl/000_05_content.sql) | `cnt_item` and its detail tables (collections, media, articles, pages, sections, prices, tags, pictures, people, Latest), `prd_product`, `log_content_changes` | All the catalogue pages |
+| [db/ddl/000_06_shop.sql](db/ddl/000_06_shop.sql) | Carts, orders and lines, payments, refunds, access (`txn_entitlement`), discounts, delivery, shipments | Orders, Access, Discounts, Shipments, Carts |
+| [db/ddl/000_07_revenue.sql](db/ddl/000_07_revenue.sql) | Deduction heads, rates, class exceptions and old-site rules, revenue entries and lines, payouts | Revenue, Rates, Class exceptions, Payouts |
+| [db/ddl/000_08_pages.sql](db/ddl/000_08_pages.sql) | Page zones, layouts, blocks, slots, variants, call-to-action styles | Page blocks |
+| [db/ddl/000_09_engagement.sql](db/ddl/000_09_engagement.sql) | Events, ratings and reviews, feedback, certificates | Reviews, Feedback, Certificates |
+| [db/ddl/000_10_archive.sql](db/ddl/000_10_archive.sql) | Old-site rows kept for reference (`cms_archive_*`) | |
+| [db/ddl/000_11_seed.sql](db/ddl/000_11_seed.sql) | The reference rows the site starts with | |
+
+The table-by-table history of the reviews (files `001` to `047`) is in git under the tag
+`before-squash`; `studio/docs/schema-overview.md` says how the baseline was made.
 
 `cnt_item` is the one table every piece of content has a row in (a class or course, a video
 or track, an article, a product), with its kind, slug, title, status
@@ -534,50 +528,26 @@ removing an admin writes a `log_admin_actions` row. Every sign-in step writes a
 ### Schema changes
 
 [db/migrate.py](db/migrate.py) applies the files in `db/ddl/` in name order. Each file is
-recorded in `schema_migrations` when it succeeds, so it never runs twice. To change the schema,
-add a new numbered file (`004_….sql`); never edit a file that has been applied. `deploy.sh`
+recorded in `schema_migrations` when it succeeds, so it never runs twice. The `000_*.sql` files are
+the baseline (2026-12-11): the schema as it stood when the 47 review files were squashed into it by
+[db/tools/make_baseline.py](db/tools/make_baseline.py). A database built from those 47 files is
+recognised and the baseline recorded as applied without running. To change the schema, add a new
+numbered file from `048_….sql`; never edit a file that has been applied. Schema files hold structure
+and reference rows only: a one-off fix to data is a script, run once and then removed. `deploy.sh`
 runs this on every deploy, as `natya_migrate`. MySQL commits each `CREATE TABLE` at once, so a
 file that fails halfway leaves its earlier tables behind: drop them before retrying.
 
-### The legacy migration
+### The legacy migration (done)
 
-Two scripts load the old site's data. Both read `natya_legacy` (the CodeIgniter site's data,
-loaded from `studio/existing-app/db.sql`), apply the rules in [db/legacy_rules.py](db/legacy_rules.py),
-write into `natyasutra` in one transaction, refuse to run twice, and write a report of every
-row they excluded, held or want a person to check. CI runs both on real MySQL on every push.
-
-1. [db/migrate_legacy.py](db/migrate_legacy.py): accounts, contributors, the fixed lists,
-   programmes, videos, the collection, articles and prices. On dev it loaded 9,369 rows (51
-   excluded, 80 held, 357 to review; `/home/natya/migration-report.json`).
-2. [db/migrate_legacy_rest.py](db/migrate_legacy_rest.py): everything else the dump holds. Guru and
-   artist profiles, biographies, links and dance forms; class extra sections, co-teachers, free
-   classes; music albums, tracks, album prices, the audio attached to videos and listening history;
-   photo and video galleries; products; projects; dance-form pages; the images, trailers and videos
-   on every item; countries, states and marital statuses; the profiles of the students in the dump;
-   coupons; revenue deduction heads, split rules and project payments; reviews and feedback; and the
-   old site's own tables (admin users, menu, banner, settings, payments) into `cms_archive_*`.
-   34,312 rows (1,403 excluded, 7 held, 81 to review; `/home/natya/migration-report-rest.json`).
-
-**The dump has no sales.** `tb_purchase_new`, `tb_purchase_items` and `tb_transaction_log` are
-empty, and it holds 3 of the old site's students. So orders, payments, access, revenue per sale,
-sales payouts, carts and certificates stay empty, and 163 of 169 reviews can't load (their
-students aren't there). These need a full export of the old site (open question 1).
-
-**Files are still on the old server.** Images and photos (about 4,080 files), music tracks (568)
-and the audio on videos (about 420) load with storage keys `legacy/<area>/<file name>`; the files
-themselves still have to be copied over (open questions, "Legacy data: action items").
-`db/repair_video_audio.py` fills in the audio keys on a database loaded before they were kept.
-
-**A class's teacher is in `tb_programme_artist`.** `tb_programme.guru_id` is empty on 146 of 184
-classes. The second load makes the first active link the main teacher when a class has none, and
-the rest co-teachers. `db/repair_class_teachers.py` does the same on a database loaded before that.
-
-**Sections, workshops and free albums** come from facts the first loads did not read: the
-`tb_category` tree (dance forms; culture topics under Indian Culture and Nature; workshop kinds
-under NatyaSutraLive), `tb_programme.participating_in` (online, in person, both) with the workshop
-days and typed times, and `tb_music_album.album_type` (f free, p paid; the free mark wins). The rules
-are in `db/class_sections.py`; the second load runs them at its end, and
-`db/repair_class_sections.py` runs them on a database loaded before them.
+The old site's data was loaded into dev in December 2026 by scripts that read its database dump
+and full export, applied the agreed rules, wrote a report of every row excluded, held or to check,
+and refused to run twice: accounts, contributors, the catalogue, music, galleries, pages, products,
+customers, orders, payments, access, revenue splits, payouts, reviews and the old site's own tables
+(into `cms_archive_*`). Repair scripts brought older loads up to later rules, and one switched
+revenue onto the layered rates. Every bit of old data is moved and there will be no more loads, so
+those scripts were removed with the schema squash; they are in git under the tag `before-squash`.
+The dev database is the one that goes live. What the loads decided is recorded in
+`studio/docs/open-questions.md`.
 
 **The sidebar and Home follow Dance and Music (2026-12-07).** NatyaSutra is first Dance and Music, so
 the sidebar (`perms.NAV`) leads with them: Dance (Dance classes, with Art forms and Programmes under it;
@@ -710,7 +680,7 @@ page, the place among its neighbours, and for a top page the collection or proje
 old site's Gita Govinda pages are such a tree: Epic, under the Gita Govinda collection, and 35 pages
 under it, four levels deep, each with its old address (`gita-govinda/epic/<slug>`) as its slug. The
 public site must answer those old addresses with the same pages. (On 6 December they had been folded
-into three long articles; 035_pages.sql and 036_drop_page_copies.sql brought the tree back.)
+into three long articles; two schema files, now in the baseline, brought the tree back.)
 
 **Art forms and programmes.** Every class is filed under an art form and a programme, each managed
 on its own sidebar page (`app/artforms.py`). An art form (Kathak, Odissi...) is a `dim_category` row
@@ -731,9 +701,8 @@ still edited in Settings > Lists > Categories.
 Buyers listen at once and can download from `audio_download_after_days` after buying: the class's
 own number, else its section's (14). The public site enforces the wait from the purchase date.
 
-The first catalogue review (2026-12-06) is applied to the loaded data by `db/catalogue_review.py`:
-the second load runs it at its end, and `db/repair_catalogue_review.py` on a database loaded
-before it. It moves the audio the first loads attached to videos (they read `tb_music.item_type` 1,
+The first catalogue review (2026-12-06) was applied to the loaded data by a script (in git under
+the tag `before-squash`). It moved the audio the first loads attached to videos (they read `tb_music.item_type` 1,
 a programme, as a video), turns the old free classes and the free Culture class "India: Our
 Heritage, Our Pride" into free video playlists, deletes the Neela Varnam draft, sets live dates from
 the old site, publishes the teacher and artist pages that were public, and gives each class trailer
@@ -895,9 +864,10 @@ These are deliberate for dev and worth revisiting for production:
 | [admin/app/db.py](admin/app/db.py) | Database engine and connection pool |
 | [admin/app/templates/](admin/app/templates/) | The pages (Jinja2) |
 | [admin/tests/](admin/tests/) | Tests on SQLite: sign-in, classes, articles, every page, sales, revenue, payouts, permissions, and that the models match the DDL |
-| [db/ddl/](db/ddl/) | The schema, one numbered file per change |
+| [db/ddl/](db/ddl/) | The schema: the baseline (`000_*.sql`), then one numbered file per change |
 | [db/migrate.py](db/migrate.py) | Applies the schema files once each |
-| [db/migrate_legacy.py](db/migrate_legacy.py), [db/legacy_rules.py](db/legacy_rules.py) | The one-off legacy load and its rules |
+| [db/seed_admins.py](db/seed_admins.py) | Gives the staff admins their accounts and roles |
+| [db/tools/make_baseline.py](db/tools/make_baseline.py) | Squashes the schema files into a new baseline |
 | [infra/ec2/](infra/ec2/) | nginx config, systemd unit, env examples, `deploy.sh`, and the build guide |
 | [../.github/workflows/](../.github/workflows/) | `ci.yml` and `deploy.yml` |
 | [../.github/scripts/admin_smoke.py](../.github/scripts/admin_smoke.py) | CI's sign-in and edit test against MySQL |

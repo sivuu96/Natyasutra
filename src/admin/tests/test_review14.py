@@ -1,12 +1,9 @@
 """Revenue share in layers (2026-12-11): site rates, a guru's own share, class exceptions; forward only;
-each sale keeps the percentages it used; the old site's full rules kept as history; and the switch
-script (db/revenue_layers.py)."""
+each sale keeps the percentages it used; the old site's full rules kept as history."""
 
 import re
-import sys
 from datetime import date, timedelta
 from decimal import Decimal
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -16,13 +13,10 @@ from app import mailer, revenue, sales
 from app.content import ValidationError
 from app.main import app
 from app.models import (
-    Collection, Contributor, DeductionHead, ItemContributor, Rate, RevenueEntry, RevenueLine, SplitRule, SplitRuleLine,
+    Contributor, DeductionHead, ItemContributor, Rate, RevenueEntry, SplitRule, SplitRuleLine,
 )
 from app.pricing import set_price
 from tests.conftest import make_account, make_class
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "db"))
-import revenue_layers  # noqa: E402
 
 START = date(2026, 1, 1)
 HEADS = (  # code, stage, pays a person (as on the old site)
@@ -283,7 +277,6 @@ def test_a_class_exception_page(db, refs, boss, heads, boss_client):
     assert "What is left" in page and "The rates" in page
 
 
-# ---------- the switch script ----------
 
 def _full_rule(db, heads, item_id, valid_from, top, payees, platform):
     rule = SplitRule(item_id=item_id, kind="full", valid_from=valid_from, is_active=True)
@@ -297,47 +290,3 @@ def _full_rule(db, heads, item_id, valid_from, top, payees, platform):
     db.add(SplitRuleLine(rule_id=rule.id, head_id=heads["admin_s_revenue"].id, percent=Decimal(platform)))
     db.commit()
     return rule
-
-
-def test_the_switch_script_moves_old_rules_onto_the_layers(db, refs, boss, heads):
-    rama, hari = _person(db, "Rama"), _person(db, "Hari")
-    standard = {"payment_gateway_charge": "5.5", "gst": "18", "marketing_expense": "20"}
-    plain = _class(db, boss, refs, "Plain", teacher=refs["guru"])
-    special = _class(db, boss, refs, "Sita's Voice", teacher=rama)
-    hari1 = _class(db, boss, refs, "Miyawaki", teacher=hari)
-    hari2 = _class(db, boss, refs, "Miyawaki Live", teacher=hari)
-    stale = _class(db, boss, refs, "Old workshop", teacher=refs["guru"])
-    gone = _class(db, boss, refs, "Not live", teacher=refs["guru"], live=False)
-    old = date(2025, 1, 1)
-    _full_rule(db, heads, plain.id, old, standard, {refs["guru"]: "40"}, "60")
-    _full_rule(db, heads, special.id, old, {**standard, "marketing_expense": "0"}, {rama: "75"}, "25")
-    _full_rule(db, heads, hari1.id, old, {**standard, "marketing_expense": "15"}, {hari: "0"}, "100")
-    _full_rule(db, heads, hari2.id, old, standard, {hari: "0"}, "100")
-    _full_rule(db, heads, stale.id, old, {**standard, "payment_gateway_charge": "4"}, {refs["guru"]: "40"}, "60")
-    _full_rule(db, heads, gone.id, old, {**standard, "marketing_expense": "15"}, {refs["guru"]: "40"}, "60")
-    cutover = revenue.today()
-
-    dry = revenue_layers.run(db, cutover, None, apply=False)
-    assert db.execute(select(Rate)).first() is None  # a dry run saves nothing
-    assert len(dry["exceptions"]) == 2
-
-    report = revenue_layers.run(db, cutover, boss, apply=True)
-    assert report["check_failed"] == [] and report["classes_checked"] == 5
-    assert report["site_rates"]["payment_gateway_charge"] == "5.5"
-    assert [o["person"] for o in report["own_shares"]] == ["Hari"]          # 0% on all their classes
-    assert sorted(e["item"] for e in report["exceptions"]) == ["Miyawaki", "Sita's Voice"]
-    assert report["moved_to_site_rates"] == {"payment_gateway_charge 4.000% -> 5.5%": 1}
-    assert report["not_live_classes_to_rates"] == 1 and report["ended_rules"] == 6
-    assert all(r.valid_to == cutover - timedelta(days=1) for r in db.execute(
-        select(SplitRule).where(SplitRule.kind == "full")).scalars())
-    guru_pct = lambda cls: next(p.percent for p in revenue.resolve(db, cls.id, None, cutover)[1]  # noqa: E731
-                                if p.head.code == "guru_s_revenue")
-    assert guru_pct(plain) == 40 and guru_pct(special) == 75 and guru_pct(hari1) == 0 and guru_pct(hari2) == 0
-    assert revenue_layers.run(db, cutover, boss, apply=True)["stopped"].startswith("Rates exist already")
-
-
-def test_the_switch_script_is_a_dry_run_from_the_command_line(db, monkeypatch, capsys):
-    monkeypatch.setattr(sys, "argv", ["revenue_layers.py", "--apply"])
-    monkeypatch.setenv("DATABASE_URL", str(db.get_bind().url))
-    assert revenue_layers.main() == 2  # --apply needs --by
-    assert "--by" in capsys.readouterr().err

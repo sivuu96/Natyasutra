@@ -2,7 +2,7 @@
 
 Only dance classes (section Dance classes, format class) can be in Latest: they are NatyaSutra's
 highlight (ninth review, 2026-12-11). Workshops, webinars, other sections' classes and music albums
-were taken out of it (ddl/045_drop_latest_not_dance_classes.sql).
+were taken out of it then.
 
 "Show in Latest" is a tick box on each one (2026-12-07; it replaced a hand-ordered Latest page). A new
 class, workshop or album starts ticked. The site lists the ticked ones newest first: by when each was
@@ -17,7 +17,7 @@ The site shows at most the newest few that can be shown (cfg_setting latest_max,
 Settings, 2026-12-10). The older ones leave the site on their own but stay ticked, so taking a newer one
 out, or moving an older one to the top, brings it back.
 
-The old site's What's new list (tb_whatsnew_home) was copied in, in its order (db/catalogue_review.py).
+The old site's What's new list (tb_whatsnew_home) was copied in, in its order, by the old-site load.
 """
 
 from __future__ import annotations

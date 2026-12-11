@@ -238,7 +238,7 @@ def grant_access(db: Session, account_id: int, item_id: int, order_item: OrderIt
 
 
 def grant_ticket(db: Session, account_id: int, line: OrderItem) -> Entitlement:
-    """A workshop ticket (028_workshop_tickets.sql): from now, through the workshop, and its recordings for
+    """A workshop ticket (2026-12-09): from now, through the workshop, and its recordings for
     the ticket's period after the workshop ends, or after today if it is bought once the workshop is over.
     Recordings for life: no end."""
     start = now()

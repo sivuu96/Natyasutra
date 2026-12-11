@@ -8,6 +8,8 @@
 - Each foreign key points at a table created in an earlier file, or earlier in the same file.
 - Foreign key names are unique across the whole schema (MySQL requires this).
 - If sqlglot is installed, every statement parses as MySQL.
+- The 000_*.sql files are the baseline (db/tools/make_baseline.py); later files are numbered after the
+  files it replaced, and only the baseline's seed file holds seed rows for the tables it seeds.
 
 Run from src/:  pytest db/tests -q
 """
@@ -107,29 +109,22 @@ def test_orders_carry_tax_on_the_order_and_on_each_line():
     assert "tax_rate_percent" in line and "tax_label" in line
 
 
-def test_dropped_tables_are_not_used_after_their_drop():
-    """032 drops the coupon tables of 007 (031 replaced them with discounts). No later schema file, and no
-    code, may use them, or txn_order.coupon_id."""
-    dropped: dict[str, str] = {}
+RETIRED = {"txn_coupon", "txn_coupon_item", "txn_coupon_account"}   # replaced by discounts (2026-12-09)
+
+
+def test_retired_tables_are_not_used():
+    """The coupon tables were replaced by discounts. No schema file, and no code, may use them, or
+    txn_order.coupon_id."""
     for name, statements in statements_by_file().items():
         for statement in statements:
-            match = DROP.match(statement)
-            if match:
-                dropped[match.group(1)] = name
-    assert {"txn_coupon", "txn_coupon_item", "txn_coupon_account"} <= set(dropped)
-    for name, statements in statements_by_file().items():
-        if name <= max(dropped.values()):
-            continue
-        for statement in statements:
-            for table in dropped:
-                assert not re.search(rf"\b{table}\b", statement), f"{name} uses {table}, dropped earlier"
+            for table in RETIRED:
+                assert not re.search(rf"\b{table}\b", statement), f"{name} uses {table}"
     src = DDL_DIR.parents[1]
     for path in [*src.glob("admin/app/**/*.py"), *src.glob("admin/app/templates/**/*.html"), *src.glob("db/*.py")]:
         code = path.read_text(encoding="utf-8")
-        for table in dropped:
+        for table in RETIRED:
             assert not re.search(rf"\b{table}\b", code), f"{path.relative_to(src)} uses {table}"
-        # legacy_coupon_id is the discount's column; row["coupon_id"] reads the old site's own tables.
-        assert not re.search(r'(?<!legacy_)\bcoupon_id\b(?!["\']\])', code), f"{path.relative_to(src)} uses coupon_id"
+        assert not re.search(r'(?<!legacy_)\bcoupon_id\b', code), f"{path.relative_to(src)} uses coupon_id"
 
 
 def _column_names(statement: str) -> set[str]:
@@ -156,65 +151,86 @@ def test_foreign_key_and_key_columns_exist_in_their_own_table():
                     assert column in columns, f"{name}: {table} uses unknown column {column!r}"
 
 
-def _seed_text(filename: str) -> str:
-    return (DDL_DIR / filename).read_text(encoding="utf-8")
+SEED_FILE = "000_11_seed.sql"
+VALUE = re.compile(r"\s*(NULL|-?\d+(?:\.\d+)?|0x[0-9a-f]+|'(?:[^'\\]|''|\\.)*')\s*(,|\))", re.I)
+
+
+def seed_rows() -> dict[str, list[dict]]:
+    """The baseline's seed rows, by table, as dicts of Python values."""
+    tables: dict[str, list[dict]] = {}
+    for statement in split_statements((DDL_DIR / SEED_FILE).read_text(encoding="utf-8")):
+        statement = statement.rstrip().rstrip(";")   # the file's last statement keeps its ';'
+        head = re.match(r"INSERT INTO (\w+) \(([^)]*)\) VALUES\s*", statement)
+        assert head, f"{SEED_FILE}: {statement[:60]!r} is not a plain INSERT"
+        columns = [c.strip() for c in head.group(2).split(",")]
+        rows, at = [], head.end()
+        while at < len(statement):
+            assert statement[at] == "(", statement[at:at + 60]
+            at += 1
+            values = []
+            while True:
+                match = VALUE.match(statement, at)
+                assert match, f"{SEED_FILE}: can't read a value at {statement[at:at + 60]!r}"
+                raw = match.group(1)
+                if raw.upper() == "NULL":
+                    values.append(None)
+                elif raw.startswith("'"):
+                    values.append(re.sub(r"\\(.)", lambda m: {"n": "\n"}.get(m.group(1), m.group(1)),
+                                         raw[1:-1].replace("''", "'")))
+                else:
+                    values.append(raw)
+                at = match.end()
+                if match.group(2) == ")":
+                    break
+            rows.append(dict(zip(columns, values)))
+            at = len(statement) if statement[at:].strip() == "" else statement.index("(", at)
+        tables[head.group(1)] = rows
+    return tables
 
 
 def test_composer_seed_references_only_zones_layouts_and_blocks_that_exist():
-    seed = _seed_text("011_composer_seed.sql")
-    no_aliases = re.sub(r"\s+AS\s+\w+", "", seed)  # the first row of each seed names its columns
-    zone_part = no_aliases.split("INSERT IGNORE INTO cms_zone", 1)[1].split("INSERT IGNORE INTO cms_layout", 1)[0]
-    zones = set(re.findall(r"\(\s*'([a-z_]+)',\s*'", zone_part))
-    layout_part = no_aliases.split("INSERT IGNORE INTO cms_layout", 1)[1].split("INSERT IGNORE INTO cms_cta_style", 1)[0]
-    layouts = set(re.findall(r"\(\s*'([a-z_]+)',\s*'[A-Z]", layout_part))
-    block_part = no_aliases.split("INSERT IGNORE INTO cms_block (", 1)[1].split("INSERT IGNORE INTO cms_block_slot", 1)[0]
-    block_rows = re.findall(r"SELECT '([a-z_]+)',\s*'[^']*',\s*'[^']*',\s*'([a-z_]+)',\s*(JSON_ARRAY\([^)]*\)|NULL)", block_part)
-    assert len(zones) == 7 and len(layouts) == 8, (zones, layouts)
-    assert len(block_rows) == 12, f"expected 12 core blocks, found {len(block_rows)}"
-    for slug, layout, zone_json in block_rows:
-        assert layout in layouts, f"block {slug} uses unknown layout {layout}"
-        for zone in re.findall(r"'([a-z_]+)'", zone_json):
-            assert zone in zones, f"block {slug} uses unknown zone {zone}"
-    slugs = {row[0] for row in block_rows}
-    slot_part = no_aliases.split("INSERT IGNORE INTO cms_block_slot", 1)[1].split("INSERT IGNORE INTO cms_block_variant", 1)[0]
-    for block in set(re.findall(r"SELECT '([a-z_]+)', '", slot_part)):
-        assert block in slugs, f"slots are seeded for unknown block {block}"
+    seed = seed_rows()
+    zones = {r["code"] for r in seed["cms_zone"]}
+    layouts = {r["id"]: r["code"] for r in seed["cms_layout"]}
+    blocks = {r["id"]: r for r in seed["cms_block"]}
+    assert len(zones) == 7 and len(layouts) == 8 and len(blocks) == 12
+    for block in blocks.values():
+        assert block["layout_id"] in layouts, f"block {block['slug']} uses an unknown layout"
+        for zone in re.findall(r'"([a-z_]+)"', block["suited_zones"] or ""):
+            assert zone in zones, f"block {block['slug']} uses unknown zone {zone}"
+    for slot in seed["cms_block_slot"]:
+        assert slot["block_id"] in blocks, f"slot {slot['slug']} is for an unknown block"
 
 
 def test_cta_styles_cover_the_five_levels_once():
-    seed = _seed_text("011_composer_seed.sql")
-    levels = re.findall(r"\('(?:ghost|inline|primary|sticky|floating)',\s*'[^']*',\s*(\d),", seed)
-    assert sorted(levels) == ["1", "2", "3", "4", "5"]
+    assert sorted(r["aggressiveness"] for r in seed_rows()["cms_cta_style"]) == ["1", "2", "3", "4", "5"]
 
 
-def test_archive_ddl_matches_its_generator_and_drops_secrets():
-    """012_archive.sql is generated. If the dump or the generator changes, regenerate it."""
-    dump = Path(__file__).resolve().parents[3] / "studio" / "existing-app" / "db.sql"
-    if not dump.exists():
-        pytest.skip("the legacy dump is not in the repository")
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-    import make_archive_ddl
-
-    expected = make_archive_ddl.render(dump.read_text(encoding="utf-8", errors="replace"))
-    actual = (DDL_DIR / "012_archive.sql").read_text(encoding="utf-8")
-    assert actual == expected, "012_archive.sql is out of date. Run db/tools/make_archive_ddl.py"
-    body = "\n".join(line for line in actual.splitlines() if not line.startswith("--"))
+def test_archive_tables_keep_no_secrets():
+    body = "\n".join(line for line in (DDL_DIR / "000_10_archive.sql").read_text(encoding="utf-8").splitlines()
+                     if not line.startswith("--"))
+    assert "CREATE TABLE cms_archive_admin" in body
     assert "password" not in body.lower(), "the archive must not keep password columns"
     assert not re.search(r"\b\w*_ip\b", body), "the archive must not keep IP address columns"
-    assert "DOUBLE" not in body, "money columns must be DECIMAL, not floating point"
+    assert "double" not in body.lower(), "money columns must be DECIMAL, not floating point"
 
 
 def test_context_seed_has_the_full_lists_from_the_pdf():
-    seed = _seed_text("014_context_seed.sql")
-
-    def block(table: str) -> str:
-        return seed.split(f"INSERT IGNORE INTO {table}", 1)[1].split("INSERT IGNORE", 1)[0]
-
-    assert re.findall(r"^\s*\((\d), '", block("dim_learning_state"), re.M) == ["1", "2", "3", "4", "5", "6"]
-    assert len(re.findall(r"^\s*\('[a-z-]+',\s*'[A-Z]", block("dim_experience"), re.M)) == 6
-    assert len(re.findall(r"^\s*\('[a-z_]+',\s*'[A-Z]", block("dim_conversion_trigger"), re.M)) == 6
-    dimensions = re.findall(r"^\s*\('([a-z_]+)',\s*'[A-Z]", block("dim_intent_dimension"), re.M)
+    seed = seed_rows()
+    assert [r["state_no"] for r in seed["dim_learning_state"]] == ["1", "2", "3", "4", "5", "6"]
+    assert len(seed["dim_experience"]) == 6 and len(seed["dim_conversion_trigger"]) == 6
+    dimensions = [r["code"] for r in seed["dim_intent_dimension"]]
     assert "experience" in dimensions and "journey_step" in dimensions and len(dimensions) == 10
+
+
+def test_the_baseline_is_complete_and_later_files_come_after_it():
+    from migrate import BASELINE_PREFIX, SQUASHED_UP_TO
+    names = [path.name for path in FILES]
+    baseline = [n for n in names if n.startswith(BASELINE_PREFIX)]
+    assert baseline[-1] == SEED_FILE and names[:len(baseline)] == baseline
+    for name in names[len(baseline):]:
+        assert name > SQUASHED_UP_TO, f"{name}: new files are numbered after {SQUASHED_UP_TO}"
+    assert set(seed_rows()) >= {"usr_permissions", "usr_policies", "usr_policy_permissions", "cms_zone"}
 
 
 def test_there_is_no_second_signal_table_and_no_journey_step_table():
@@ -236,15 +252,11 @@ def test_no_statement_contains_an_accidental_bind_parameter():
 
 
 def test_no_one_signs_in_with_a_password():
-    """Customers sign in like admins, with a one-time code sent to their email (decided 2026-12-10). 034 drops the
-    always-empty usr_accounts.password_hash and the password_reset.initiate permission; nothing may bring them back."""
-    statements = statements_by_file()
-    assert any("DROP COLUMN password_hash" in s for s in statements["034_drop_passwords.sql"])
-    for name, file_statements in statements.items():
-        if name <= "034_drop_passwords.sql":
-            continue
+    """Customers sign in like admins, with a one-time code sent to their email (decided 2026-12-10). There is
+    no password column or password permission, and nothing may bring them back."""
+    for name, file_statements in statements_by_file().items():
         for statement in file_statements:
-            assert "password" not in statement.lower(), f"{name} brings passwords back"
+            assert "password" not in statement.lower(), f"{name} has passwords"
     src = DDL_DIR.parents[1]
     for path in [*src.glob("admin/app/**/*.py"), *src.glob("admin/app/templates/**/*.html")]:
         code = path.read_text(encoding="utf-8")

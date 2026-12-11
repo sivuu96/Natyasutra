@@ -235,7 +235,7 @@ def test_permission_codes_match_the_seeded_list():
     seeded, sensitive = set(), {}
     for path in sorted(ddl.glob("*.sql")):  # in order, so a later file's change wins
         text = path.read_text(encoding="utf-8")
-        for code, flag in re.findall(r"\('([a-z_]+\.[a-z_]+)',\s*'[a-z_]+',\s*'[a-z_]+',\s*([01])", text):
+        for code, flag in re.findall(r"\((?:\d+,\s*)?'([a-z_]+\.[a-z_]+)',\s*'[a-z_]+',\s*'[a-z_]+',\s*([01])", text):
             seeded.add(code)
             sensitive[code] = flag == "1"
         for flag, code in re.findall(r"SET is_sensitive = ([01]) WHERE code = '([a-z_.]+)'", text):

@@ -7,7 +7,7 @@ Rules:
   overseas customers can't buy the item.
 - Access lasts for life ("pay once"), or for a number of days, months or years ("pay for a period").
 - A workshop or webinar can be sold as a ticket ("pay to attend"): its live sessions, and its
-  recordings for life or for a period after it ends (028_workshop_tickets.sql, 2026-12-09).
+  recordings for life or for a period after it ends (2026-12-09).
 """
 
 from __future__ import annotations
