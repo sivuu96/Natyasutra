@@ -61,6 +61,16 @@ def is_live(item: Item) -> bool:
     return publishing.state(item.status, item.published_from, item.published_to) == "live"
 
 
+def section(db: Session, bundle_id: int):
+    """The class section a bundle is listed in: the one most of its classes are in (None if none)."""
+    from collections import Counter
+    from app.models import DimClassArea
+    found = Counter(db.execute(select(Collection.area_id).join(Membership, Membership.item_id == Collection.item_id)
+                               .where(Membership.collection_item_id == bundle_id,
+                                      Collection.area_id.is_not(None))).scalars())
+    return db.get(DimClassArea, found.most_common(1)[0][0]) if found else None
+
+
 def sold_classes(db: Session, bundle_id: int) -> list[tuple[Membership, Item]]:
     """The classes a buyer gets today: the live ones."""
     return [(m, item) for m, item in classes(db, bundle_id) if is_live(item)]

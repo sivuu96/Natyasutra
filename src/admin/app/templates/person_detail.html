@@ -48,7 +48,7 @@
   {{ ui.fields(profile_fields[:4], profile_values) }}
   <h3>Contact details (private: never shown on the site)</h3>
   <div class="two-up">{{ ui.fields(profile_fields[4:8], profile_values) }}</div>
-  {{ ui.seo_fields(profile_values.get('meta_title'), profile_values.get('meta_description'), profile_values.get('share_image_key') or '') }}
+  {{ ui.seo_fields(profile_values.get('meta_title'), profile_values.get('meta_description'), profile_values.get('share_image_key') or '', tags=tags) }}
   {% if editable %}<div class="actions"><button class="btn-primary" type="submit">Save</button> {{ ui.save_back() }}</div>{% endif %}
 </form>
 <p class="muted">"Can be chosen" means they can be picked as a teacher or credited on new work. Whether their page is on the site (Live) is set on the right.</p>

@@ -75,7 +75,7 @@
   <tbody>
   {% for r in rows %}
     <tr>
-      <td><a href="/classes/{{ r.item.id }}"><strong>{{ r.item.title }}</strong></a></td>
+      <td><a href="{{ r.link }}"><strong>{{ r.item.title }}</strong></a>{% if r.bundle %} <span class="badge badge-bundle" title="A bundle: buyers pay once and get every class in it">Bundle</span>{% endif %}</td>
       {% if workshops %}
       <td>{% if r.collection.starts_at %}{{ r.collection.starts_at|day }}{% if r.collection.ends_at and r.collection.ends_at.date() != r.collection.starts_at.date() %} to {{ r.collection.ends_at|day }}{% endif %}{% else %}—{% endif %}</td>
       {% endif %}
@@ -83,7 +83,7 @@
       {% if not workshops %}<td>{{ r.category or '—' }}</td>{% endif %}
       <td>{{ r.teacher or '—' }}</td>
       {% if not workshops %}<td class="nowrap">{% if r.item.status == 'published' and r.item.published_from %}{{ r.item.published_from|day }}{% elif r.item.status == 'published' %}<span class="muted">Date not known</span>{% else %}<span class="muted">Not live</span>{% endif %}</td>{% endif %}
-      {% if not workshops %}<td>{{ r.video_count }}</td>{% endif %}
+      {% if not workshops %}<td>{% if r.bundle %}{{ r.video_count }} class{{ 'es' if r.video_count != 1 }}{% else %}{{ r.video_count }}{% endif %}</td>{% endif %}
       <td>{{ ui.item_badge(r.item) }}</td>
       {% if not workshops %}<td>{% if r.ready %}<span class="badge badge-ready">Ready</span>{% else %}<span class="muted">Missing: {{ r.missing|join(', ')|lower }}</span>{% endif %}</td>{% endif %}
     </tr>

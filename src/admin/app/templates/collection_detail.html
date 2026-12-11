@@ -5,12 +5,13 @@
 {% block content %}
 {% call ui.back() %}{% if collection.kind == 'video_playlist' %}<p><a href="/free{{ '/' ~ area.code if area else '' }}">&larr; Free {{ area.short_label|lower ~ ' videos' if area else '' }}</a></p>
 {% elif free_album %}<p><a href="/free/albums">&larr; Free music albums</a></p>
+{% elif is_bundle %}<p><a href="{{ '/classes/section/' ~ bundle_section.code if bundle_section else '/classes' }}">&larr; {{ bundle_section.label if bundle_section else 'All classes' }}</a></p>
 {% elif ctype.kind in ('photo_gallery', 'video_gallery') %}<p><a href="{{ ctype.path }}">&larr; {{ ctype.plural }}</a></p>
 {% else %}<p><a href="{{ ctype.path }}">&larr; All {{ ctype.plural|lower }}</a></p>{% endif %}{% endcall %}
 <div class="heading-row">
   <div>
     <h1>{{ item.title }}</h1>
-    <p class="lead">{{ ctype.label }} · {{ ui.item_badge(item) }}{% if owner %} · made by {{ owner.email }}{% endif %}</p>
+    <p class="lead">{% if is_bundle %}<span class="badge badge-bundle">Bundle</span> of {{ bundle_section.short_label|lower ~ ' ' if bundle_section }}classes{% else %}{{ ctype.label }}{% endif %} · {{ ui.item_badge(item) }}{% if owner %} · made by {{ owner.email }}{% endif %}</p>
   </div>
 </div>
 {% set member_label = ctype.member_plural|capitalize if ctype.member_noun != 'item' else 'Contents' %}

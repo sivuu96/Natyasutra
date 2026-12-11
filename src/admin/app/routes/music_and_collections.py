@@ -234,6 +234,11 @@ def _collection_detail(request, db, me, item_id, kinds, tab, q):
         found = bundles.problems(db, item.id)
         checks = [classes_svc.Check("Parts add up to 100%", not found, True,
                                     " ".join(found) + " Set them on the Classes tab." if found else "")]
+    if ctype.bundle and pricing.fresh_price(db, item.id) is not None:
+        # a bundle is listed with its classes: its page belongs to their section (review, 2026-12-12)
+        section = bundles.section(db, item.id)
+        ctx.update(is_bundle=True, bundle_section=section,
+                   nav_here=f"/classes/section/{section.code}" if section else "/classes")
     owner = db.get(Account, item.created_by) if collection.kind == "playlist" and item.created_by else None
     if collection.kind == "video_playlist":
         ctx["sections"] = classes_svc.areas(db, active_only=False)

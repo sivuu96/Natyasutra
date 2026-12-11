@@ -231,14 +231,22 @@ class ClassRow:
     collection: Collection | None = None
     area: str | None = None
     free: bool = False
+    bundle: bool = False  # a priced collection of classes, listed with the classes it sells
+
+    @property
+    def link(self) -> str:
+        return f"/collections/{self.item.id}" if self.bundle else f"/classes/{self.item.id}"
 
 
 def list_classes(db: Session, q: str = "", status: str = "", attention_only: bool = False,
                  limit: int | None = None, category_id: int | None = None, teacher_id: int | None = None,
                  free_only: bool = False, area_id: int | None = None, formats: tuple[str, ...] | None = None,
-                 mode: str = "", when: str = "", latest_only: bool = False) -> list[ClassRow]:
+                 mode: str = "", when: str = "", latest_only: bool = False,
+                 with_bundles: bool = False) -> list[ClassRow]:
     """Classes for a list. area_id: one section (0 means classes in no section). formats: class,
-    workshop, webinar. mode: online, in_person, hybrid. when: upcoming, past, undated."""
+    workshop, webinar. mode: online, in_person, hybrid. when: upcoming, past, undated.
+    with_bundles: also the bundles (priced collections of classes) whose classes are in the section,
+    marked as bundles (review, 2026-12-12: no separate Bundles page)."""
     stmt = (select(Item).join(Collection, Collection.item_id == Item.id)
             .where(Item.kind == "collection", Collection.kind == "programme", Item.deleted_at.is_(None)))
     if area_id == 0:
@@ -279,6 +287,14 @@ def list_classes(db: Session, q: str = "", status: str = "", attention_only: boo
     if limit:
         stmt = stmt.limit(limit)
     items = list(db.execute(stmt).scalars())
+    bundle_set: set[int] = set()
+    if with_bundles and area_id != 0 and not free_only and not latest_only and not mode and not when:
+        bundle_items = _bundles_for_list(db, area_id, q, status, category_id, teacher_id)
+        bundle_set = {b.id for b in bundle_items}
+        if bundle_items:
+            items = sorted(items + bundle_items, key=lambda i: (i.updated_at or datetime.min, i.id), reverse=True)
+            if limit:
+                items = items[:limit]
     facts = class_facts(db, [i.id for i in items])
     categories = dict(db.execute(
         select(ItemCategory.item_id, DimCategory.label).join(DimCategory, DimCategory.id == ItemCategory.category_id)
@@ -289,6 +305,12 @@ def list_classes(db: Session, q: str = "", status: str = "", attention_only: boo
     free = set(db.execute(free_items().where(Price.item_id.in_(ids))).scalars())
     rows = []
     for item in items:
+        if item.id in bundle_set:
+            row = _bundle_row(db, item, f=facts[item.id])
+            if attention_only and (row.ready or item.status == "archived"):
+                continue
+            rows.append(row)
+            continue
         f = facts[item.id]
         collection = collections.get(item.id)
         missing = missing_for_publish(checks_from(f, collection))
@@ -302,12 +324,62 @@ def list_classes(db: Session, q: str = "", status: str = "", attention_only: boo
     return rows
 
 
-def count_attention(db: Session, area_id: int | None = None, formats: tuple[str, ...] | None = None) -> int:
-    return len(list_classes(db, attention_only=True, area_id=area_id, formats=formats))
+def bundle_ids(db: Session, area_id: int | None = None) -> list[int]:
+    """The bundles a class list shows: collections of classes with a price, in the section when one is
+    given (a bundle is in the sections its classes are in)."""
+    stmt = (select(Item.id).join(Collection, Collection.item_id == Item.id)
+            .where(Item.kind == "collection", Collection.kind == "collection", Item.deleted_at.is_(None),
+                   Item.id.in_(select(Price.item_id).where(Price.price_kind == "fresh", Price.is_active.is_(True)))))
+    if area_id:
+        member_class = select(Membership.collection_item_id).join(
+            Collection, Collection.item_id == Membership.item_id).where(Collection.area_id == area_id)
+        stmt = stmt.where(Item.id.in_(member_class))
+    return list(db.execute(stmt).scalars())
+
+
+def _bundles_for_list(db: Session, area_id, q, status, category_id, teacher_id) -> list[Item]:
+    ids = bundle_ids(db, area_id)
+    if not ids:
+        return []
+    stmt = select(Item).where(Item.id.in_(ids))
+    if q.strip():
+        stmt = stmt.where(Item.title.like(f"%{q.strip()}%"))
+    stmt = stmt.where(Item.status == status) if status in STATUS_LABELS else stmt.where(Item.status != "archived")
+    members = select(Membership.collection_item_id)
+    if category_id:  # a bundle's art form and teacher are its classes'
+        stmt = stmt.where(Item.id.in_(members.where(Membership.item_id.in_(
+            select(ItemCategory.item_id).where(ItemCategory.category_id == category_id)))))
+    if teacher_id:
+        stmt = stmt.where(Item.id.in_(members.where(Membership.item_id.in_(
+            select(ItemContributor.item_id).where(ItemContributor.contributor_id == teacher_id)))))
+    return list(db.execute(stmt).scalars())
+
+
+def _bundle_row(db: Session, item: Item, f: Facts) -> ClassRow:
+    """A bundle in a class list: its classes' teachers and art forms, how many classes, and whether it
+    can be sold."""
+    from app import bundles
+    sold = [c for _, c in bundles.sold_classes(db, item.id)]
+    ids = [c.id for c in sold] or [0]
+    teachers = list(dict.fromkeys(db.execute(
+        select(Contributor.display_name).join(ItemContributor, ItemContributor.contributor_id == Contributor.id)
+        .join(DimRole, DimRole.id == ItemContributor.role_id)
+        .where(ItemContributor.item_id.in_(ids), DimRole.code == "primary")).scalars()))
+    forms = list(dict.fromkeys(db.execute(
+        select(DimCategory.label).join(ItemCategory, ItemCategory.category_id == DimCategory.id)
+        .where(ItemCategory.item_id.in_(ids), ItemCategory.is_primary.is_(True))).scalars()))
+    missing = bundles.problems(db, item.id)
+    return ClassRow(item=item, teacher=", ".join(teachers) or None, price=f.price, video_count=len(sold),
+                    ready=not missing, missing=missing, category=", ".join(forms) or None, bundle=True)
+
+
+def count_attention(db: Session, area_id: int | None = None, formats: tuple[str, ...] | None = None,
+                    with_bundles: bool = False) -> int:
+    return len(list_classes(db, attention_only=True, area_id=area_id, formats=formats, with_bundles=with_bundles))
 
 
 def count_by_status(db: Session, area_id: int | None = None,
-                    formats: tuple[str, ...] | None = None) -> dict[str, int]:
+                    formats: tuple[str, ...] | None = None, with_bundles: bool = False) -> dict[str, int]:
     """How many classes a list holds: 'all' (not removed) and 'removed', before any filter."""
     stmt = (select(Item.status == "archived", func.count()).join(Collection, Collection.item_id == Item.id)
             .where(Item.kind == "collection", Collection.kind == "programme", Item.deleted_at.is_(None)))
@@ -318,6 +390,11 @@ def count_by_status(db: Session, area_id: int | None = None,
     if formats:
         stmt = stmt.where(Collection.format.in_(formats))
     counts = {bool(removed): n for removed, n in db.execute(stmt.group_by(Item.status == "archived")).all()}
+    if with_bundles and area_id != 0:
+        for removed, n in db.execute(select(Item.status == "archived", func.count())
+                                     .where(Item.id.in_(bundle_ids(db, area_id) or [0]))
+                                     .group_by(Item.status == "archived")).all():
+            counts[bool(removed)] = counts.get(bool(removed), 0) + n
     return {"all": counts.get(False, 0), "removed": counts.get(True, 0)}
 
 

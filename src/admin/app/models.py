@@ -475,6 +475,14 @@ class LevelTag(Base):
     tag_id: Mapped[int] = mapped_column(Integer, ForeignKey("cnt_tag.id"), primary_key=True)
 
 
+class ContributorTag(Base):
+    """An artist's tags, for the site's own search (review, 2026-12-12)."""
+    __tablename__ = "usr_contributor_tag"
+
+    contributor_id: Mapped[int] = mapped_column(BigId, ForeignKey("usr_contributors.id"), primary_key=True)
+    tag_id: Mapped[int] = mapped_column(Integer, ForeignKey("cnt_tag.id"), primary_key=True)
+
+
 class ItemStats(Base):
     __tablename__ = "cnt_item_stats"
 

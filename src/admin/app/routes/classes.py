@@ -52,7 +52,8 @@ def _class_list(request: Request, db: Session, me: Account, *, heading: str, lea
                                     category_id=int_or_none(category), teacher_id=int_or_none(teacher),
                                     free_only=free == "1", area_id=area_id, formats=formats,
                                     mode=mode if workshops else "", when=when if workshops else "",
-                                    latest_only=latest == "1" and area is not None and area.code == latest_svc.AREA)
+                                    latest_only=latest == "1" and area is not None and area.code == latest_svc.AREA,
+                                    with_bundles=not workshops)
     number = max(1, int_or_none(p) or 1)
     from app.web import Page
     paged = Page(rows=rows[(number - 1) * 50: number * 50], total=len(rows), page=number, per_page=50)
@@ -67,21 +68,22 @@ def _class_list(request: Request, db: Session, me: Account, *, heading: str, lea
     return page(request, "classes_list.html", me=me, rows=paged.rows, paged=paged, heading=heading, lead=lead,
                 base=base, area=area, workshops=workshops, q=q, status=status, attention=attention == "1",
                 needs_attention=(0 if workshops else len(rows) if attention == "1"
-                                 else classes_svc.count_attention(db, area_id, formats)),
+                                 else classes_svc.count_attention(db, area_id, formats, with_bundles=not workshops)),
                 category=category, teacher=teacher, free=free == "1", section=section, mode=mode, when=when,
                 latest=latest == "1", latest_filter=area is not None and area.code == latest_svc.AREA,
                 type=type, sections=classes_svc.areas(db), category_groups=groups,
-                totals=_tab_totals(db, area_id, formats, len(rows), attention == "1", status),
+                totals=_tab_totals(db, area_id, formats, len(rows), attention == "1", status, not workshops),
                 teachers=people.teachers(db, area_id or None), new_link=new_link,
                 new_label="Add a workshop" if workshops else f"Add a {noun}",
                 empty_text=("No workshops match. Try a different search, or add one." if workshops else
                             f"No {nouns} match. Try a different search, or add a new {noun}."))
 
 
-def _tab_totals(db: Session, area_id, formats, shown: int, attention: bool, status: str) -> dict:
+def _tab_totals(db: Session, area_id, formats, shown: int, attention: bool, status: str,
+                with_bundles: bool = False) -> dict:
     """The counts on the All and Removed tabs. The tab being looked at counts what the filters show;
     the other counts everything it would hold."""
-    totals = classes_svc.count_by_status(db, area_id, formats)
+    totals = classes_svc.count_by_status(db, area_id, formats, with_bundles)
     if not attention:
         totals["removed" if status == "archived" else "all"] = shown
     return totals

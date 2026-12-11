@@ -91,6 +91,7 @@ def person_detail(request: Request, person_id: int, tab: str = "profile",
                 LEVEL_AREA=svc.LEVEL_AREA, PRODUCER=svc.PRODUCER, artist_kind=svc.kind_label, SOCIAL_TYPES=svc.SOCIAL_TYPES,
                 bank_ready=bank_key_available(), roles={r.id: r.label for r in items.roles(db)},
                 delete_blockers=svc.delete_blockers(db, person) if tab == "profile" else [],
+                tags=svc.contributor_tags(db, person.id),
                 share=revenue.share_summary(db, person.id) if tab == "bank" else None,
                 today_iso=revenue.today().isoformat(), **detail)
 
@@ -131,7 +132,8 @@ def person_publish(request: Request, person_id: int, form: FormData = Depends(po
 def person_save(request: Request, person_id: int, form: FormData = Depends(posted),
                 me: Account = Depends(require("contributor.update")), db: Session = Depends(get_db)):
     return _person_action(request, db, person_id, "profile", lambda p: svc.save_contributor(
-        db, me, p, parse(svc.contributor_fields(), form), parse(svc.profile_fields(), form)), "Saved.")
+        db, me, p, parse(svc.contributor_fields(), form), parse(svc.profile_fields(), form),
+        form.get("tags") if "tags" in form else None), "Saved.")
 
 
 @router.post("/people/{person_id}/biography/add")

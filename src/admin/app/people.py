@@ -34,7 +34,7 @@ from app import richtext
 from app.content import ValidationError
 from app.forms import Field
 from app.models import (
-    Account, AccountInterest, AccountRole, BankAccount, CertificateDownload, Contributor, ContributorArea, ContributorCategory,
+    Account, AccountInterest, AccountRole, BankAccount, CertificateDownload, Contributor, ContributorArea, ContributorCategory, ContributorTag,
     ContributorDescription, ContributorLink, ContributorProfile, ContributorSocialLink, DimCategory, DimClassArea, DimCountry,
     DimMaritalStatus, DimState, Entitlement, Feedback, Item, ItemContributor, LearnerProfile, LoginAttempt, Order,
     Profile, RatingReview,
@@ -369,13 +369,40 @@ def contributor_detail(db: Session, person: Contributor) -> dict:
     }
 
 
-def save_contributor(db: Session, actor: Account, person: Contributor, details: dict, profile_data: dict) -> None:
+def contributor_tags(db: Session, contributor_id: int) -> str:
+    """An artist's tags as typed in their Tags box."""
+    from app.models import Tag
+    return ", ".join(db.execute(select(Tag.label).join(ContributorTag, ContributorTag.tag_id == Tag.id)
+                                .where(ContributorTag.contributor_id == contributor_id).order_by(Tag.label)).scalars())
+
+
+def set_contributor_tags(db: Session, person: Contributor, typed: str | None) -> tuple[str, str] | None:
+    """Give the artist the tags typed. Returns (before, after) if they changed."""
+    from sqlalchemy import delete
+    from app import items
+    before = contributor_tags(db, person.id)
+    wanted = items.typed_tags(typed)
+    if sorted(wanted) == sorted(t for t in before.split(", ") if t):
+        return None
+    db.execute(delete(ContributorTag).where(ContributorTag.contributor_id == person.id))
+    for label in wanted:
+        db.add(ContributorTag(contributor_id=person.id, tag_id=items.tag_named(db, label).id))
+    db.flush()
+    return before, ", ".join(sorted(wanted))
+
+
+def save_contributor(db: Session, actor: Account, person: Contributor, details: dict, profile_data: dict,
+                     tags: str | None = None) -> None:
     from app.forms import apply
     changed = apply(person, details)
     profile = profile_of(db, person.id)
     if profile not in db:
         db.add(profile)
     changed.update(apply(profile, profile_data))
+    if tags is not None:
+        tag_change = set_contributor_tags(db, person, tags)
+        if tag_change:
+            changed["tags"] = tag_change
     profile.updated_at = datetime.utcnow()
     if changed:
         audit(db, actor, "contributor.update", "contributor", person.id,
