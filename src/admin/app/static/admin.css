@@ -325,6 +325,10 @@ fieldset.stack legend { font-weight: 600; margin-bottom: .4rem; }
    The arrows that would do nothing are hidden: up on the first row, down on the last. */
 [data-reorder] > :first-child .move-up, [data-reorder] > :last-child .move-down { visibility: hidden; }
 .move-btns { display: inline-flex; align-items: center; gap: 0.3rem; }
+/* The arrows are kept for phones and keyboards but stay quiet, so the drag handle leads */
+.move-btns .btn { font-size: 0.9rem; font-weight: 400; padding: 0.25rem 0.55rem; min-width: 2rem;
+  border-width: 1px; border-color: var(--line); color: var(--muted); background: transparent; }
+.move-btns .btn:hover, .move-btns .btn:focus-visible { color: var(--brand); border-color: var(--brand); background: #f5ece3; }
 .drag-handle { cursor: grab; border: 0; background: none; color: var(--muted); font-size: 1.3rem; line-height: 1;
   padding: 0.2rem 0.35rem; border-radius: 4px; touch-action: none; }
 .drag-handle:hover { background: var(--paper); color: var(--ink); }
