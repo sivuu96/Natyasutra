@@ -32,7 +32,7 @@ from sqlalchemy.orm import Session
 from app.content import ValidationError, log_change
 from app.models import (
     Account, Collection, ContentSection, Entitlement, Item, ItemCategory, ItemContributor, ItemMedia, ItemTag,
-    Membership, OrderItem, Price, RatingReview,
+    Media, Membership, OrderItem, Price, RatingReview,
 )
 
 HUNDRED = Decimal("100")
@@ -214,18 +214,29 @@ def grant(db: Session, account_id: int, bundle_id: int, order_item: OrderItem, v
 
 # ---------- selling a class as parts ----------
 
+def _video_links(db: Session, class_id: int) -> set[tuple[str, str]]:
+    """The video links (source and address) of a class's lessons."""
+    return set(db.execute(select(Media.source, Media.external_ref)
+                          .join(Membership, Membership.item_id == Media.item_id)
+                          .where(Membership.collection_item_id == class_id, Media.external_ref.is_not(None))).all())
+
+
 def part_choices(db: Session, whole: Item) -> list[Item]:
-    """Live classes with the same main teacher: the parts a class can be sold as."""
+    """The parts a class can be sold as: live classes with the same main teacher that share some of its
+    videos. Only a class that also exists as smaller classes has two or more; for any other class "Sell as
+    parts" is not shown (2026-12-11: it was made for Intermediate Lessons and its Part I and Part II)."""
     from app.revenue import main_teacher_id
     teacher = main_teacher_id(db, whole.id)
-    if teacher is None:
+    links = _video_links(db, whole.id)
+    if teacher is None or not links:
         return []
     found = db.execute(select(Item).join(Collection, Collection.item_id == Item.id)
                        .join(ItemContributor, ItemContributor.item_id == Item.id)
                        .where(Collection.kind == "programme", Collection.format == "class", Item.id != whole.id,
                               Item.deleted_at.is_(None), ItemContributor.contributor_id == teacher)
                        .distinct().order_by(Item.title)).scalars()
-    return [item for item in found if is_live(item) and main_teacher_id(db, item.id) == teacher]
+    return [item for item in found if is_live(item) and main_teacher_id(db, item.id) == teacher
+            and links & _video_links(db, item.id)]
 
 
 def _owners(db: Session, item_id: int, at: datetime) -> dict[int, datetime | None]:
@@ -260,7 +271,7 @@ def sell_as_parts(db: Session, actor: Account, whole: Item, part_ids: list[int])
     if len(ids) < 2:
         raise ValidationError("Choose at least two classes as the parts.")
     if any(i not in allowed for i in ids):
-        raise ValidationError("Each part must be a live class with the same main teacher.")
+        raise ValidationError("Each part must be a live class with the same main teacher that has some of this class's videos.")
     parts = [allowed[i] for i in ids]
     part_prices = []
     for part in parts:

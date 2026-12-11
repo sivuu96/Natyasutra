@@ -10,9 +10,9 @@ from sqlalchemy import select
 
 from app import bundles, pricing, sales
 from app.content import ValidationError
-from app.models import Collection, Entitlement, ItemContributor, Membership, Price, RatingReview
+from app.models import Collection, Entitlement, ItemContributor, Media, Membership, Price, RatingReview
 from app.pricing import set_price
-from tests.conftest import make_account
+from tests.conftest import make_account, make_video
 from tests.test_review14 import _class, _person, _sell, _site_rates, boss, boss_client, heads  # noqa: F401
 
 
@@ -26,7 +26,20 @@ def course(db, refs, boss, heads):
     part1 = _class(db, boss, refs, "Part I - Intermediate Lessons", guru, price="16000")
     part2 = _class(db, boss, refs, "Part II - Intermediate Lessons", guru, price="16000")
     other = _class(db, boss, refs, "Someone Else's Class", _person(db, "Guru Q"), price="5000")
+    _lessons(db, whole, ["v1", "v2", "v3"])
+    _lessons(db, part1, ["v1"])
+    _lessons(db, part2, ["v2", "v3"])
+    _lessons(db, other, ["v1"])
     return {"guru": guru, "whole": whole, "p1": part1, "p2": part2, "other": other}
+
+
+def _lessons(db, cls, links):
+    """Give a class lessons with these Vimeo links; the same link in two classes is the same video."""
+    for n, link in enumerate(links):
+        video = make_video(db, f"{cls.title} {link}")
+        db.get(Media, video.id).external_ref = f"https://player.vimeo.com/video/{link}"
+        db.add(Membership(collection_item_id=cls.id, item_id=video.id, display_order=n))
+    db.commit()
 
 
 def _access(db, email, item_id):
@@ -36,8 +49,19 @@ def _access(db, email, item_id):
                            .order_by(Entitlement.id)).scalars())
 
 
-def test_the_parts_offered_are_live_classes_with_the_same_teacher(db, boss, course):
+def test_the_parts_offered_are_live_classes_with_the_same_teacher_that_share_its_videos(db, refs, boss, course):
+    unrelated = _class(db, boss, refs, "Another Class By Guru P", course["guru"], price="3000")
+    _lessons(db, unrelated, ["v9"])
     assert [i.id for i in bundles.part_choices(db, course["whole"])] == [course["p1"].id, course["p2"].id]
+    # a part itself shares videos with only the whole class: one choice, so nothing to offer
+    assert [i.id for i in bundles.part_choices(db, course["p1"])] == [course["whole"].id]
+    assert bundles.part_choices(db, unrelated) == []
+
+
+def test_sell_as_parts_is_shown_only_on_a_class_with_parts(db, refs, boss, course, boss_client):
+    unrelated = _class(db, boss, refs, "Another Class By Guru P", course["guru"], price="3000")
+    for item in (unrelated, course["p1"], course["other"]):
+        assert "Sell as parts" not in boss_client.get(f"/classes/{item.id}?tab=more").text
 
 
 def test_the_bundle_takes_the_class_place(db, boss, course):
@@ -91,7 +115,7 @@ def test_people_who_have_the_class_get_every_part_to_the_same_end(db, boss, cour
 def test_what_can_be_sold_as_parts_is_checked(db, refs, boss, course):
     with pytest.raises(ValidationError, match="at least two"):
         bundles.sell_as_parts(db, boss, course["whole"], [course["p1"].id])
-    with pytest.raises(ValidationError, match="same main teacher"):
+    with pytest.raises(ValidationError, match="share|same main teacher"):
         bundles.sell_as_parts(db, boss, course["whole"], [course["p1"].id, course["other"].id])
     unpriced = _class(db, boss, refs, "No Price Yet", course["guru"], price="1000")
     db.execute(Price.__table__.update().where(Price.item_id == unpriced.id).values(is_active=False))
