@@ -12,6 +12,13 @@ Rules:
   new buyers only; a class taken out later stays with the people who already bought it.
 - A class that is not live (removed, or not published yet) is not sold in the bundle and has no part.
 - "Stop selling" takes the price away: the collection is a list of classes again (app/pricing.py).
+
+Selling a class as parts (sell_as_parts): a class that also exists as smaller classes, such as
+Intermediate Lessons and its Part I and Part II, becomes a bundle of those parts. The bundle takes the
+class's name, web address, prices, description, pictures, people, categories and reviews. Everyone who has the
+class now keeps it, and also gets the bundle and every part, to the same end date (a part they already
+have for longer keeps its later end), so they renew the bundle. The class itself is then no longer sold:
+its prices end and it is removed from the site, kept with its sales and history.
 """
 
 from __future__ import annotations
@@ -19,11 +26,14 @@ from __future__ import annotations
 from datetime import datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
 from app.content import ValidationError, log_change
-from app.models import Account, Collection, Entitlement, Item, Membership, OrderItem
+from app.models import (
+    Account, Collection, ContentSection, Entitlement, Item, ItemCategory, ItemContributor, ItemMedia, ItemTag,
+    Membership, OrderItem, Price, RatingReview,
+)
 
 HUNDRED = Decimal("100")
 PLACES = Decimal("0.001")
@@ -146,9 +156,15 @@ def fill_from_prices(db: Session, bundle: Item, actor: Account) -> None:
             raise ValidationError(f"“{item.title}” has no price, so the parts can't be worked out from prices. "
                                   "Type them in instead.")
         prices.append(Decimal(price.price_inr))
-    whole = sum(prices)
     before = _summary(db, bundle.id)
-    for m, item in classes(db, bundle.id):
+    _fill(db, bundle.id, rows, prices)
+    log_change(db, bundle, actor, {"parts": (before, _summary(db, bundle.id))})
+    db.commit()
+
+
+def _fill(db: Session, bundle_id: int, rows, prices: list[Decimal]) -> None:
+    whole = sum(prices)
+    for m, item in classes(db, bundle_id):
         if not is_live(item):
             m.share_percent = None
     left = HUNDRED
@@ -159,8 +175,6 @@ def fill_from_prices(db: Session, bundle: Item, actor: Account) -> None:
             m.share_percent = (price * HUNDRED / whole).quantize(PLACES, rounding=ROUND_HALF_UP)
             left -= m.share_percent
     db.flush()
-    log_change(db, bundle, actor, {"parts": (before, _summary(db, bundle.id))})
-    db.commit()
 
 
 def portions(db: Session, bundle_id: int, gross: Decimal) -> list[tuple[Item, Decimal, Decimal]]:
@@ -196,3 +210,127 @@ def grant(db: Session, account_id: int, bundle_id: int, order_item: OrderItem, v
         db.add(Entitlement(account_id=account_id, item_id=item.id, order_item_id=order_item.id if order_item else None,
                            access_start=start, access_end=end, status="active", created_at=now()))
     return own
+
+
+# ---------- selling a class as parts ----------
+
+def part_choices(db: Session, whole: Item) -> list[Item]:
+    """Live classes with the same main teacher: the parts a class can be sold as."""
+    from app.revenue import main_teacher_id
+    teacher = main_teacher_id(db, whole.id)
+    if teacher is None:
+        return []
+    found = db.execute(select(Item).join(Collection, Collection.item_id == Item.id)
+                       .join(ItemContributor, ItemContributor.item_id == Item.id)
+                       .where(Collection.kind == "programme", Collection.format == "class", Item.id != whole.id,
+                              Item.deleted_at.is_(None), ItemContributor.contributor_id == teacher)
+                       .distinct().order_by(Item.title)).scalars()
+    return [item for item in found if is_live(item) and main_teacher_id(db, item.id) == teacher]
+
+
+def _owners(db: Session, item_id: int, at: datetime) -> dict[int, datetime | None]:
+    """Who has the item now, with their latest end (None: for life)."""
+    ends: dict[int, datetime | None] = {}
+    for e in db.execute(select(Entitlement).where(
+            Entitlement.item_id == item_id, Entitlement.status == "active",
+            or_(Entitlement.access_end.is_(None), Entitlement.access_end > at))).scalars():
+        if e.account_id not in ends:
+            ends[e.account_id] = e.access_end
+        elif ends[e.account_id] is not None and (e.access_end is None or e.access_end > ends[e.account_id]):
+            ends[e.account_id] = e.access_end
+    return ends
+
+
+def sell_as_parts(db: Session, actor: Account, whole: Item, part_ids: list[int]) -> tuple[Item, int]:
+    """Make the bundle of parts that replaces a class. Returns the bundle and how many people were given
+    the parts."""
+    from app import pricing
+    from app.items import unique_slug
+    from app.sales import now
+    collection = db.get(Collection, whole.id)
+    if collection is None or collection.kind != "programme" or collection.format != "class":
+        raise ValidationError("Only a class can be sold as parts.")
+    if whole.status == "archived":
+        raise ValidationError("This class is removed from the site already.")
+    prices = pricing.active_prices(db, whole.id)
+    if not any(p.price_kind == "fresh" for p in prices):
+        raise ValidationError("This class has no price, so there is nothing to sell as parts.")
+    ids = list(dict.fromkeys(part_ids))
+    allowed = {item.id: item for item in part_choices(db, whole)}
+    if len(ids) < 2:
+        raise ValidationError("Choose at least two classes as the parts.")
+    if any(i not in allowed for i in ids):
+        raise ValidationError("Each part must be a live class with the same main teacher.")
+    parts = [allowed[i] for i in ids]
+    part_prices = []
+    for part in parts:
+        fresh = pricing.fresh_price(db, part.id)
+        if fresh is None or Decimal(fresh.price_inr or 0) <= 0:
+            raise ValidationError(f"“{part.title}” has no price. Give each part its own price first.")
+        part_prices.append(Decimal(fresh.price_inr))
+    at = now()
+
+    # the bundle, in the class's place: its web address too
+    slug = whole.slug
+    whole.slug = unique_slug(db, "collection", f"{whole.title} whole class", exclude_id=whole.id)
+    db.flush()
+    bundle = Item(kind="collection", slug=slug, title=whole.title, short_description=whole.short_description,
+                  status=whole.status, visibility=whole.visibility, language_id=whole.language_id,
+                  meta_title=whole.meta_title, meta_description=whole.meta_description,
+                  published_from=at if whole.status == "published" else None,
+                  created_by=actor.id, updated_by=actor.id)
+    db.add(bundle)
+    db.flush()
+    db.add(Collection(item_id=bundle.id, kind="collection"))
+    for section in db.execute(select(ContentSection).where(ContentSection.item_id == whole.id)).scalars().all():
+        db.add(ContentSection(item_id=bundle.id, section_type_id=section.section_type_id, title=section.title,
+                              heading_level=section.heading_level, html_text=section.html_text,
+                              markdown_text=section.markdown_text, display_order=section.display_order))
+    for link in db.execute(select(ItemMedia).where(ItemMedia.item_id == whole.id,
+                                                   ItemMedia.role != "audio")).scalars().all():
+        db.add(ItemMedia(item_id=bundle.id, media_id=link.media_id, role=link.role, display_order=link.display_order))
+    for person in db.execute(select(ItemContributor).where(ItemContributor.item_id == whole.id)).scalars().all():
+        db.add(ItemContributor(item_id=bundle.id, contributor_id=person.contributor_id, role_id=person.role_id,
+                               display_order=person.display_order))
+    for cat in db.execute(select(ItemCategory).where(ItemCategory.item_id == whole.id)).scalars().all():
+        db.add(ItemCategory(item_id=bundle.id, category_id=cat.category_id, is_primary=cat.is_primary))
+    for tag in db.execute(select(ItemTag).where(ItemTag.item_id == whole.id)).scalars().all():
+        db.add(ItemTag(item_id=bundle.id, tag_id=tag.tag_id))
+    reviews = db.execute(update(RatingReview).where(RatingReview.item_id == whole.id)
+                         .values(item_id=bundle.id)).rowcount
+    for position, part in enumerate(parts, start=1):
+        db.add(Membership(collection_item_id=bundle.id, item_id=part.id, is_preview=False, display_order=position))
+    db.flush()
+    _fill(db, bundle.id, [(db.get(Membership, (bundle.id, p.id)), p) for p in parts], part_prices)
+    for price in prices:
+        db.add(Price(item_id=bundle.id, access_model=price.access_model, price_kind=price.price_kind,
+                     price_inr=price.price_inr, price_usd=price.price_usd, validity_value=price.validity_value,
+                     validity_unit=price.validity_unit, renew_before_days=price.renew_before_days,
+                     valid_from=at, is_active=True, created_by=actor.id))
+        price.is_active, price.valid_to = False, at
+
+    # everyone who has the class now: the bundle and each part, to the same end
+    owners = _owners(db, whole.id, at)
+    for account_id, end in owners.items():
+        db.add(Entitlement(account_id=account_id, item_id=bundle.id, order_item_id=None, access_start=at,
+                           access_end=end, status="active", created_at=at))
+        for part in parts:
+            have = _owners(db, part.id, at).get(account_id, "none")
+            part_end = end
+            if have != "none" and (have is None or (end is not None and have > end)):
+                part_end = have
+            db.add(Entitlement(account_id=account_id, item_id=part.id, order_item_id=None, access_start=at,
+                               access_end=part_end, status="active", created_at=at))
+        db.flush()
+
+    before_status = whole.status
+    whole.status = "archived"
+    names = ", ".join(p.title for p in parts)
+    log_change(db, bundle, actor, {"title": (None, bundle.title), "made from": (None, f"{whole.title}, as {names}")},
+               action="create")
+    log_change(db, whole, actor, {"status": (before_status, "archived"),
+                                  "sold as parts": (None, f"bundle #{bundle.id}: {names}"),
+                                  "web address": (slug, whole.slug), "price": ("sold", "not sold"),
+                                  "reviews": (None, f"{reviews} moved to the bundle")})
+    db.commit()
+    return bundle, len(owners)

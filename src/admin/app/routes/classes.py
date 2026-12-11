@@ -16,7 +16,7 @@ from app.db import get_db
 from app.forms import values_from
 from app.models import Account, Collection
 from app.web import (
-    FormData, flash, go_back, int_or_none, not_found, page, posted, redirect, require, run,
+    FormData, demand, flash, go_back, int_or_none, not_found, page, posted, redirect, require, run,
 )
 from app.routes.item_tabs import (
     EDIT, PUBLISH, SCHEDULE_FIELDS, VIEW, _tick_latest, publish_context, tab_context, typed,
@@ -204,6 +204,9 @@ def class_detail(request: Request, item_id: int, tab: str = "details", q: str = 
         extra["history"] = content.recent_changes(db, limit=60, item_id=item_id)
     if tab == "more":
         extra["delete_blockers"] = items.delete_blockers(db, item_id)
+        if detail["collection"].format == "class" and detail["item"].status != "archived":
+            from app import bundles
+            extra["part_choices"] = bundles.part_choices(db, detail["item"])
     if tab == "audio":
         extra.update(addable_audio=classes_svc.addable_audio(db, item_id, q), audio_q=q,
                      audio_wait=classes_svc.audio_wait_days(db, detail["collection"]))
@@ -245,6 +248,27 @@ def class_remove(request: Request, item_id: int, form: FormData = Depends(posted
     return _class_action(request, db, item_id, "more", lambda item: items.archive(db, item, me),
                          "Removed from the site. It is kept, with its history, and can be brought back "
                          "by publishing it again.")
+
+
+@router.post("/classes/{item_id}/sell-as-parts")
+def class_sell_as_parts(request: Request, item_id: int, form: FormData = Depends(posted),
+                        me: Account = Depends(require(PUBLISH)), db: Session = Depends(get_db)):
+    from app import bundles
+    demand(request, "price.update")
+    try:
+        item = classes_svc.get_class(db, item_id)
+    except LookupError:
+        raise not_found("class")
+    try:
+        bundle, owners = bundles.sell_as_parts(db, me, item, [int(v) for v in form.getlist("part_id") if v.isdigit()])
+    except ValidationError as exc:
+        db.rollback()
+        flash(request, str(exc), "error")
+        return redirect(f"/classes/{item_id}?tab=more")
+    flash(request, f"“{bundle.title}” is now sold as a bundle of its parts. {owners} "
+                   f"{'person who has' if owners == 1 else 'people who have'} the class got the parts too. "
+                   "The class itself is removed from the site and kept.")
+    return redirect(f"/collections/{bundle.id}?tab=members")
 
 
 @router.post("/classes/{item_id}/delete")

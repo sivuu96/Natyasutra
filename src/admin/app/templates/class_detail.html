@@ -259,6 +259,26 @@
 {% endif %}
 
 {% if tab == 'more' %}{% call t.more_tab(item) %}
+{% if part_choices is defined and 'programme.publish' in perms and 'price.update' in perms %}
+<h2>Sell as parts</h2>
+<div class="card stack">
+  <p>When this class also exists as smaller classes (such as Part I and Part II), it can be sold as a bundle of
+    them instead. The bundle takes this class's name, web address, prices, description, pictures, people and reviews.
+    Everyone who has this class now keeps it and also gets every part, to the same end date; they renew the bundle.
+    This class then stops being sold and is removed from the site, kept with its sales and history.</p>
+  {% if part_choices %}
+  <form method="post" action="/classes/{{ item.id }}/sell-as-parts" class="stack"
+        onsubmit="return confirm('Sell this class as a bundle of the parts you ticked? This class will be removed from the site.');">
+    {{ ui.csrf_input() }}
+    <fieldset><legend>The parts: live classes with the same main teacher. Their order can be changed on the bundle afterwards.</legend>
+      {% for c in part_choices %}<label class="check"><input type="checkbox" name="part_id" value="{{ c.id }}"> {{ c.title }}</label>{% endfor %}
+    </fieldset>
+    <p class="hint">Check the parts first: any video that is in this class but in none of the parts is not in the bundle.</p>
+    <div class="actions"><button class="btn-danger" type="submit">Sell as parts</button></div>
+  </form>
+  {% else %}<p class="muted">There are no other live classes with the same main teacher to use as parts.</p>{% endif %}
+</div>
+{% endif %}
 {% if 'programme.publish' in perms %}
 <h2>Remove or delete this class</h2>
 <div class="card stack">

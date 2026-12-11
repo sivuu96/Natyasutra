@@ -1,0 +1,117 @@
+"""Selling a class as parts (2026-12-11): a class that also exists as smaller classes becomes a bundle of
+them. The bundle takes the class's name, web address and prices; everyone who has the class keeps it and
+gets the bundle and every part to the same end date; the class stops being sold and is removed, kept."""
+
+from datetime import datetime, timedelta
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import select
+
+from app import bundles, pricing, sales
+from app.content import ValidationError
+from app.models import Collection, Entitlement, ItemContributor, Membership, Price, RatingReview
+from app.pricing import set_price
+from tests.conftest import make_account
+from tests.test_review14 import _class, _person, _sell, _site_rates, boss, boss_client, heads  # noqa: F401
+
+
+@pytest.fixture
+def course(db, refs, boss, heads):
+    _site_rates(db, boss, heads)
+    guru = _person(db, "Guru P")
+    whole = _class(db, boss, refs, "Intermediate Lessons", guru, price="28000")
+    set_price(db, whole, boss, {"access": "subscription", "price": "28000", "period_value": "1", "period_unit": "years",
+                                "renewal_price": "20000"})
+    part1 = _class(db, boss, refs, "Part I - Intermediate Lessons", guru, price="16000")
+    part2 = _class(db, boss, refs, "Part II - Intermediate Lessons", guru, price="16000")
+    other = _class(db, boss, refs, "Someone Else's Class", _person(db, "Guru Q"), price="5000")
+    return {"guru": guru, "whole": whole, "p1": part1, "p2": part2, "other": other}
+
+
+def _access(db, email, item_id):
+    account = db.execute(select(sales.Account).where(sales.Account.email == email)).scalar_one()
+    return list(db.execute(select(Entitlement).where(Entitlement.account_id == account.id,
+                                                     Entitlement.item_id == item_id, Entitlement.status == "active")
+                           .order_by(Entitlement.id)).scalars())
+
+
+def test_the_parts_offered_are_live_classes_with_the_same_teacher(db, boss, course):
+    assert [i.id for i in bundles.part_choices(db, course["whole"])] == [course["p1"].id, course["p2"].id]
+
+
+def test_the_bundle_takes_the_class_place(db, boss, course):
+    whole, slug = course["whole"], course["whole"].slug
+    reviewer = make_account(db, "fan@example.org", "customer")
+    db.add(RatingReview(item_id=whole.id, account_id=reviewer.id, rating=5, review_text="Lovely",
+                        moderation_status="approved"))
+    db.commit()
+    bundle, owners = bundles.sell_as_parts(db, boss, whole, [course["p1"].id, course["p2"].id])
+    assert [r.item_id for r in db.execute(select(RatingReview)).scalars()] == [bundle.id]   # reviews move
+    assert owners == 0
+    assert db.get(Collection, bundle.id).kind == "collection" and bundle.title == "Intermediate Lessons"
+    assert bundle.slug == slug and whole.slug != slug and bundle.status == "published"
+    assert [(i.id, Decimal(m.share_percent)) for m, i in bundles.classes(db, bundle.id)] == [
+        (course["p1"].id, Decimal("50")), (course["p2"].id, Decimal("50"))]
+    assert {(p.price_kind, Decimal(p.price_inr)) for p in pricing.active_prices(db, bundle.id)} == {
+        ("fresh", Decimal("28000")), ("renewal", Decimal("20000"))}
+    assert pricing.active_prices(db, whole.id) == [] and whole.status == "archived"
+    assert db.execute(select(ItemContributor).where(ItemContributor.item_id == bundle.id)).scalars().first()
+    assert bundles.problems(db, bundle.id) == []
+    entry = _sell(db, boss, bundle)                                # sold like the class was
+    assert entry is not None and Decimal(entry.gross_amount) == 28000
+
+
+def test_people_who_have_the_class_get_every_part_to_the_same_end(db, boss, course):
+    for email in ("a@example.org", "b@example.org", "old@example.org"):
+        make_account(db, email, "customer")
+        _sell(db, boss, course["whole"], email)
+    _sell(db, boss, course["p2"], "b@example.org")                 # b has Part II already...
+    b_part2 = _access(db, "b@example.org", course["p2"].id)[0]
+    b_part2.access_end = b_part2.access_end + timedelta(days=500)  # ...for longer than the class
+    old = _access(db, "old@example.org", course["whole"].id)[0]
+    old.access_end = datetime.utcnow() - timedelta(days=1)         # and old's access has ended
+    db.commit()
+    a_end = _access(db, "a@example.org", course["whole"].id)[0].access_end
+    bundle, owners = bundles.sell_as_parts(db, boss, course["whole"], [course["p1"].id, course["p2"].id])
+    assert owners == 2
+    for item in (bundle, course["p1"], course["p2"]):
+        assert _access(db, "a@example.org", item.id)[-1].access_end == a_end
+    assert _access(db, "a@example.org", course["whole"].id)[0].access_end == a_end   # they keep the class
+    assert _access(db, "b@example.org", course["p2"].id)[-1].access_end == b_part2.access_end
+    assert _access(db, "old@example.org", bundle.id) == []
+    # a renewal of the bundle carries on from their end
+    order = sales.record_offline_sale(db, boss, {"email": "a@example.org", "item_id": bundle.id,
+                                                 "price_kind": "renewal", "currency": "INR", "amount": None,
+                                                 "reference": "UTR9", "free": False})
+    assert order.total_inr == Decimal("20000")
+    assert _access(db, "a@example.org", course["p1"].id)[-1].access_end > a_end + timedelta(days=360)
+
+
+def test_what_can_be_sold_as_parts_is_checked(db, refs, boss, course):
+    with pytest.raises(ValidationError, match="at least two"):
+        bundles.sell_as_parts(db, boss, course["whole"], [course["p1"].id])
+    with pytest.raises(ValidationError, match="same main teacher"):
+        bundles.sell_as_parts(db, boss, course["whole"], [course["p1"].id, course["other"].id])
+    unpriced = _class(db, boss, refs, "No Price Yet", course["guru"], price="1000")
+    db.execute(Price.__table__.update().where(Price.item_id == unpriced.id).values(is_active=False))
+    db.commit()
+    with pytest.raises(ValidationError, match="no price"):
+        bundles.sell_as_parts(db, boss, unpriced, [course["p1"].id, course["p2"].id])
+    bundles.sell_as_parts(db, boss, course["whole"], [course["p1"].id, course["p2"].id])
+    with pytest.raises(ValidationError, match="removed from the site already"):
+        bundles.sell_as_parts(db, boss, course["whole"], [course["p1"].id, course["p2"].id])
+
+
+def test_sell_as_parts_on_the_more_tab(db, boss, course, boss_client):
+    c = boss_client
+    page = c.get(f"/classes/{course['whole'].id}?tab=more").text
+    assert "Sell as parts" in page and "Part I - Intermediate Lessons" in page
+    assert "Someone Else" not in page
+    done = c.post(f"/classes/{course['whole'].id}/sell-as-parts",
+                  data={"csrf_token": c.token(page), "part_id": [str(course["p1"].id), str(course["p2"].id)]},
+                  follow_redirects=False)
+    bundle_id = db.execute(select(Membership.collection_item_id).where(Membership.item_id == course["p1"].id)).scalar()
+    assert done.headers["location"] == f"/collections/{bundle_id}?tab=members"
+    assert "Part of the money" in c.get(done.headers["location"]).text
+    assert "Sell as parts" not in c.get(f"/classes/{course['whole'].id}?tab=more").text  # removed now
