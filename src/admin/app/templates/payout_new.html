@@ -22,7 +22,7 @@
   {% if year is not none %}<input type="hidden" name="year" value="{{ year }}"><p>For financial year {{ fy_label(year) }}: {{ fy_range(year)[0]|day }} to {{ fy_range(year)[1]|day }}.</p>{% endif %}
   <table class="table"><thead><tr><th><span class="sr-only">Pay</span></th><th>Sale</th><th>Item</th><th>Share</th><th>TDS kept</th><th>To pay</th></tr></thead><tbody>
     {% for s in shares %}<tr><td><input type="checkbox" name="line_id" value="{{ s.line.id }}" checked aria-label="Pay this"></td>
-      <td>{% if s.order %}<a href="/orders/{{ s.order.id }}">{{ s.order.order_number }}</a> <span class="muted small">{{ s.order.created_at|day }}</span>{% endif %}</td>
+      <td>{% if s.order %}<a href="/orders/{{ s.order.id }}">{{ s.order.order_number }}</a> <span class="muted small">{{ s.order.created_at|at_day }}</span>{% endif %}</td>
       <td>{{ s.item.title if s.item else '' }}</td><td>{{ cur(s.share, currency, 2) }}</td><td>{{ cur(s.kept, currency, 2) }}</td><td>{{ cur(s.net, currency, 2) }}</td></tr>{% endfor %}
   </tbody></table>
   <label for="rm">Note (optional)</label><input id="rm" name="remarks" maxlength="500">

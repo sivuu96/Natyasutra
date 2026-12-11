@@ -10,7 +10,7 @@
 {{ ui.search_form(q, 'Search name, email or message', {'status': status}) }}
 {% if paged.rows %}
 <table class="table"><thead><tr><th>Date</th><th>From</th><th>Message</th><th>Status</th></tr></thead><tbody>
-  {% for f in paged.rows %}<tr><td>{{ f.created_at|day }}</td><td>{{ f.name or '—' }}<br><span class="muted small">{{ f.email or '' }}</span></td>
+  {% for f in paged.rows %}<tr><td>{{ f.created_at|at_day }}</td><td>{{ f.name or '—' }}<br><span class="muted small">{{ f.email or '' }}</span></td>
     <td><a href="/feedback/{{ f.id }}">{{ (f.comments or f.suggestion or '(no text)')|truncate(120) }}</a></td><td>{{ label(FEEDBACK_STATUS, f.status) }}</td></tr>{% endfor %}
 </tbody></table>
 {{ ui.pager(paged) }}

@@ -16,7 +16,7 @@
     <tr><td><a href="/customers/{{ acct.id }}"><strong>{{ acct.email }}</strong></a></td>
       <td>{{ prof.full_name if prof and prof.full_name else '—' }}</td>
       <td>{{ (prof.phone if prof and prof.phone else acct.phone) or '—' }}</td>
-      <td>{{ acct.created_at|day }}</td><td>{{ orders.get(acct.id, 0) }}</td><td>{{ label(ACCOUNT_STATUS, acct.status) }}</td></tr>
+      <td>{{ acct.created_at|at_day }}</td><td>{{ orders.get(acct.id, 0) }}</td><td>{{ label(ACCOUNT_STATUS, acct.status) }}</td></tr>
   {% endfor %}</tbody>
 </table>
 {{ ui.pager(paged) }}

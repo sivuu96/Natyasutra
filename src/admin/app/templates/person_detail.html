@@ -183,7 +183,7 @@
 {% if tab == 'login' %}
 <h2>Site login</h2>
 <p class="muted">Link the person to their account on the site, so they can see their own classes, sales and payouts there.</p>
-{% if logins %}<ul class="plain-list">{% for link, acct in logins %}<li>{{ acct.email }} <span class="muted">linked {{ link.verified_at|day }}</span></li>{% endfor %}</ul>
+{% if logins %}<ul class="plain-list">{% for link, acct in logins %}<li>{{ acct.email }} <span class="muted">linked {{ link.verified_at|at_day }}</span></li>{% endfor %}</ul>
 {% else %}<p class="muted">Not linked to a site account.</p>{% endif %}
 {% if editable %}
 <form method="post" action="/people/{{ person.id }}/login" class="card filters">

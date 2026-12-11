@@ -9,7 +9,7 @@
 </nav>
 {% if paged.rows %}
 <table class="table"><thead><tr><th>Last change</th><th>Who</th><th>In the cart</th><th>Status</th></tr></thead><tbody>
-  {% for cart, acct in paged.rows %}<tr><td>{{ cart.updated_at|when }}{% if cart.status == 'open' and cart.updated_at < stale_before %} {{ ui.badge('Left', 'draft') }}{% endif %}</td>
+  {% for cart, acct in paged.rows %}<tr><td>{{ cart.updated_at|at }}{% if cart.status == 'open' and cart.updated_at < stale_before %} {{ ui.badge('Left', 'draft') }}{% endif %}</td>
     <td>{% if acct %}{% if 'customer.view' in perms %}<a href="/customers/{{ acct.id }}">{{ acct.email }}</a>{% else %}{{ mask_email(acct.email) }}{% endif %}{% else %}<span class="muted">A visitor, not signed in</span>{% endif %}</td>
     <td>{{ contents.get(cart.id, [])|join(', ') or '—' }}</td><td>{{ label(CART_STATUS, cart.status) }}</td></tr>{% endfor %}
 </tbody></table>

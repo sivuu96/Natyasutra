@@ -4,7 +4,7 @@
 {% block content %}
 {% call ui.back() %}<p><a href="/orders">&larr; Orders</a></p>{% endcall %}
 <h1>Order {{ order.order_number }}</h1>
-<p class="lead">{{ label(ORDER_STATUS, order.status) }} · {{ order.created_at|when }} ·
+<p class="lead">{{ label(ORDER_STATUS, order.status) }} · {{ order.created_at|at }} ·
   {% if 'customer.view' in perms %}<a href="/customers/{{ customer.id }}">{{ customer.email }}</a>{% else %}{{ mask_email(customer.email) }}{% endif %}{% if profile and profile.full_name %} ({{ profile.full_name }}){% endif %}</p>
 <div class="class-layout">
 <section class="class-main">
@@ -28,13 +28,13 @@
 
 <h2>Payments</h2>
 {% if payments %}<table class="table"><thead><tr><th>When</th><th>How</th><th>Reference</th><th>Amount</th><th>Status</th></tr></thead><tbody>
-  {% for p in payments %}<tr><td>{{ p.created_at|when }}</td><td>{{ gateway_label(p.gateway) }}</td><td>{{ p.gateway_payment_id or p.gateway_order_id or '—' }}</td><td>{{ cur(p.amount, p.currency, 2) }}</td><td>{{ label(PAYMENT_STATUS, p.status) }}</td></tr>{% endfor %}
+  {% for p in payments %}<tr><td>{{ p.created_at|at }}</td><td>{{ gateway_label(p.gateway) }}</td><td>{{ p.gateway_payment_id or p.gateway_order_id or '—' }}</td><td>{{ cur(p.amount, p.currency, 2) }}</td><td>{{ label(PAYMENT_STATUS, p.status) }}</td></tr>{% endfor %}
 </tbody></table>{% else %}<p class="muted">No payment yet.</p>{% endif %}
 
 {% if refunds %}
 <h2>Refunds</h2>
 <table class="table"><thead><tr><th>When</th><th>Amount</th><th>Why</th><th>Reference</th><th>By</th></tr></thead><tbody>
-  {% for r, by in refunds %}<tr><td class="nowrap">{{ r.created_at|when }}</td><td class="nowrap">{{ cur(r.amount, r.currency, 2) }}</td>
+  {% for r, by in refunds %}<tr><td class="nowrap">{{ r.created_at|at }}</td><td class="nowrap">{{ cur(r.amount, r.currency, 2) }}</td>
     <td>{{ r.reason }}{% if r.took_access %} <span class="muted small">(access taken away)</span>{% endif %}</td>
     <td>{{ r.reference or '—' }}</td><td>{{ by.email if by else 'The old site' }}</td></tr>{% endfor %}
 </tbody></table>
@@ -61,7 +61,7 @@
 
 <h2>History</h2>
 <ul class="plain-list history">{% for log, actor in history %}
-  <li><span class="muted">{{ log.created_at|when }}</span> · {{ label(ORDER_STATUS, log.from_status) if log.from_status else 'New' }} → {{ label(ORDER_STATUS, log.to_status) }}{% if actor %} · by {{ actor.email }}{% endif %}</li>
+  <li><span class="muted">{{ log.created_at|at }}</span> · {{ label(ORDER_STATUS, log.from_status) if log.from_status else 'New' }} → {{ label(ORDER_STATUS, log.to_status) }}{% if actor %} · by {{ actor.email }}{% endif %}</li>
 {% endfor %}</ul>
 </section>
 

@@ -3,7 +3,7 @@
 {% block title %}Activity log{% endblock %}
 {% block content %}
 <h1>Activity log</h1>
-<p class="lead">Who changed what, and when. Nothing here can be changed or deleted.</p>
+<p class="lead">Who changed what, and when (India time). Nothing here can be changed or deleted.</p>
 <nav class="segmented" aria-label="Show">
   <a href="/activity?view=admin" class="{{ 'current' if view == 'admin' }}">Admin actions</a>
   <a href="/activity?view=content" class="{{ 'current' if view == 'content' }}">Content changes</a>
@@ -26,15 +26,15 @@
 <table class="table">
 {% if view == 'admin' %}
   <thead><tr><th>When</th><th>Who</th><th>What</th><th>Details</th></tr></thead>
-  <tbody>{% for a, actor in paged.rows %}<tr><td class="nowrap">{{ a.created_at|when }}</td><td>{{ actor.email }}</td><td>{{ a.action }}<br><span class="muted small">{{ a.target_type or '' }} {{ a.target_id or '' }}</span></td>
+  <tbody>{% for a, actor in paged.rows %}<tr><td class="nowrap">{{ a.created_at|at }}</td><td>{{ actor.email }}</td><td>{{ a.action }}<br><span class="muted small">{{ a.target_type or '' }} {{ a.target_id or '' }}</span></td>
     <td class="small">{% if a.before_json %}<span class="muted">Before:</span> {% for k, v in a.before_json.items() %}{{ k }} = {{ "—" if v is none else v }}{{ '; ' if not loop.last }}{% endfor %}<br>{% endif %}{% if a.after_json %}{% for k, v in a.after_json.items() %}{{ k }} = {{ "—" if v is none else v }}{{ '; ' if not loop.last }}{% endfor %}{% endif %}</td></tr>{% endfor %}</tbody>
 {% elif view == 'content' %}
   <thead><tr><th>When</th><th>Who</th><th>Item</th><th>What</th></tr></thead>
-  <tbody>{% for c, it, actor in paged.rows %}<tr><td class="nowrap">{{ c.created_at|when }}</td><td>{{ actor.email }}</td><td>{% if it.deleted_at %}{{ it.title }} <span class="muted">(deleted)</span>{% else %}<a href="/items/{{ it.id }}">{{ it.title }}</a>{% endif %}</td>
+  <tbody>{% for c, it, actor in paged.rows %}<tr><td class="nowrap">{{ c.created_at|at }}</td><td>{{ actor.email }}</td><td>{% if it.deleted_at %}{{ it.title }} <span class="muted">(deleted)</span>{% else %}<a href="/items/{{ it.id }}">{{ it.title }}</a>{% endif %}</td>
     <td>{{ c.action }}{% if c.changed_fields %}: {{ (c.changed_fields or {}).get('fields', [])|join(', ') }}{% endif %}</td></tr>{% endfor %}</tbody>
 {% else %}
   <thead><tr><th>When</th><th>Email tried</th><th>Result</th><th>Browser</th></tr></thead>
-  <tbody>{% for s in paged.rows %}<tr><td class="nowrap">{{ s.created_at|when }}</td><td>{{ s.identifier_tried or '' }}</td><td>{{ s.outcome|replace('_', ' ') }}</td><td class="small">{{ (s.user_agent or '')|truncate(60) }}</td></tr>{% endfor %}</tbody>
+  <tbody>{% for s in paged.rows %}<tr><td class="nowrap">{{ s.created_at|at }}</td><td>{{ s.identifier_tried or '' }}</td><td>{{ s.outcome|replace('_', ' ') }}</td><td class="small">{{ (s.user_agent or '')|truncate(60) }}</td></tr>{% endfor %}</tbody>
 {% endif %}
 </table>
 {{ ui.pager(paged) }}

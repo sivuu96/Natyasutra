@@ -12,7 +12,7 @@
 <table class="table">
   <thead><tr><th>Order</th><th>Customer</th><th>Update</th></tr></thead>
   <tbody>{% for s, o, c in paged.rows %}
-    <tr><td><a href="/orders/{{ o.id }}">{{ o.order_number }}</a><br><span class="muted small">{{ o.created_at|day }}</span></td>
+    <tr><td><a href="/orders/{{ o.id }}">{{ o.order_number }}</a><br><span class="muted small">{{ o.created_at|at_day }}</span></td>
       <td>{{ c.email }}</td>
       <td>{% if 'order.update' in perms %}
         <form method="post" action="/shipments/{{ s.id }}" class="inline-row">{{ ui.csrf_input() }}<input type="hidden" name="back" value="{{ request.url.path }}?status={{ status }}">

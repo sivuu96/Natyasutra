@@ -9,8 +9,8 @@
 <div class="class-layout">
 <section class="class-main">
 <dl class="facts">
-  <dt>Requested</dt><dd>{{ payout.created_at|when }} by {{ requested_by.email if requested_by else '?' }}</dd>
-  <dt>Approved</dt><dd>{{ (payout.approved_at|when ~ ' by ' ~ approved_by.email) if approved_by else 'Not yet' }}</dd>
+  <dt>Requested</dt><dd>{{ payout.created_at|at }} by {{ requested_by.email if requested_by else '?' }}</dd>
+  <dt>Approved</dt><dd>{{ (payout.approved_at|at ~ ' by ' ~ approved_by.email) if approved_by else 'Not yet' }}</dd>
   <dt>Paid</dt><dd>{{ (payout.paid_on|day ~ (', reference ' ~ payout.payment_reference if payout.payment_reference else '')) if payout.paid_on else 'Not yet' }}</dd>
   <dt>Bank</dt><dd>{% if bank %}{{ bank.holder_name }}, {{ bank.bank_name or '' }} •••• {{ bank.account_last4 }} {{ bank.ifsc or '' }}{% if not bank.is_verified %} {{ ui.badge('Not checked yet', 'draft') }}{% endif %}{% else %}None on file{% endif %}</dd>
   {% if payout.remarks %}<dt>Notes</dt><dd>{{ payout.remarks }}</dd>{% endif %}

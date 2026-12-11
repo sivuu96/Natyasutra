@@ -20,7 +20,7 @@
 </form>
 <h2>History</h2>
 {% if history %}<ul class="plain-list history">{% for change, _, actor in history %}
-  <li><span class="muted">{{ change.created_at|when }}</span> · {{ actor.email }} {{ 'added it' if change.action == 'create' else 'changed ' ~ (change.changed_fields or {}).get('fields', [])|join(', ') }}</li>
+  <li><span class="muted">{{ change.created_at|at }}</span> · {{ actor.email }} {{ 'added it' if change.action == 'create' else 'changed ' ~ (change.changed_fields or {}).get('fields', [])|join(', ') }}</li>
 {% endfor %}</ul>{% else %}<p class="muted">No changes recorded.</p>{% endif %}
 </section>
 <aside class="class-side">

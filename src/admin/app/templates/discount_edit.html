@@ -16,7 +16,7 @@
 </form>
 {% if discount and orders %}
 <h2>Orders that used it</h2>
-<table class="table"><tbody>{% for o, c in orders %}<tr><td>{{ o.created_at|day }}</td><td><a href="/orders/{{ o.id }}">{{ o.order_number }}</a></td><td>{{ mask_email(c.email) }}</td><td>{{ label(ORDER_STATUS, o.status) }}</td></tr>{% endfor %}</tbody></table>
+<table class="table"><tbody>{% for o, c in orders %}<tr><td>{{ o.created_at|at_day }}</td><td><a href="/orders/{{ o.id }}">{{ o.order_number }}</a></td><td>{{ mask_email(c.email) }}</td><td>{{ label(ORDER_STATUS, o.status) }}</td></tr>{% endfor %}</tbody></table>
 {% endif %}
 </section>
 {% if discount %}

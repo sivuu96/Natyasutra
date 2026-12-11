@@ -4,7 +4,7 @@
 {% block content %}
 {% call ui.back() %}<p><a href="/feedback">&larr; Feedback</a></p>{% endcall %}
 <h1>From {{ feedback.name or 'someone' }}</h1>
-<p class="lead">{{ feedback.created_at|when }} · {{ label(FEEDBACK_STATUS, feedback.status) }}{% if feedback.email %} · {{ feedback.email }}{% endif %}{% if feedback.phone %} · {{ feedback.phone_country_code or '' }} {{ feedback.phone }}{% endif %}
+<p class="lead">{{ feedback.created_at|at }} · {{ label(FEEDBACK_STATUS, feedback.status) }}{% if feedback.email %} · {{ feedback.email }}{% endif %}{% if feedback.phone %} · {{ feedback.phone_country_code or '' }} {{ feedback.phone }}{% endif %}
   {% if sender and 'customer.view' in perms %} · <a href="/customers/{{ sender.id }}">customer account</a>{% endif %}</p>
 <div class="class-layout">
 <section class="class-main">
@@ -14,7 +14,7 @@
   {% if about %}<p>About: {% for it in about %}<a href="{{ urls[it.id] }}">{{ it.title }}</a>{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
   {% if feedback.wants_mailing_list %}<p class="muted">They asked to join the mailing list.</p>{% endif %}
   {% if feedback.reply_text %}<h2>Reply</h2><div class="card prose">{{ feedback.reply_text }}</div>
-    <p class="muted">Sent {{ feedback.replied_at|when }}{% if replied_by %} by {{ replied_by.email }}{% endif %}</p>{% endif %}
+    <p class="muted">Sent {{ feedback.replied_at|at }}{% if replied_by %} by {{ replied_by.email }}{% endif %}</p>{% endif %}
   {% if 'feedback.respond' in perms %}
   <form method="post" action="/feedback/{{ feedback.id }}/reply" class="card stack">
     {{ ui.csrf_input() }}

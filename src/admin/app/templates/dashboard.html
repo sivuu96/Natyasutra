@@ -76,7 +76,7 @@
 <table class="table">
   <thead><tr><th>When</th><th>Order</th><th>Amount</th><th>Why</th><th>By</th></tr></thead>
   <tbody>{% for r, o, by in month.latest_refunds %}
-    <tr><td class="nowrap">{{ r.created_at|when }}</td><td><a href="/orders/{{ o.id }}">{{ o.order_number }}</a></td>
+    <tr><td class="nowrap">{{ r.created_at|at }}</td><td><a href="/orders/{{ o.id }}">{{ o.order_number }}</a></td>
       <td class="nowrap">{{ cur(r.amount, r.currency, 2) }}</td><td>{{ r.reason|truncate(80) }}</td>
       <td>{{ by.email if by else 'The old site' }}</td></tr>
   {% endfor %}</tbody>
@@ -90,7 +90,7 @@
   <thead><tr><th>When</th><th>Who</th><th>What</th><th>Item</th></tr></thead>
   <tbody>
   {% for change, item, actor in recent %}
-    <tr><td class="nowrap">{{ change.created_at|when }}</td><td>{{ actor.email }}</td>
+    <tr><td class="nowrap">{{ change.created_at|at }}</td><td>{{ actor.email }}</td>
       <td>{% if change.action == 'publish' %}Made live{% elif change.action == 'archive' %}Removed{% elif change.action == 'create' %}Created{% elif change.action == 'delete' %}Deleted{% else %}Edited{% endif %}</td>
       <td>{% if item.deleted_at %}{{ item.title }} <span class="muted">(deleted)</span>{% else %}<a href="{{ recent_urls[item.id] }}">{{ item.title }}</a>{% endif %}</td></tr>
   {% endfor %}

@@ -4,7 +4,7 @@
 {% block content %}
 {% call ui.back() %}<p><a href="/customers">&larr; Customers</a></p>{% endcall %}
 <h1>{{ profile.full_name or account.email }}</h1>
-<p class="lead">{{ account.email }} · {{ label(ACCOUNT_STATUS, account.status) }}{% if account.email_verified_at %} · email checked{% endif %} · joined {{ account.created_at|day }}{% if account.last_login_at %} · last signed in {{ account.last_login_at|day }}{% endif %}</p>
+<p class="lead">{{ account.email }} · {{ label(ACCOUNT_STATUS, account.status) }}{% if account.email_verified_at %} · email checked{% endif %} · joined {{ account.created_at|at_day }}{% if account.last_login_at %} · last signed in {{ account.last_login_at|day }}{% endif %}</p>
 {% set shown = tabs|reject('equalto', 'signins')|list if 'audit.view' not in perms else tabs %}
 {{ ui.tabs(base, shown, tab, {'orders': counts.orders, 'access': counts.access, 'activity': counts.reviews}) }}
 
@@ -57,7 +57,7 @@
 {% if tab == 'orders' %}
 <h2>Orders</h2>
 {% if orders %}<table class="table"><thead><tr><th>Date</th><th>Order</th><th>Status</th><th>Total</th></tr></thead><tbody>
-  {% for o, _ in orders %}<tr><td>{{ o.created_at|day }}</td><td><a href="/orders/{{ o.id }}">{{ o.order_number }}</a></td><td>{{ label(ORDER_STATUS, o.status) }}</td>
+  {% for o, _ in orders %}<tr><td>{{ o.created_at|at_day }}</td><td><a href="/orders/{{ o.id }}">{{ o.order_number }}</a></td><td>{{ label(ORDER_STATUS, o.status) }}</td>
     <td>{{ cur(o.total_usd if o.currency == 'USD' else o.total_inr, o.currency, 2) }}</td></tr>{% endfor %}
 </tbody></table>{% else %}<p class="muted">No orders.</p>{% endif %}
 {% endif %}
@@ -92,13 +92,13 @@
 
 {% if tab == 'activity' %}
 <h2>Reviews</h2>
-{% if reviews %}<table class="table"><tbody>{% for r, it in reviews %}<tr><td>{{ r.created_at|day }}</td><td>{{ it.title }}</td><td>{{ r.rating }} stars</td><td>{{ r.review_text or '' }}</td><td>{{ 'Hidden' if r.deleted_at else label(REVIEW_STATUS, r.moderation_status) }}</td></tr>{% endfor %}</tbody></table>
+{% if reviews %}<table class="table"><tbody>{% for r, it in reviews %}<tr><td>{{ r.created_at|at_day }}</td><td>{{ it.title }}</td><td>{{ r.rating }} stars</td><td>{{ r.review_text or '' }}</td><td>{{ 'Hidden' if r.deleted_at else label(REVIEW_STATUS, r.moderation_status) }}</td></tr>{% endfor %}</tbody></table>
 {% else %}<p class="muted">No reviews.</p>{% endif %}
 <h2>Feedback</h2>
-{% if feedback %}<ul class="plain-list">{% for f in feedback %}<li><a href="/feedback/{{ f.id }}">{{ f.created_at|day }}: {{ (f.comments or f.suggestion or '')|truncate(80) }}</a> · {{ label(FEEDBACK_STATUS, f.status) }}</li>{% endfor %}</ul>
+{% if feedback %}<ul class="plain-list">{% for f in feedback %}<li><a href="/feedback/{{ f.id }}">{{ f.created_at|at_day }}: {{ (f.comments or f.suggestion or '')|truncate(80) }}</a> · {{ label(FEEDBACK_STATUS, f.status) }}</li>{% endfor %}</ul>
 {% else %}<p class="muted">No feedback.</p>{% endif %}
 <h2>Certificates</h2>
-{% if certificates %}<ul class="plain-list">{% for c in certificates %}<li>{{ c.downloaded_at|day }}: {{ c.name_on_certificate }}</li>{% endfor %}</ul>
+{% if certificates %}<ul class="plain-list">{% for c in certificates %}<li>{{ c.downloaded_at|at_day }}: {{ c.name_on_certificate }}</li>{% endfor %}</ul>
 {% else %}<p class="muted">No certificates downloaded.</p>{% endif %}
 {% endif %}
 
@@ -107,20 +107,20 @@
 <p class="muted">{% if one_device %}A customer can be signed in on one machine at a time: signing in on another machine signs the first one out.{% else %}Customers can be signed in on several machines at once.{% endif %}
   {% if 'settings.manage' in perms %}<a href="/settings/lists#signin">Change this</a>{% endif %}</p>
 {% if sessions_now %}<table class="table"><thead><tr><th>Signed in</th><th>Last used</th><th>Browser</th><th></th></tr></thead><tbody>
-  {% for s in sessions_now %}<tr><td class="nowrap">{{ s.started_at|when }}</td><td class="nowrap">{{ s.last_seen_at|when }}</td>
+  {% for s in sessions_now %}<tr><td class="nowrap">{{ s.started_at|at }}</td><td class="nowrap">{{ s.last_seen_at|at }}</td>
     <td class="small">{{ (s.user_agent or 'Not known')|truncate(70) }}</td>
     <td>{% if 'customer.update' in perms %}{{ ui.post_button('/customers/' ~ account.id ~ '/sessions/' ~ s.id ~ '/end', 'Sign out', 'btn-danger', 'Sign this customer out on that machine?') }}{% endif %}</td></tr>{% endfor %}
 </tbody></table>{% else %}<p class="muted">Not signed in anywhere.</p>{% endif %}
 {% if sessions_ended %}
 <h3>Ended recently</h3>
 <table class="table"><thead><tr><th>Signed in</th><th>Ended</th><th>How</th><th>Browser</th></tr></thead><tbody>
-  {% for s in sessions_ended %}<tr><td class="nowrap">{{ s.started_at|when }}</td><td class="nowrap">{{ s.ended_at|when }}</td>
+  {% for s in sessions_ended %}<tr><td class="nowrap">{{ s.started_at|at }}</td><td class="nowrap">{{ s.ended_at|at }}</td>
     <td>{{ END_REASONS.get(s.end_reason, s.end_reason) }}</td><td class="small">{{ (s.user_agent or 'Not known')|truncate(70) }}</td></tr>{% endfor %}
 </tbody></table>
 {% endif %}
 <h2>Sign-in attempts</h2>
 {% if signins %}<table class="table"><thead><tr><th>When</th><th>Result</th><th>Browser</th></tr></thead><tbody>
-  {% for s in signins %}<tr><td>{{ s.created_at|when }}</td><td>{{ s.outcome|replace('_', ' ') }}</td><td class="small">{{ (s.user_agent or '')|truncate(70) }}</td></tr>{% endfor %}
+  {% for s in signins %}<tr><td>{{ s.created_at|at }}</td><td>{{ s.outcome|replace('_', ' ') }}</td><td class="small">{{ (s.user_agent or '')|truncate(70) }}</td></tr>{% endfor %}
 </tbody></table>{% else %}<p class="muted">No sign-ins recorded.</p>{% endif %}
 {% endif %}
 {% endblock %}

@@ -21,7 +21,7 @@
 <h2>Paid sales with no split <span class="count">{{ missing|length }}</span></h2>
 <p class="muted">These sales could not be split: there were no site rates on the day of the sale, or the class had no main teacher and no exception. Set the <a href="/revenue/rates">rates</a>, the main teacher or a <a href="/revenue/rules">class exception</a>, then work them out. (The old site never split some of its sales; those stay unsplit as history.)</p>
 <table class="table"><tbody>{% for oi, o, it in missing %}
-  <tr><td>{{ o.created_at|day }}</td><td><a href="/orders/{{ o.id }}">{{ o.order_number }}</a></td><td>{{ it.title }}</td>
+  <tr><td>{{ o.created_at|at_day }}</td><td><a href="/orders/{{ o.id }}">{{ o.order_number }}</a></td><td>{{ it.title }}</td>
     <td>{{ cur(oi.line_total_usd if o.currency == 'USD' else oi.line_total_inr, o.currency, 2) }}</td></tr>{% endfor %}</tbody></table>
 {% if 'revenue.manage' in perms %}<p>{{ ui.post_button('/revenue/calculate', 'Work out the split for these sales', 'btn-primary') }}</p>{% endif %}
 {% endif %}
@@ -38,7 +38,7 @@
 <table class="table">
   <thead><tr><th>Sale</th><th>Item</th><th>Amount</th><th>Split</th></tr></thead>
   <tbody>{% for entry, oi, o, it in paged.rows %}
-    <tr><td><a href="/orders/{{ o.id }}">{{ o.order_number }}</a><br><span class="muted small">{{ o.created_at|day }}</span></td>
+    <tr><td><a href="/orders/{{ o.id }}">{{ o.order_number }}</a><br><span class="muted small">{{ o.created_at|at_day }}</span></td>
       <td>{{ it.title }}</td>
       <td>{{ cur(entry.gross_amount, entry.currency, 2) }}{% if entry.status != 'calculated' %}<br>{{ ui.badge('Reversed', 'archived') }}{% endif %}</td>
       <td class="small">{% for rl, head, who in lines.get(entry.id, []) %}{% if rl.item_id and (loop.first or lines[entry.id][loop.index0 - 1][0].item_id != rl.item_id) %}<strong>{{ class_titles.get(rl.item_id, 'A class') }} ({{ rl.item_percent|pct }})</strong><br>{% endif %}{{ head.title }}{% if who %} ({{ who.display_name }}){% endif %}: {{ cur(rl.amount, entry.currency, 2) }}<br>{% endfor %}</td></tr>

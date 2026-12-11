@@ -28,7 +28,7 @@
 <table class="table">
   <thead><tr><th>Date</th><th>Order</th><th>Customer</th><th>What</th><th>Total</th><th>Paid through</th><th>Status</th></tr></thead>
   <tbody>{% for o, c in paged.rows %}
-    <tr><td class="nowrap">{{ o.created_at|when }}</td><td><a href="/orders/{{ o.id }}"><strong>{{ o.order_number }}</strong></a></td>
+    <tr><td class="nowrap">{{ o.created_at|at }}</td><td><a href="/orders/{{ o.id }}"><strong>{{ o.order_number }}</strong></a></td>
       <td>{% if 'customer.view' in perms %}<a href="/customers/{{ c.id }}">{{ c.email }}</a>{% else %}{{ mask_email(c.email) }}{% endif %}</td>
       <td>{{ titles.get(o.id, [])|join(', ')|truncate(80) }}</td>
       <td class="nowrap">{{ cur(o.total_usd if o.currency == 'USD' else o.total_inr, o.currency, 2) }}</td>

@@ -21,6 +21,7 @@ from decimal import Decimal
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
+from app import fmt
 from app import sales as sales_svc
 from app.models import (
     Account, Collection, Contributor, Discount, DeductionHead, OrderDiscount, DimCategory, DimCountry, DimLearningState,
@@ -243,7 +244,7 @@ def export_rows(db: Session, period: Period) -> list[list]:
             .join(Item, Item.id == OrderItem.item_id).outerjoin(Collection, Collection.item_id == Item.id)
             .where(Order.status.in_(SOLD), _in(period)).order_by(Order.created_at, OrderItem.id)):
         usd = r[4] == "USD"
-        rows.append([r[0], r[1].strftime("%Y-%m-%d %H:%M"), r[2], r[3], r[4], r[5], area_of(r[6], r[7]),
+        rows.append([r[0], fmt.india(r[1]).strftime("%Y-%m-%d %H:%M"), r[2], r[3], r[4], r[5], area_of(r[6], r[7]),
                      "renewal" if r[8] == "renewal" else "new", r[9], str(r[11] if usd else r[10]),
                      str(r[13] if usd else r[12]), str(r[15] if usd else r[14])])
     return rows

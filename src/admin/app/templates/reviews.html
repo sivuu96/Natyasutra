@@ -17,7 +17,7 @@
 {% if paged.rows %}
 <table class="table"><thead><tr><th>Date</th><th>For</th><th>Stars</th><th>Review</th><th></th></tr></thead><tbody>
   {% for r, it, author in paged.rows %}{% set back = '/reviews?state=' ~ state %}
-  <tr><td>{{ r.created_at|day }}</td><td><a href="{{ urls[it.id] }}?tab=reviews">{{ it.title }}</a>{% if repeats.get(r.id) %}{% set rp = repeats[r.id] %}<br><span class="badge badge-draft" title="The same person has reviewed this {{ rp[1] }} times. Usually only one should be shown.">Same person: review {{ rp[0] }} of {{ rp[1] }}</span>{% endif %}</td>
+  <tr><td>{{ r.created_at|at_day }}</td><td><a href="{{ urls[it.id] }}?tab=reviews">{{ it.title }}</a>{% if repeats.get(r.id) %}{% set rp = repeats[r.id] %}<br><span class="badge badge-draft" title="The same person has reviewed this {{ rp[1] }} times. Usually only one should be shown.">Same person: review {{ rp[0] }} of {{ rp[1] }}</span>{% endif %}</td>
     <td><span aria-label="{{ r.rating }} stars">{{ '★' * r.rating }}{{ '☆' * (5 - r.rating) }}</span></td>
     <td>{{ r.review_text or '—' }}<br><span class="muted small">{% if 'customer.view' in perms %}<a href="/customers/{{ author.id }}">{{ author.email }}</a>{% else %}{{ mask_email(author.email) }}{% endif %}</span></td>
     <td class="nowrap">

@@ -9,7 +9,7 @@
 </nav>
 {% if paged.rows %}
 <table class="table"><thead><tr><th>Requested</th><th>To</th><th>For</th><th>Amount</th><th>Status</th></tr></thead><tbody>
-  {% for p, who in paged.rows %}<tr><td>{{ p.created_at|day }}</td><td><a href="/payouts/{{ p.id }}"><strong>{{ who.display_name }}</strong></a></td>
+  {% for p, who in paged.rows %}<tr><td>{{ p.created_at|at_day }}</td><td><a href="/payouts/{{ p.id }}"><strong>{{ who.display_name }}</strong></a></td>
     <td>{{ label(PAYOUT_KINDS, p.kind) }}{% if p.period_from %} <span class="muted small">{{ p.period_from|day }} to {{ p.period_to|day }}</span>{% endif %}</td><td>{{ cur(p.amount, p.currency, 2) }}</td><td>{{ label(PAYOUT_STATUS, p.status) }}</td></tr>{% endfor %}
 </tbody></table>
 {{ ui.pager(paged) }}

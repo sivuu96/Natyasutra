@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 
@@ -39,6 +39,29 @@ def day(value) -> str:
     if value is None:
         return "—"
     return value.strftime("%d %b %Y")
+
+
+# When something happened (a log line, an order, a sign-in): the admin saves these in UTC, and they are
+# shown in India time. Times copied from the old site, all before the new admin started saving on
+# 2026-12-08, are shown as they were kept (review, 2026-12-12). Publish dates and workshop dates are
+# typed in India time and saved that way, so they use when and day, not these.
+NEW_ADMIN_FROM = datetime(2026, 12, 8)
+INDIA_OFFSET = timedelta(hours=5, minutes=30)
+
+
+def india(value):
+    """A saved moment in India time."""
+    if isinstance(value, datetime) and value >= NEW_ADMIN_FROM:
+        return value + INDIA_OFFSET
+    return value
+
+
+def at(value) -> str:
+    return when(india(value))
+
+
+def at_day(value) -> str:
+    return day(india(value))
 
 
 def iso(value) -> str:
@@ -109,7 +132,7 @@ def pct(value) -> str:
     return f"{text}%"
 
 
-FILTERS = {"inr": inr, "usd": usd, "when": when, "day": day, "iso": iso, "pct": pct}
+FILTERS = {"inr": inr, "usd": usd, "when": when, "day": day, "at": at, "at_day": at_day, "iso": iso, "pct": pct}
 GLOBALS = {
     "cur": cur, "label": label, "mask_email": mask_email,
     "ORDER_STATUS": ORDER_STATUS, "PAYOUT_KINDS": PAYOUT_KINDS, "PAYMENT_STATUS": PAYMENT_STATUS, "ENTITLEMENT_STATUS": ENTITLEMENT_STATUS,

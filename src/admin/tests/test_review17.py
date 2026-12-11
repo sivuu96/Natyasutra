@@ -173,3 +173,23 @@ def test_one_review_per_person_a_new_one_replaces_theirs(db, refs, boss, heads):
     assert newer.id != first.id
     with pytest.raises(ValidationError, match="hide that one first"):
         community.moderate(db, boss, first.id, "restore")
+
+
+# ---------- times in India time (2026-12-12) ----------
+
+def test_saved_moments_show_in_india_time_and_old_site_times_as_kept():
+    from datetime import datetime
+    from app import fmt
+    assert fmt.at(datetime(2026, 12, 11, 19, 30)) == "12 Dec 2026, 01:00"      # saved in UTC by the admin
+    assert fmt.at_day(datetime(2026, 12, 11, 19, 30)) == "12 Dec 2026"
+    assert fmt.at(datetime(2021, 5, 26, 10, 0)) == "26 May 2021, 10:00"        # from the old site: as kept
+    assert fmt.at(None) == "—"
+
+
+def test_the_activity_log_shows_india_time(db, refs, boss, heads, boss_client):
+    from datetime import datetime
+    from app.models import AdminAction
+    db.add(AdminAction(actor_id=boss.id, action="test.thing", created_at=datetime(2026, 12, 11, 19, 30)))
+    db.commit()
+    page = boss_client.get("/activity?view=admin").text
+    assert "12 Dec 2026, 01:00" in page and "India time" in page
