@@ -275,7 +275,24 @@
     <fieldset><legend>The parts</legend>
       {% for c in part_choices %}<label class="check"><input type="checkbox" name="part_id" value="{{ c.id }}"> {{ c.title }}</label>{% endfor %}
     </fieldset>
-    <p class="hint">Check the parts first: a video that is in this class but in none of the parts is not in the pack.</p>
+    {% set names = part_choices|map(attribute='title')|join(' or ') %}
+    {% set paid, free = left_out.paid, left_out.free %}
+    {% if paid %}
+    <div class="notice notice-error" role="note">
+      <p><strong>{{ paid|length }} paid lesson{{ 's' if paid|length != 1 }} in this class {{ 'is' if paid|length == 1 else 'are' }} in neither part.</strong>
+        People who get the pack will not be able to watch {{ 'it' if paid|length == 1 else 'them' }}.
+        To keep {{ 'it' if paid|length == 1 else 'them' }}, add {{ 'it' if paid|length == 1 else 'them' }} to {{ names }} first.</p>
+      <ol>{% for v in paid %}<li>{{ v.title }}</li>{% endfor %}</ol>
+    </div>
+    {% else %}
+    <p class="hint">Every paid lesson in this class is in {{ names }}, so buyers lose nothing.</p>
+    {% endif %}
+    {% if free %}
+    <details class="hint"><summary>{{ free|length }} free YouTube video{{ 's' if free|length != 1 }} (trailers and samples) {{ 'is' if free|length == 1 else 'are' }} in neither part</summary>
+      <p>These are free videos, not paid lessons, so buyers lose nothing. If you want one on a part's page, add it to that part.</p>
+      <ol>{% for v in free %}<li>{{ v.title }}</li>{% endfor %}</ol>
+    </details>
+    {% endif %}
     <div class="actions"><button class="btn-danger" type="submit">Sell as parts</button></div>
   </form>
 </div>

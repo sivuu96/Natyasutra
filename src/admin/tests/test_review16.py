@@ -139,3 +139,18 @@ def test_sell_as_parts_on_the_more_tab(db, boss, course, boss_client):
     assert done.headers["location"] == f"/collections/{bundle_id}?tab=members"
     assert "Part of the money" in c.get(done.headers["location"]).text
     assert "Sell as parts" not in c.get(f"/classes/{course['whole'].id}?tab=more").text  # removed now
+
+
+def test_the_card_names_lessons_in_no_part_and_free_videos_apart(db, boss, course, boss_client):
+    whole = course["whole"]
+    _lessons(db, whole, ["only-here"])
+    trailer = make_video(db, "Free sample")
+    db.get(Media, trailer.id).source, db.get(Media, trailer.id).external_ref = "youtube", "https://youtu.be/x"
+    db.add(Membership(collection_item_id=whole.id, item_id=trailer.id, display_order=9))
+    db.commit()
+    found = bundles.left_out(db, whole, [course["p1"], course["p2"]])
+    assert [v.title for v in found["paid"]] == ["Intermediate Lessons only-here"]
+    assert [v.title for v in found["free"]] == ["Free sample"]
+    page = boss_client.get(f"/classes/{whole.id}?tab=more").text
+    assert "1 paid lesson in this class is in neither part" in page and "Intermediate Lessons only-here" in page
+    assert "1 free YouTube video" in page

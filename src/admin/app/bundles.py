@@ -231,6 +231,21 @@ def _video_links(db: Session, class_id: int) -> set[tuple[str, str]]:
                           .where(Membership.collection_item_id == class_id, Media.external_ref.is_not(None))).all())
 
 
+def left_out(db: Session, whole: Item, parts: list[Item]) -> dict[str, list[Item]]:
+    """The class's videos that are in none of the parts, in the class's order: 'paid' lessons (buyers of
+    the pack would not get them) and 'free' YouTube videos (trailers and samples, free to anyone)."""
+    covered = set().union(*(_video_links(db, p.id) for p in parts)) if parts else set()
+    rows = db.execute(select(Item, Media.source, Media.external_ref)
+                      .join(Membership, Membership.item_id == Item.id).join(Media, Media.item_id == Item.id)
+                      .where(Membership.collection_item_id == whole.id, Item.deleted_at.is_(None))
+                      .order_by(Membership.display_order, Item.id)).all()
+    found: dict[str, list[Item]] = {"paid": [], "free": []}
+    for item, source, ref in rows:
+        if (source, ref) not in covered:
+            found["free" if source == "youtube" else "paid"].append(item)
+    return found
+
+
 def part_choices(db: Session, whole: Item) -> list[Item]:
     """The parts a class can be sold as: live classes with the same main teacher that share some of its
     videos. Only a class that also exists as smaller classes has two or more; for any other class "Sell as
