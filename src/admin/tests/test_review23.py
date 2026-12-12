@@ -1,0 +1,140 @@
+"""Review of 2026-12-13: customers' Country and Paid orders filters, a fee with no project, no "No kind yet"
+tab, and the one-off fix (joined dates, the old "other artists", the old projects, newspapers)."""
+
+import importlib.util
+from datetime import date, datetime
+from decimal import Decimal
+from pathlib import Path
+
+from sqlalchemy import text
+
+from app import people, revenue
+from app.models import (
+    Account, Article, BankAccount, Collection, Contributor, ContributorArea, DimCountry, Item, Payout, Profile,
+    Publication,
+)
+from tests.conftest import make_account, make_class, make_collection
+from tests.test_review18 import _sale
+from tests.test_review3 import admin, client  # noqa: F401
+
+
+def _fix():
+    path = Path(__file__).resolve().parents[2] / "db" / "fixes" / "fourteenth_review.py"
+    spec = importlib.util.spec_from_file_location("fourteenth_review", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_customers_filter_by_country_and_by_more_than_so_many_paid_orders(db, refs, admin, client):
+    india, usa = DimCountry(alpha_2="IN", name="India"), DimCountry(alpha_2="US", name="United States")
+    db.add_all([india, usa])
+    db.commit()
+    cls = make_class(db, admin, "Bharatanatyam")
+    many, two, none = (make_account(db, f"{n}@example.com", "customer") for n in ("many", "two", "none"))
+    for account, country in ((many, india), (two, usa), (none, india)):
+        profile = db.get(Profile, account.id) or Profile(account_id=account.id)
+        profile.country_id = country.id
+        db.merge(profile)
+    db.commit()
+    for n in range(6):
+        _sale(db, many, cls, f"M-{n}")
+    _sale(db, two, cls, "T-1")
+    _sale(db, two, cls, "T-2", status="refunded")  # counted, as the Paid orders column counts it
+
+    def shown(**kw):
+        return {a.email.split("@")[0] for a, _ in db.execute(people.customers_query(**kw)).all()} & {"many", "two", "none"}
+    assert shown(country_id=india.id) == {"many", "none"} and shown(country_id=usa.id) == {"two"}
+    assert shown(paid_orders="1") == {"many", "two"} and shown(paid_orders="5") == {"many"}
+    assert shown(paid_orders="10") == set()
+    page = client.get("/customers").text
+    assert "More than 5" in page and "India (2)" in page and "United States (1)" in page
+    assert "many@example.com" not in client.get(f"/customers?country={usa.id}").text
+
+
+def test_a_fee_can_be_paid_with_no_project(db, refs, admin):
+    guru = db.get(Contributor, refs["guru"])
+    payout = revenue.request_project_fee(db, admin, guru.id, None, Decimal("4000"), "INR", "Singing for a recording")
+    assert payout.project_item_id is None and payout.kind == "project_fee"
+
+
+def test_artists_have_no_no_kind_yet_tab(db, refs, admin, client):
+    assert "?kind=none" not in client.get("/people").text  # the tab is gone
+
+
+def test_the_fix_dates_customers_folds_in_the_other_artists_and_drops_the_old_projects(db, refs, admin, tmp_path):
+    fix = _fix()
+    for table in ("usr_contributors", "cnt_item"):  # kept by the DDL, not the model
+        for column in ("legacy_table VARCHAR(40)", "legacy_id INTEGER"):
+            db.execute(text(f"ALTER TABLE {table} ADD COLUMN {column}"))
+    # joined dates
+    customer = make_account(db, "old@example.com", "customer")
+    customer.legacy_source, customer.legacy_id = "tb_student", 24
+    db.commit()
+    csv_file = tmp_path / "join.csv"
+    csv_file.write_text("student_id,joined\n24,2019-10-31 14:07:25\n", encoding="utf-8")
+    fix.JOIN_DATES = csv_file
+    assert fix.join_dates(db, admin, apply=True) == 1
+    assert db.get(Account, customer.id).created_at == datetime(2019, 10, 31, 14, 7, 25)
+    assert fix.join_dates(db, admin, apply=False) == 0
+
+    # the old "other artists"
+    def person(name, table, legacy_id):
+        p = Contributor(contributor_type="artist", display_name=name, status="active")
+        db.add(p)
+        db.flush()
+        db.execute(text("UPDATE usr_contributors SET legacy_table=:t, legacy_id=:i WHERE id=:p"),
+                   {"t": table, "i": legacy_id, "p": p.id})
+        return p
+    madhu, madhu_paid = person("Kottakkal Madhu", "tb_music_artist", 9), person("Kottakkal Madhu", "tb_other_artist", 5)
+    test_record = person("Ajithkumar", "tb_other_artist", 1)
+    kannan = person("Kannan K P", "tb_other_artist", 4)
+    project = make_collection(db, admin, "project", "Gita Govindam Mohiniyattam")
+    db.execute(text("UPDATE cnt_item SET legacy_table='tb_project', legacy_id=3 WHERE id=:i"), {"i": project.id})
+    bank = BankAccount(contributor_id=madhu_paid.id, holder_name="Kottakkal Madhu", account_number_enc=b"x",
+                       account_last4="1234")
+    db.add(bank)
+    db.flush()
+    fee = Payout(contributor_id=madhu_paid.id, bank_account_id=bank.id, kind="project_fee", project_item_id=project.id,
+                 amount=Decimal("25000"), currency="INR", status="paid", requested_by=admin.id,
+                 paid_on=date(2003, 6, 20), remarks="Paid through the old site.")
+    db.add(fee)
+    db.commit()
+
+    assert fix.merge_artists(db, admin, apply=True) == 1
+    assert db.get(Contributor, madhu_paid.id).merged_into_id == madhu.id
+    assert db.get(BankAccount, bank.id).contributor_id == madhu.id and db.get(Payout, fee.id).contributor_id == madhu.id
+    assert fix.delete_test_artist(db, admin, apply=True) == 1 and db.get(Contributor, test_record.id).deleted_at
+    assert fix.music_kind(db, admin, apply=True) == 1
+    assert db.get(ContributorArea, (kannan.id, refs["music"])) is not None
+    assert fix.fee_date(db, admin, apply=True) == 1 and db.get(Payout, fee.id).paid_on == date(2023, 6, 20)
+    assert fix.projects(db, admin, apply=True) == 1
+    fee = db.get(Payout, fee.id)
+    assert fee.project_item_id is None and fee.remarks.endswith("Project fee for Gita Govindam Mohiniyattam.")
+    assert db.get(Item, project.id).deleted_at is not None
+    # a second run finds nothing to do
+    assert (fix.merge_artists(db, admin, apply=False), fix.delete_test_artist(db, admin, apply=False),
+            fix.music_kind(db, admin, apply=False), fix.fee_date(db, admin, apply=False),
+            fix.projects(db, admin, apply=False)) == (0, 0, 0, 0, 0)
+    assert "Kottakkal Madhu" in [p.display_name for p in db.execute(people.contributors_query()).scalars()]
+
+
+def test_the_fix_tidies_newspaper_names_into_one_per_paper(db, refs, admin):
+    fix = _fix()
+    papers = {name: Publication(name=name) for name in ("The New Indian Express", "New Indian Express", "DECCAN HERALD")}
+    db.add_all(papers.values())
+    db.commit()
+    items = []
+    for name in papers:
+        item = Item(kind="article", slug=name.lower().replace(" ", "-"), title=name, status="published",
+                    visibility="public", created_by=admin.id)
+        db.add(item)
+        db.flush()
+        db.add(Article(item_id=item.id, article_type_id=refs["media"], publication_id=papers[name].id))
+        items.append(item)
+    db.commit()
+    assert fix.papers(db, admin, apply=True) == 2
+    names = sorted(p.name for p in db.query(Publication).all())
+    assert names == ["Deccan Herald", "The New Indian Express"]
+    assert db.get(Article, items[1].id).publication_id == papers["The New Indian Express"].id
+    assert fix.papers(db, admin, apply=False) == 0

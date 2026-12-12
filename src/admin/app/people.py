@@ -55,7 +55,6 @@ GURU_LEVELS = {
                                          "pass on knowledge to the next generation."),
 }
 PRODUCER = "producer"
-NOT_SORTED = "none"
 
 
 # ---------- kinds of artist ----------
@@ -208,7 +207,8 @@ def _live(now):
 
 def contributors_query(q: str = "", kind: str = "", page: str = "", category_id: int | None = None,
                        now: datetime | None = None):
-    """kind: a section's code, 'producer', or 'none' (an artist with no kind yet). page: 'live' or 'not_live'."""
+    """kind: a section's code, or 'producer'. page: 'live' or 'not_live'. (Every artist has a kind: adding one
+    needs it, and the old site's few without one were sorted out on 2026-12-13, so there is no "No kind yet".)"""
     from app.publishing import india_now
     stmt = select(Contributor).where(Contributor.merged_into_id.is_(None), Contributor.deleted_at.is_(None))
     if q.strip():
@@ -216,8 +216,6 @@ def contributors_query(q: str = "", kind: str = "", page: str = "", category_id:
     has_kind = select(ContributorArea.contributor_id).join(DimClassArea, DimClassArea.id == ContributorArea.area_id)
     if kind == PRODUCER:
         stmt = stmt.where(Contributor.contributor_type == PRODUCER)
-    elif kind == NOT_SORTED:
-        stmt = stmt.where(Contributor.contributor_type != PRODUCER, Contributor.id.not_in(has_kind))
     elif kind:
         stmt = stmt.where(Contributor.id.in_(has_kind.where(DimClassArea.code == kind)))
     if page == "live":
@@ -236,7 +234,7 @@ def kind_counts(db: Session) -> dict[str, int]:
         .join(ContributorArea, ContributorArea.area_id == DimClassArea.id)
         .join(Contributor, Contributor.id == ContributorArea.contributor_id)
         .where(Contributor.merged_into_id.is_(None), Contributor.deleted_at.is_(None)).group_by(DimClassArea.code)).all()}
-    for name in (PRODUCER, NOT_SORTED):
+    for name in (PRODUCER,):
         counts[name] = db.execute(select(func.count()).select_from(contributors_query(kind=name).subquery())).scalar()
     counts[""] = db.execute(select(func.count()).select_from(contributors_query().subquery())).scalar()
     return counts
@@ -640,6 +638,18 @@ BUYING = {"access_now": "Has access now", "ending": "Access ends in the next 30 
           "lapsed": "Had access, ended, not renewed", "bought": "Bought something", "never": "Never bought",
           "unfinished": "Started paying, never finished"}
 PAID_IN = {"inr": "Rupees (India)", "usd": "Dollars (abroad)"}
+# How many paid orders (paid or later refunded, as the list's Paid orders column counts them): review
+# 2026-12-13. "Bought something" and "Never bought" under Buying cover one or more, and none.
+PAID_ORDERS = {"1": "More than 1", "5": "More than 5", "10": "More than 10"}
+
+
+def customer_countries(db: Session) -> list[tuple[int, str, int]]:
+    """The countries customers' profiles give, A to Z, each with how many customers: for the Country filter."""
+    customer_ids = select(AccountRole.account_id).where(AccountRole.role == "customer", AccountRole.revoked_at.is_(None))
+    return [tuple(r) for r in db.execute(
+        select(DimCountry.id, DimCountry.name, func.count()).join(Profile, Profile.country_id == DimCountry.id)
+        .where(Profile.account_id.in_(customer_ids)).group_by(DimCountry.id, DimCountry.name)
+        .order_by(DimCountry.name)).all()]
 
 
 def _buying_where(buying: str, now: datetime):
@@ -665,7 +675,8 @@ def _buying_where(buying: str, now: datetime):
     return None
 
 
-def customers_query(q: str = "", status: str = "", buying: str = "", paid_in: str = "", now: datetime | None = None):
+def customers_query(q: str = "", status: str = "", buying: str = "", paid_in: str = "", now: datetime | None = None,
+                    country_id: int | None = None, paid_orders: str = ""):
     from app.models import Order
     customer_ids = select(AccountRole.account_id).where(AccountRole.role == "customer", AccountRole.revoked_at.is_(None))
     stmt = (select(Account, Profile).outerjoin(Profile, Profile.account_id == Account.id)
@@ -682,6 +693,12 @@ def customers_query(q: str = "", status: str = "", buying: str = "", paid_in: st
     if paid_in in PAID_IN:
         currency = Order.currency == "USD" if paid_in == "usd" else Order.currency != "USD"
         stmt = stmt.where(Account.id.in_(select(Order.account_id).where(Order.status == "paid", currency)))
+    if country_id:
+        stmt = stmt.where(Profile.country_id == country_id)
+    if paid_orders in PAID_ORDERS:
+        stmt = stmt.where(Account.id.in_(
+            select(Order.account_id).where(Order.status.in_(("paid", "refunded"))).group_by(Order.account_id)
+            .having(func.count() > int(paid_orders))))
     return stmt.order_by(Account.created_at.desc(), Account.id.desc())
 
 

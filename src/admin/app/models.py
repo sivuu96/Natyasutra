@@ -332,16 +332,36 @@ class Membership(Base):
     share_percent: Mapped[float | None] = mapped_column(Numeric(6, 3), nullable=True)  # a bundle's class (047)
 
 
+class Publication(Base):
+    """A newspaper, magazine or channel that covered NatyaSutra (052): picked from a list on Media coverage."""
+    __tablename__ = "dim_publication"
+
+    id: Mapped[int] = mapped_column(SmallId, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(160), unique=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
 class Article(Base):
     __tablename__ = "cnt_article"
 
     item_id: Mapped[int] = mapped_column(BigId, ForeignKey("cnt_item.id"), primary_key=True)
     article_type_id: Mapped[int | None] = mapped_column(SmallId, ForeignKey("dim_article_type.id"), nullable=True)
-    source_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    publication_id: Mapped[int | None] = mapped_column(SmallId, ForeignKey("dim_publication.id"), nullable=True)
     source_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    clipping_key: Mapped[str | None] = mapped_column(String(500), nullable=True)  # the clipping, a PDF (052)
     published_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     read_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    related_item_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("cnt_item.id"), nullable=True)
+
+
+class ArticleLink(Base):
+    """What an article is about (052): one artist, art form (a dance category) or class per row."""
+    __tablename__ = "cnt_article_link"
+
+    id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    article_item_id: Mapped[int] = mapped_column(BigId, ForeignKey("cnt_article.item_id"))
+    contributor_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("usr_contributors.id"), nullable=True)
+    category_id: Mapped[int | None] = mapped_column(SmallId, ForeignKey("dim_category.id"), nullable=True)
+    class_item_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("cnt_item.id"), nullable=True)
 
 
 class Page(Base):

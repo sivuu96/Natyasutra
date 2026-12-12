@@ -195,7 +195,8 @@ def test_a_share_picture_can_be_an_upload(db, world, folder):
 def test_only_pictures_within_the_limits_are_taken(db, world, folder):
     sign_in("sudheesh@invis.in")
     token = csrf_from(client.get("/media").text)
-    for content_type, size in (("application/pdf", "100"), ("image/jpeg", str(uploads.MAX_BYTES + 1))):
+    # a PDF may be uploaded (a newspaper clipping, 2026-12-13), other files not
+    for content_type, size in (("application/zip", "100"), ("image/jpeg", str(uploads.MAX_BYTES + 1))):
         answer = client.post("/uploads/start", data={"csrf_token": token, "filename": "x", "content_type": content_type,
                                                      "size": size}, headers={"X-Natya-Fetch": "1"})
         assert answer.status_code == 400

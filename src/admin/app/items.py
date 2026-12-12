@@ -321,27 +321,35 @@ def set_tags(db: Session, item: Item, typed: str | None) -> tuple[str, str] | No
 
 
 def update_more(db: Session, item: Item, actor: Account, form) -> dict:
+    """The More tab. Its form leaves out the search-engine box where that is on the Details tab (latest
+    updates), and the web address for something with no page (media coverage): those are kept as they are."""
     from app.forms import Field, parse
-    fields = [
-        Field("language_id", "Language", "choice", choices={l.id: l.label for l in languages(db)}),
-        Field("meta_title", "Title for search engines", max=255),
-        Field("meta_description", "Description for search engines", "textarea", max=500),
-        Field("slug", "Web address", required=True, max=190),
-        Field("tags", "Tags", max=1000),
-    ]
+    seo, has_slug = "meta_title" in form, "slug" in form
+    fields = [Field("language_id", "Language", "choice", choices={l.id: l.label for l in languages(db)})]
+    if seo:
+        fields += [Field("meta_title", "Title for search engines", max=255),
+                   Field("meta_description", "Description for search engines", "textarea", max=500),
+                   Field("tags", "Tags", max=1000)]
+    if has_slug:
+        fields.append(Field("slug", "Web address", required=True, max=190))
     data = parse(fields, form)
-    slug = _slug_re.sub("-", data["slug"].lower()).strip("-")
-    if not slug:
-        raise ValidationError("The web address needs at least one letter or number.")
-    if db.execute(select(Item.id).where(Item.kind == item.kind, Item.slug == slug, Item.id != item.id)).first():
-        raise ValidationError("Another item already uses that web address. Choose a different one.")
-    data["slug"] = slug
+    names = ["language_id"]
+    if has_slug:
+        slug = _slug_re.sub("-", data["slug"].lower()).strip("-")
+        if not slug:
+            raise ValidationError("The web address needs at least one letter or number.")
+        if db.execute(select(Item.id).where(Item.kind == item.kind, Item.slug == slug, Item.id != item.id)).first():
+            raise ValidationError("Another item already uses that web address. Choose a different one.")
+        data["slug"] = slug
+        names.append("slug")
+    if seo:
+        names += ["meta_title", "meta_description"]
     changed = {}
-    for name in ("language_id", "meta_title", "meta_description", "slug"):
+    for name in names:
         if getattr(item, name) != data[name]:
             changed[name] = (getattr(item, name), data[name])
             setattr(item, name, data[name])
-    tag_change = set_tags(db, item, data["tags"])
+    tag_change = set_tags(db, item, data["tags"]) if seo else None
     if tag_change:
         changed["tags"] = tag_change
     db.flush()

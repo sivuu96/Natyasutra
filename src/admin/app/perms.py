@@ -154,7 +154,8 @@ NAV: list[tuple[str, list[NavLink]]] = [
         NavLink("Video gallery", "/video-gallery", VIEW),
     ]),
     ("Content", [
-        NavLink("Articles", "/articles", VIEW),
+        NavLink("Latest updates", "/articles/updates", VIEW),  # articles, as two lists (review, 2026-12-13)
+        NavLink("Media coverage", "/articles/media", VIEW),
         NavLink("Pages", "/pages", VIEW),
         NavLink("Products", "/products", VIEW),
         NavLink("Collections and projects", "/collections", VIEW),

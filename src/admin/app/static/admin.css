@@ -364,3 +364,8 @@ fieldset.period .hint { margin-top: 0.3rem; }
 .picture-row img { width: 64px; height: 48px; object-fit: cover; border-radius: 3px; }
 .part-input { width: 5.5rem; }
 .table th.num, .table td.num { text-align: right; white-space: nowrap; }
+
+/* An article's "Link it to" rows (review, 2026-12-13): the choice takes the width, long class names fit. */
+.link-row { margin: 0; flex-wrap: nowrap; }
+.link-row .link-pick { flex: 1; min-width: 0; }
+.link-row .link-pick select { width: 100%; max-width: 100%; }

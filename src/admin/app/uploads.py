@@ -38,6 +38,7 @@ from app.config import get_settings
 from app.content import ValidationError
 
 TYPES = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
+DOCUMENTS = {"application/pdf": "pdf"}  # a newspaper clipping on Media coverage (review, 2026-12-13)
 MAX_BYTES = 20 * 1024 * 1024
 WIDTHS = (320, 800, 1600)
 UPLOADED, LEGACY = "uploads/", "legacy/"
@@ -172,8 +173,9 @@ def start(filename: str | None, content_type: str | None, size: str | int | None
     if store is None:
         raise ValidationError("Uploading is not set up on this server yet. Paste a link instead.")
     content_type = (content_type or "").lower()
-    if content_type not in TYPES:
-        raise ValidationError("Please choose a JPEG, PNG or WebP picture.")
+    kinds = {**TYPES, **DOCUMENTS}
+    if content_type not in kinds:
+        raise ValidationError("Please choose a JPEG, PNG or WebP picture, or a PDF.")
     try:
         size = int(size or 0)
     except ValueError:
@@ -181,7 +183,7 @@ def start(filename: str | None, content_type: str | None, size: str | int | None
     if not 0 < size <= MAX_BYTES:
         raise ValidationError(f"Please choose a picture up to {MAX_BYTES // (1024 * 1024)} MB.")
     today = datetime.utcnow()
-    key = f"{UPLOADED}{today:%Y/%m}/{uuid.uuid4().hex}.{TYPES[content_type]}"
+    key = f"{UPLOADED}{today:%Y/%m}/{uuid.uuid4().hex}.{kinds[content_type]}"
     return {"key": key, "name": (filename or "")[:120], **store.upload_form(key, content_type)}
 
 
@@ -229,6 +231,21 @@ def claim(key: str) -> Picture:
     if len(data) > MAX_BYTES:
         raise ValidationError(f"Please choose a picture up to {MAX_BYTES // (1024 * 1024)} MB.")
     return make_web_sizes(store, key, data)
+
+
+def claim_document(key: str) -> str:
+    """An uploaded PDF is being saved into a form: check that it is one. Returns its key."""
+    store = storage()
+    if store is None:
+        raise ValidationError("Uploading is not set up on this server yet.")
+    if not key.startswith(UPLOADED) or not key.endswith(".pdf") or ".." in key or len(key) > 500:
+        raise ValidationError("That is not an uploaded PDF.")
+    data = store.read(key)
+    if data is None:
+        raise ValidationError("The uploaded PDF was not found. Please upload it again.")
+    if not data.startswith(b"%PDF") or len(data) > MAX_BYTES:
+        raise ValidationError(f"Please upload a PDF of up to {MAX_BYTES // (1024 * 1024)} MB.")
+    return key
 
 
 def media_columns(picture: Picture) -> dict:

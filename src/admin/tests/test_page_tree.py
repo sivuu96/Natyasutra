@@ -112,7 +112,7 @@ def test_the_pages_screens_work_and_articles_are_separate(db, editor):
     pin = [p for to, p in mailer._outbox if to == editor.email][-1]
     client.post("/login/code", data={"pin": pin, "csrf_token": _csrf(client.get("/login/code").text)})
     home = client.get("/").text
-    assert ">Articles<" in home and ">Pages<" in home and "Articles and pages" not in home
+    assert ">Latest updates<" in home and ">Media coverage<" in home and ">Pages<" in home
     listing = client.get("/pages").text
     assert "Epic" in listing and "The Theme" in listing and "Gita Govinda" in listing
     assert "Epic" not in client.get("/articles").text

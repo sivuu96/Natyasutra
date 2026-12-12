@@ -9,6 +9,10 @@
     {% for k, v in BUYING.items() %}<option value="{{ k }}" {% if buying == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
   <div><label for="paid_in">Paid in</label><select id="paid_in" name="paid_in"><option value="">Any</option>
     {% for k, v in PAID_IN.items() %}<option value="{{ k }}" {% if paid_in == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+  <div><label for="paid_orders">Paid orders</label><select id="paid_orders" name="paid_orders"><option value="">Any number</option>
+    {% for k, v in PAID_ORDERS.items() %}<option value="{{ k }}" {% if paid_orders == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+  <div><label for="country">Country</label><select id="country" name="country"><option value="">Any</option>
+    {% for cid, name, n in countries %}<option value="{{ cid }}" {% if country == cid|string %}selected{% endif %}>{{ name }} ({{ "{:,}".format(n) }})</option>{% endfor %}</select></div>
   <div><label for="status">Account</label><select id="status" name="status"><option value="">Any</option>
     {% for k, v in ACCOUNT_STATUS.items() %}<option value="{{ k }}" {% if status == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
   <button class="btn-primary" type="submit">Show</button>

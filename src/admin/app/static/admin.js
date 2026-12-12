@@ -500,10 +500,14 @@
   function enhance(input) {
     var form = input.form;
     var only = input.hasAttribute("data-upload-only");
+    // data-upload="pdf": a document (a newspaper clipping), not a picture
+    var pdf = input.getAttribute("data-upload") === "pdf";
+    var types = pdf ? ["application/pdf"] : TYPES;
+    var wrongType = pdf ? "Please choose a PDF." : "Please choose a JPEG, PNG or WebP picture.";
     var box = document.createElement("div");
     box.className = "upload-box";
     box.innerHTML = '<button type="button" class="btn upload-choose">Upload from this computer</button>' +
-      '<input type="file" accept="' + TYPES.join(",") + '" hidden>' +
+      '<input type="file" accept="' + types.join(",") + '" hidden>' +
       '<button type="button" class="link upload-undo" hidden>Use a link instead</button>' +
       '<span class="upload-status" role="status" aria-live="polite"></span>' +
       '<img class="upload-preview" alt="" hidden>' +
@@ -513,6 +517,10 @@
       input.classList.add("sr-only");
       input.tabIndex = -1;
       box.querySelector(".upload-choose").textContent = "Choose a photo";
+      box.querySelector(".upload-undo").remove();
+    }
+    if (pdf) {  // a PDF is only ever uploaded, never a link typed in
+      box.querySelector(".upload-choose").textContent = "Upload a PDF from this computer";
       box.querySelector(".upload-undo").remove();
     }
     var picker = box.querySelector('input[type="file"]');
@@ -530,8 +538,8 @@
 
     function send(file) {
       if (!file) { return; }
-      if (TYPES.indexOf(file.type) < 0) { say("Please choose a JPEG, PNG or WebP picture.", true); return; }
-      if (file.size > MAX) { say("Please choose a picture up to 20 MB.", true); return; }
+      if (types.indexOf(file.type) < 0) { say(wrongType, true); return; }
+      if (file.size > MAX) { say("Please choose a file up to 20 MB.", true); return; }
       var token = form && form.querySelector('input[name="csrf_token"]');
       var body = new URLSearchParams({ csrf_token: token ? token.value : "", filename: file.name,
                                        content_type: file.type, size: String(file.size) });
@@ -565,8 +573,10 @@
           input.type = "text";
           input.value = key;
           input.readOnly = true;
-          preview.src = URL.createObjectURL(file);
-          preview.hidden = false;
+          if (!pdf) {
+            preview.src = URL.createObjectURL(file);
+            preview.hidden = false;
+          }
           if (undo) { undo.hidden = false; }
           say("Uploaded " + file.name + ". Save to keep it.");
         })

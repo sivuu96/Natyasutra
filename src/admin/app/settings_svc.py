@@ -18,10 +18,10 @@ from app import perms
 from app.content import ValidationError
 from app.forms import Field
 from app.models import (
-    Account, AccountRole, AdminAction, ContentChange, DeductionHead, DimArticleType, DimAttributeKey, DimCategory,
+    Account, AccountRole, AdminAction, ContentChange, DeductionHead, DimAttributeKey, DimCategory,
     DimClassArea,
     DimCountry, DimLanguage, DimMaritalStatus, DimRole, DimSectionType, DimState, DimTrackType, Item,
-    LoginAttempt, Permission, Policy, PolicyAssignment, PolicyPermission,
+    LoginAttempt, Permission, Policy, PolicyAssignment, PolicyPermission, Publication,
 )
 from app.web import audit
 
@@ -94,9 +94,13 @@ def ref_lists(db: Session | None = None) -> dict[str, RefList]:
             help="How a person is credited: primary guru, co-teacher, artist and so on. "
                  "The class checklist looks for the code 'primary'.",
             order_by=(DimRole.sort_order, DimRole.label)),
-        "article-types": RefList("article-types", "Article types", DimArticleType, [
-            Field("code", "Code", required=True, max=60), Field("label", "Name", required=True, max=120), order, active],
-            order_by=(DimArticleType.sort_order, DimArticleType.label)),
+        # Articles are two fixed kinds, Latest updates and Media coverage, each with its own list (review,
+        # 2026-12-13), so their types are not a list to change here; the newspapers are.
+        "publications": RefList("publications", "Newspapers and channels", Publication, [
+            Field("name", "Name", required=True, max=160), active],
+            label_attr="name", code_attr=None, order_by=(Publication.name,),
+            help="Where media coverage appeared. Picked from this list on Media coverage; a new one can also "
+                 "be typed in there. Hiding one keeps it on the coverage that has it."),
         "track-types": RefList("track-types", "Music track types", DimTrackType, [
             Field("code", "Code", required=True, max=60), Field("label", "Name", required=True, max=120), order, active],
             order_by=(DimTrackType.sort_order, DimTrackType.label)),

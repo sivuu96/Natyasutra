@@ -37,7 +37,7 @@ def people_list(request: Request, q: str = "", kind: str = "", page_state: str =
                 form=form, area=area, kinds=kinds, counts=svc.kind_counts(db), credits=svc.credit_counts(db, ids),
                 kinds_of=svc.kinds_of(db, ids), states={c.id: publishing.of_person(c) for c in paged.rows},
                 main_choices=(choices.get(area.category_domain, []) if area else []),
-                artist_kind=svc.kind_label, PRODUCER=svc.PRODUCER, NOT_SORTED=svc.NOT_SORTED)
+                artist_kind=svc.kind_label, PRODUCER=svc.PRODUCER)
 
 
 def _new_page(request, db, me, values):
@@ -240,10 +240,14 @@ def bank_reveal(request: Request, person_id: int, bank_id: int, form: FormData =
 
 @router.get("/customers", response_class=HTMLResponse)
 def customers_list(request: Request, q: str = "", status: str = "", buying: str = "", paid_in: str = "", p: str = "1",
+                   country: str = "", paid_orders: str = "",
                    me: Account = Depends(require("customer.view")), db: Session = Depends(get_db)):
-    paged = paginate(db, svc.customers_query(q, status, buying, paid_in), p, scalars=False)
+    country_id = int(country) if country.isdigit() else None
+    paged = paginate(db, svc.customers_query(q, status, buying, paid_in, country_id=country_id,
+                                             paid_orders=paid_orders), p, scalars=False)
     return page(request, "customers_list.html", me=me, paged=paged, q=q, status=status, buying=buying, paid_in=paid_in,
-                BUYING=svc.BUYING, PAID_IN=svc.PAID_IN,
+                BUYING=svc.BUYING, PAID_IN=svc.PAID_IN, PAID_ORDERS=svc.PAID_ORDERS, country=country,
+                paid_orders=paid_orders, countries=svc.customer_countries(db),
                 orders=svc.order_counts(db, [a.id for a, _ in paged.rows]))
 
 

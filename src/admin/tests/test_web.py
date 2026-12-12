@@ -101,9 +101,11 @@ def test_blocked_publish_shows_the_missing_items(db, refs):
 def test_articles_list_and_form_render(db, refs):
     make_account(db, "anitha@invis.in", "admin")
     sign_in("anitha@invis.in")
-    assert client.get("/articles").status_code == 200
-    assert "Add an article" in client.get("/articles").text
-    assert client.get("/articles/new").status_code == 200
+    assert client.get("/articles").status_code == 200  # goes to Latest updates
+    assert "Add a latest update" in client.get("/articles").text
+    assert client.get("/articles/updates/new").status_code == 200
+    assert "Add a piece of media coverage" in client.get("/articles/media").text
+    assert client.get("/articles/media/new").status_code == 200
 
 
 def test_videos_tab_shows_order_lessons_trailers_and_price(db, refs):

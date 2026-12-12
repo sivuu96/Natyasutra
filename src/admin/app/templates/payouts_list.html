@@ -27,7 +27,7 @@
   {{ ui.csrf_input() }}
   <h2>Pay a project fee</h2>
   <label for="pp">Who</label><select id="pp" name="contributor_id" required><option value="">Choose</option>{% for p in people %}<option value="{{ p.id }}">{{ p.display_name }}</option>{% endfor %}</select>
-  <label for="pj">Project</label><select id="pj" name="project_id" required><option value="">Choose</option>{% for it in projects %}<option value="{{ it.id }}">{{ it.title }}</option>{% endfor %}</select>
+  {% if projects %}<label for="pj">Project <span class="muted">(optional)</span></label><select id="pj" name="project_id"><option value="">None</option>{% for it in projects %}<option value="{{ it.id }}">{{ it.title }}</option>{% endfor %}</select>{% endif %}
   <div class="two-up">
     <div class="field"><label for="pa">Fee</label><input id="pa" name="amount" inputmode="decimal" required></div>
     <div class="field"><label for="pc">In</label><select id="pc" name="currency">{% for k, v in CURRENCIES.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>

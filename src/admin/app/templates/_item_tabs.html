@@ -98,7 +98,9 @@
 {% endif %}
 {%- endmacro %}
 
-{% macro more_tab(item) -%}
+{# seo: false where the page's search-engine box is on its Details tab (latest updates). slug: false for
+   something with no page of its own (media coverage, a card that links out). #}
+{% macro more_tab(item, seo=true, slug=true) -%}
 <h2>More settings</h2>
 <form method="post" action="/items/{{ item.id }}/more" class="card stack">
   {{ ui.csrf_input() }}
@@ -106,16 +108,16 @@
     <div class="field"><label for="m-lang">Language</label>
       <select id="m-lang" name="language_id"><option value="">Not chosen</option>
       {% for l in languages %}<option value="{{ l.id }}" {% if item.language_id == l.id %}selected{% endif %}>{{ l.label }}</option>{% endfor %}</select></div>
-    <div class="field"><label for="m-slug">Web address (the last part of the link)</label>
+    {% if slug %}<div class="field"><label for="m-slug">Web address (the last part of the link)</label>
       <input id="m-slug" name="slug" value="{{ item.slug }}" maxlength="190" required>
-      <p class="hint">Changing it breaks old links to this page.</p></div>
+      <p class="hint">Changing it breaks old links to this page.</p></div>{% endif %}
     <div class="field"><label for="m-from">Show on the site from</label>
       <input id="m-from" name="published_from" type="datetime-local" value="{{ item.published_from|iso }}"></div>
     <div class="field"><label for="m-to">Show until</label>
       <input id="m-to" name="published_to" type="datetime-local" value="{{ item.published_to|iso }}">
       <p class="hint">Leave empty to keep showing it.</p></div>
   </div>
-  {{ ui.seo_fields(item.meta_title, item.meta_description, prefix='m', tags=tags) }}
+  {% if seo %}{{ ui.seo_fields(item.meta_title, item.meta_description, prefix='m', tags=tags) }}{% endif %}
   {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save</button> {{ ui.save_back() }}</div>{% endif %}
 </form>
 {# A page with its own remove and delete card (classes, albums, playlists, pages) passes it with

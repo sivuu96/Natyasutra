@@ -824,16 +824,17 @@ def request_project_fee(db: Session, actor: Account, contributor_id: int | None,
                         amount: Decimal | None, currency: str, remarks: str | None) -> Payout:
     if not contributor_id or db.get(Contributor, contributor_id) is None:
         raise ValidationError("Choose who is being paid.")
+    # the project is optional (review, 2026-12-13): "What it is for" says what the fee was for
     project = db.get(Collection, project_id) if project_id else None
-    if project is None or project.kind != "project":
-        raise ValidationError("Choose the project this fee is for.")
+    if project_id and (project is None or project.kind != "project"):
+        raise ValidationError("That project was not found. Choose another, or none.")
     if amount is None or amount <= 0:
         raise ValidationError("Enter the fee, more than zero.")
     if not (remarks or "").strip():
         raise ValidationError("Say what the fee is for, for the record.")
     bank = default_bank(db, contributor_id)
     payout = Payout(contributor_id=contributor_id, bank_account_id=bank.id if bank else None, kind="project_fee",
-                    project_item_id=project.item_id, amount=amount, currency=currency, status="requested",
+                    project_item_id=project.item_id if project else None, amount=amount, currency=currency, status="requested",
                     requested_by=actor.id, remarks=remarks.strip()[:500], created_at=datetime.utcnow())
     db.add(payout)
     db.flush()

@@ -1,16 +1,15 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui with context %}
-{% block title %}Articles{% endblock %}
+{% set media = section.code == 'media' %}
+{% block title %}{{ section.heading }}{% endblock %}
 {% block content %}
 <div class="heading-row">
-  <div><h1>Articles</h1><p class="lead">Latest updates from NatyaSutra, and coverage of us in other publications. The site's own long reading is under <a href="/pages">Pages</a>.</p></div>
-  {% if 'programme.update' in perms %}<a class="btn-primary" href="/articles/new">Add an article</a>{% endif %}
+  <div><h1>{{ section.heading }} <span class="count">{{ "{:,}".format(paged.total) }}</span></h1>
+    <p class="lead">{% if media %}Coverage of NatyaSutra in newspapers, magazines and on channels. Each shows on the site as a card that links to the piece and its clipping.{% else %}News from NatyaSutra itself: new classes, tributes, awards. Each is a page on the site.{% endif %} The site's own long reading is under <a href="/pages">Pages</a>.</p></div>
+  {% if 'programme.update' in perms %}<a class="btn-primary" href="/articles/{{ section.path }}/new">Add a {{ section.noun }}</a>{% endif %}
 </div>
-<form method="get" action="/articles" class="filters">
-  <div><label for="q">Search by title</label><input id="q" name="q" type="search" value="{{ q }}"></div>
-  <div><label for="type">Type</label>
-    <select id="type" name="type"><option value="">Any</option>
-    {% for code, text in types.items() %}<option value="{{ code }}" {% if type == code %}selected{% endif %}>{{ text }}</option>{% endfor %}</select></div>
+<form method="get" action="/articles/{{ section.path }}" class="filters">
+  <div><label for="q">Search by {{ 'headline' if media else 'title' }}</label><input id="q" name="q" type="search" value="{{ q }}"></div>
   <div><label for="status">Status</label>
     <select id="status" name="status"><option value="">Any</option>
     {% for code, text in STATUS_LABELS.items() %}<option value="{{ code }}" {% if status == code %}selected{% endif %}>{{ text }}</option>{% endfor %}</select></div>
@@ -18,14 +17,16 @@
 </form>
 {% if rows %}
 <table class="table">
-  <thead><tr><th>Title</th><th>Type</th><th>Published</th><th>Status</th></tr></thead>
+  <thead><tr><th>{{ 'Headline' if media else 'Title' }}</th>{% if media %}<th>Newspaper or channel</th><th>Appeared</th>{% else %}<th>Published</th>{% endif %}<th>Status</th></tr></thead>
   <tbody>
-  {% for item, article, code in rows %}
-    <tr><td><a href="/articles/{{ item.id }}"><strong>{{ item.title }}</strong></a></td>
-      <td>{{ types.get(code, 'Article') }}</td><td>{{ article.published_on|day }}</td><td>{{ ui.item_badge(item) }}</td></tr>
+  {% for item, article, paper in rows %}
+    <tr><td><a href="/articles/{{ section.path }}/{{ item.id }}"><strong>{{ item.title }}</strong></a></td>
+      {% if media %}<td>{{ paper or '—' }}</td><td class="nowrap">{{ article.published_on|day if article.published_on else '—' }}</td>
+      {% else %}<td class="nowrap">{% if item.status == 'published' and item.published_from %}{{ item.published_from|day }}{% else %}<span class="muted">Not live</span>{% endif %}</td>{% endif %}
+      <td>{{ ui.item_badge(item) }}</td></tr>
   {% endfor %}
   </tbody>
 </table>
 {{ ui.pager(paged) }}
-{% else %}{{ ui.empty('No articles match. Try a different search.') }}{% endif %}
+{% else %}{{ ui.empty('Nothing matches. Try a different search.') }}{% endif %}
 {% endblock %}

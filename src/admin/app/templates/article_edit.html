@@ -1,51 +1,115 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui with context %}
 {% import "_item_tabs.html" as t with context %}
-{% block title %}{{ item.title if item else 'New article' }}{% endblock %}
+{% set media = section.code == 'media' %}
+{% set d = draft or {} %}
+{% block title %}{{ item.title if item else 'Add a ' ~ section.noun }}{% endblock %}
 {% block content %}
-{% call ui.back() %}<p><a href="/articles">&larr; All articles</a></p>{% endcall %}
-<h1>{{ item.title if item else 'Add an article' }}</h1>
+{% call ui.back() %}<p><a href="/articles/{{ section.path }}">&larr; {{ section.heading }}</a></p>{% endcall %}
+<h1>{{ item.title if item else 'Add a ' ~ section.noun }}</h1>
 {% if item %}<p class="lead">{{ ui.item_badge(item) }}</p>{{ ui.tabs(base, tabs, tab) }}{% endif %}
 <div class="{{ 'class-layout' if item else '' }}">
 <section class="class-main">
 
 {% if tab == 'details' %}
-<form method="post" action="{{ '/articles/' ~ item.id if item else '/articles/new' }}" class="stack card">
+{% if media %}<p class="muted">Shown on the site as a card that links out: the thumbnail (Images tab), the headline, the newspaper and the date, with links to the piece online and to the clipping.</p>{% endif %}
+<form method="post" action="{{ '/articles/' ~ item.id if item else '/articles/' ~ section.path ~ '/new' }}" class="stack card">
   {{ ui.csrf_input() }}
-  <label for="article_type">What kind of article is it?</label>
-  <select id="article_type" name="article_type" required><option value="">Choose one</option>
-    {% for code, text in options.types.items() %}<option value="{{ code }}" {% if (article_type_code or (draft or {}).get('article_type')) == code %}selected{% endif %}>{{ text }}</option>{% endfor %}
-  </select>
-  <label for="title">Title</label>
-  <input id="title" name="title" maxlength="255" required value="{{ item.title if item else (draft or {}).get('title', '') }}">
-  <label for="short_description">Short summary (up to 500 characters)</label>
-  <textarea id="short_description" name="short_description" rows="2" maxlength="500">{{ (item.short_description or '') if item else (draft or {}).get('short_description', '') }}</textarea>
+  <label for="title">{{ 'Headline, as it appeared' if media else 'Title' }}</label>
+  <input id="title" name="title" maxlength="255" required value="{{ item.title if item else d.get('title', '') }}">
+  {% if media %}
+  <div class="two-up">
+    <div class="field"><label for="publication_id">Newspaper, magazine or channel</label>
+      <select id="publication_id" name="publication_id"><option value="">Choose</option>
+        {% for pub in publications %}<option value="{{ pub.id }}" {% if (article and article.publication_id == pub.id) or d.get('publication_id') == pub.id|string %}selected{% endif %}>{{ pub.name }}</option>{% endfor %}</select>
+      <label for="new_publication" class="small">Not in the list? Type its name to add it</label>
+      <input id="new_publication" name="new_publication" maxlength="160" value="{{ d.get('new_publication', '') }}"></div>
+    <div class="field"><label for="published_on">Date it appeared</label>
+      <input id="published_on" name="published_on" type="date" required value="{{ article.published_on|iso if article and article.published_on else d.get('published_on', '') }}"></div>
+  </div>
+  <label for="source_url">Link to the piece online (starts with https://)</label>
+  <input id="source_url" name="source_url" type="url" maxlength="500" value="{{ (article.source_url or '') if article else d.get('source_url', '') }}">
+  <label for="clipping_key">The clipping, as a PDF{% if not uploads_ready %} <span class="muted">(uploading is not set up on this server yet)</span>{% endif %}</label>
+  <input id="clipping_key" name="clipping_key" maxlength="500" value="{{ (article.clipping_key or '') if article else '' }}" {% if uploads_ready %}data-upload="pdf"{% endif %} readonly>
+  {% if article and article.clipping_key %}<p class="hint">{% if clipping_url %}<a href="{{ clipping_url }}" target="_blank" rel="noopener">Open the clipping</a>{% else %}The clipping is recorded but its file is not in storage yet.{% endif %} Upload another to replace it.</p>{% endif %}
+  <label for="short_description">A line about it <span class="muted">(optional, up to 500 characters)</span></label>
+  <textarea id="short_description" name="short_description" rows="2" maxlength="500">{{ (item.short_description or '') if item else d.get('short_description', '') }}</textarea>
+  {% else %}
+  <label for="short_description">Short summary <span class="muted">(up to 500 characters; shown on its card)</span></label>
+  <textarea id="short_description" name="short_description" rows="2" maxlength="500">{{ (item.short_description or '') if item else d.get('short_description', '') }}</textarea>
   <label for="body">Article text</label>
   <textarea id="body" name="body" rows="10" data-rich>{{ body }}</textarea>
-  <div class="two-up">
-    <div class="field"><label for="source_name">Where it was published (for media coverage)</label>
-      <input id="source_name" name="source_name" maxlength="160" value="{{ (article.source_name or '') if article else (draft or {}).get('source_name', '') }}"></div>
-    <div class="field"><label for="source_url">Link to the original (starts with https://)</label>
-      <input id="source_url" name="source_url" type="url" maxlength="500" value="{{ (article.source_url or '') if article else (draft or {}).get('source_url', '') }}"></div>
-    <div class="field"><label for="published_on">Date published</label>
-      <input id="published_on" name="published_on" type="date" value="{{ article.published_on|iso if article and article.published_on else (draft or {}).get('published_on', '') }}"></div>
-    <div class="field"><label for="related_class_id">Related class (optional)</label>
-      <select id="related_class_id" name="related_class_id"><option value="">No related class</option>
-        {% for c in options.classes %}<option value="{{ c.id }}" {% if article and article.related_item_id == c.id %}selected{% endif %}>{{ c.title }}</option>{% endfor %}
-      </select></div>
-  </div>
+  {{ ui.seo_fields(item.meta_title if item else d.get('meta_title'), item.meta_description if item else d.get('meta_description'), prefix='a', tags=tags if item else d.get('tags', '')) }}
+  {% endif %}
   <div class="two-up">
     <div class="field"><label for="visibility">Who can see it?</label>
       <select id="visibility" name="visibility">{% for code, text in VISIBILITY_LABELS.items() %}<option value="{{ code }}" {% if item and item.visibility == code %}selected{% endif %}>{{ text }}</option>{% endfor %}</select></div>
   </div>
-  {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save article</button> {% if item %}{{ ui.save_back() }}{% endif %}</div>{% endif %}
+  {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save</button> {% if item %}{{ ui.save_back() }}{% endif %}</div>{% endif %}
 </form>
+
+{% if item %}
+<h2>Linked to</h2>
+<p class="muted">The artists, art forms and classes it is about. It also shows on their pages.</p>
+{% if links %}
+<table class="table">
+  <thead><tr><th>What</th><th>Name</th><th></th></tr></thead>
+  <tbody>{% for link in links %}
+    <tr><td>{{ LINK_KINDS[link.kind] }}</td><td>{% if link.url %}<a href="{{ link.url }}">{{ link.title }}</a>{% else %}{{ link.title }}{% endif %}</td>
+      <td>{% if 'programme.update' in perms %}{{ ui.post_button('/articles/' ~ item.id ~ '/links/remove', 'Remove', 'btn-danger', '', {'link_id': link.id}) }}{% endif %}</td></tr>
+  {% endfor %}</tbody>
+</table>
+{% else %}{{ ui.empty('Not linked to anyone or anything yet.') }}{% endif %}
+{% if 'programme.update' in perms %}
+<div class="card stack">
+<h3>Link it to</h3>
+{% for kind, label in LINK_KINDS.items() %}
+<form method="post" action="/articles/{{ item.id }}/links/add" class="filters link-row">
+  {{ ui.csrf_input() }}<input type="hidden" name="kind" value="{{ kind }}">
+  <div class="link-pick"><label for="link-{{ kind }}">{{ 'An artist' if kind == 'artist' else ('An art form' if kind == 'art_form' else 'A class') }}</label>
+    <select id="link-{{ kind }}" name="target_{{ kind }}" required><option value="">Choose</option>
+    {% for oid, name in link_options[kind] %}<option value="{{ oid }}">{{ name }}</option>{% endfor %}</select></div>
+  <button class="btn" type="submit">Link</button>
+</form>
+{% endfor %}
+</div>
 {% endif %}
+{% endif %}
+{% endif %}
+
 {% if item %}
 {% if tab == 'images' %}{{ t.images_tab(item) }}{% endif %}
-{% if tab == 'people' %}{{ t.people_tab(item) }}{% endif %}
-{% if tab == 'categories' %}{{ t.categories_tab(item) }}{% endif %}
-{% if tab == 'more' %}{{ t.more_tab(item) }}{% endif %}
+{% if tab == 'videos' %}
+<h2>Videos</h2>
+<p class="muted">Shown after the article text, in this order. YouTube or Vimeo links.</p>
+{% if videos %}
+<table class="table">
+  <thead><tr><th>#</th><th>Video</th><th>Link</th><th>Status</th>{% if 'programme.update' in perms %}<th>Move</th><th></th>{% endif %}</tr></thead>
+  <tbody {% if 'programme.update' in perms %}data-reorder{% endif %}>{% for link, video, m in videos %}
+    <tr><td class="move-num">{{ loop.index }}</td><td><a href="/media/{{ video.id }}">{{ video.title }}</a></td>
+      <td class="small"><a href="{{ m.external_ref }}" rel="noopener" target="_blank">{{ m.external_ref }}</a></td>
+      <td>{{ ui.item_badge(video) }}</td>
+      {% if 'programme.update' in perms %}
+      <td class="nowrap move-cell">{{ ui.move_buttons('/articles/' ~ item.id ~ '/videos/' ~ video.id ~ '/move') }}</td>
+      <td>{{ ui.post_button('/articles/' ~ item.id ~ '/videos/' ~ video.id ~ '/remove', 'Remove', 'btn-danger', 'Take this video off the article? The video itself is kept.') }}</td>
+      {% endif %}</tr>
+  {% endfor %}</tbody>
+</table>
+{% else %}{{ ui.empty('No videos on this article yet.') }}{% endif %}
+{% if 'programme.update' in perms %}
+<h2>Add a video</h2>
+<form method="post" action="/articles/{{ item.id }}/videos/add" class="card stack">
+  {{ ui.csrf_input() }}
+  <div class="two-up">
+    <div class="stack"><label for="av-title">Title</label><input id="av-title" name="title" maxlength="255" required></div>
+    <div class="stack"><label for="av-url">YouTube or Vimeo link</label><input id="av-url" name="url" type="url" maxlength="500" required placeholder="https://www.youtube.com/watch?v=..."></div>
+  </div>
+  <p class="hint">{% if item.status == 'published' %}The article is live, so the video goes live with it.{% else %}It goes live when you publish the article.{% endif %}</p>
+  <div class="actions"><button class="btn-primary" type="submit">Add video</button></div>
+</form>
+{% endif %}
+{% endif %}
+{% if tab == 'more' %}{{ t.more_tab(item, seo=false, slug=not media) }}{% endif %}
 {% if tab == 'history' %}{{ t.history_tab(item) }}{% endif %}
 {% endif %}
 </section>
