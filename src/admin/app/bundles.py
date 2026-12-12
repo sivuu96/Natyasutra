@@ -31,8 +31,8 @@ from sqlalchemy.orm import Session
 
 from app.content import ValidationError, log_change
 from app.models import (
-    Account, Collection, ContentSection, Entitlement, Item, ItemCategory, ItemContributor, ItemMedia, ItemTag,
-    Media, Membership, OrderItem, Price, RatingReview,
+    Account, Collection, ContentSection, Discount, DiscountItem, Entitlement, Item, ItemCategory, ItemContributor,
+    ItemMedia, ItemTag, Media, Membership, OrderItem, Price, RatingReview,
 )
 
 HUNDRED = Decimal("100")
@@ -277,6 +277,15 @@ def _owners(db: Session, item_id: int, at: datetime) -> dict[int, datetime | Non
     return ends
 
 
+def running_discounts(db: Session, whole: Item, at: datetime) -> list[Discount]:
+    """The class's discounts that have not ended: "Sell as parts" moves them to the pack. Ended ones stay
+    with the class, as the record of the sales they were used on (2026-12-12)."""
+    return list(db.execute(select(Discount).join(DiscountItem, DiscountItem.discount_id == Discount.id)
+                           .where(DiscountItem.item_id == whole.id,
+                                  or_(Discount.valid_to.is_(None), Discount.valid_to > at))
+                           .order_by(Discount.name)).scalars())
+
+
 def sell_as_parts(db: Session, actor: Account, whole: Item, part_ids: list[int]) -> tuple[Item, int]:
     """Make the bundle of parts that replaces a class. Returns the bundle and how many people were given
     the parts."""
@@ -334,6 +343,10 @@ def sell_as_parts(db: Session, actor: Account, whole: Item, part_ids: list[int])
         db.add(ItemTag(item_id=bundle.id, tag_id=tag.tag_id))
     reviews = db.execute(update(RatingReview).where(RatingReview.item_id == whole.id)
                          .values(item_id=bundle.id)).rowcount
+    moved = running_discounts(db, whole, at)
+    for discount in moved:
+        db.execute(update(DiscountItem).where(DiscountItem.discount_id == discount.id,
+                                              DiscountItem.item_id == whole.id).values(item_id=bundle.id))
     for position, part in enumerate(parts, start=1):
         db.add(Membership(collection_item_id=bundle.id, item_id=part.id, is_preview=False, display_order=position))
     db.flush()
@@ -367,6 +380,7 @@ def sell_as_parts(db: Session, actor: Account, whole: Item, part_ids: list[int])
     log_change(db, whole, actor, {"status": (before_status, "archived"),
                                   "sold as parts": (None, f"bundle #{bundle.id}: {names}"),
                                   "web address": (slug, whole.slug), "price": ("sold", "not sold"),
-                                  "reviews": (None, f"{reviews} moved to the bundle")})
+                                  "reviews": (None, f"{reviews} moved to the bundle")}
+               | ({"discounts": (None, "moved to the bundle: " + ", ".join(d.name for d in moved))} if moved else {}))
     db.commit()
     return bundle, len(owners)

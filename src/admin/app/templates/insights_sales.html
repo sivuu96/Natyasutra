@@ -30,7 +30,7 @@
 {% if items %}
 <h2>What sold</h2>
 <table class="table"><thead><tr><th>Item</th><th>Area</th><th>New</th><th>Renewals</th><th>Rupees</th><th>Dollars</th><th>Rating</th></tr></thead><tbody>
-  {% for r in items %}<tr><td><a href="/items/{{ r.item.id }}">{{ r.item.title }}</a></td><td>{{ r.area }}</td><td>{{ r.new }}</td><td>{{ r.renewal }}</td>
+  {% for r in items %}<tr><td>{% if r.item.deleted_at %}{{ r.item.title }} <span class="muted">(deleted)</span>{% else %}<a href="/items/{{ r.item.id }}">{{ r.item.title }}</a>{% endif %}</td><td>{{ r.area }}</td><td>{{ r.new }}</td><td>{{ r.renewal }}</td>
     <td>{{ r.inr|inr }}</td><td>{{ r.usd|usd }}</td><td>{% if r.rating %}{{ '%.1f'|format(r.rating[1]) }} ({{ r.rating[0] }}){% else %}—{% endif %}</td></tr>{% endfor %}
 </tbody></table>
 {% endif %}

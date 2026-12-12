@@ -209,8 +209,10 @@ def class_detail(request: Request, item_id: int, tab: str = "details", q: str = 
         extra["delete_blockers"] = items.delete_blockers(db, item_id)
         if detail["collection"].format == "class" and detail["item"].status != "archived":
             from app import bundles
+            from app.sales import now as sales_now
             extra["part_choices"] = bundles.part_choices(db, detail["item"])
             extra["left_out"] = bundles.left_out(db, detail["item"], extra["part_choices"])
+            extra["moving_discounts"] = bundles.running_discounts(db, detail["item"], sales_now())
     if tab == "audio":
         extra.update(addable_audio=classes_svc.addable_audio(db, item_id, q), audio_q=q,
                      audio_wait=classes_svc.audio_wait_days(db, detail["collection"]))

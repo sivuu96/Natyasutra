@@ -12,7 +12,7 @@
 <table class="table">
   <thead><tr><th>Item</th><th>New or renewal</th><th>Access</th><th>Qty</th><th>Amount</th></tr></thead>
   <tbody>{% for line, it in lines %}
-    <tr><td><a href="/items/{{ it.id }}">{{ it.title }}</a></td><td>{{ 'Renewal' if line.price_kind == 'renewal' else 'New' }}</td>
+    <tr><td>{% if it.deleted_at %}{{ it.title }} <span class="muted">(deleted)</span>{% else %}<a href="/items/{{ it.id }}">{{ it.title }}</a>{% endif %}</td><td>{{ 'Renewal' if line.price_kind == 'renewal' else 'New' }}</td>
       <td>{% if line.validity_unit == 'lifetime' or not line.validity_unit %}For life{% else %}{{ line.validity_value }} {{ line.validity_unit }}{% endif %}</td>
       <td>{{ line.quantity }}</td><td>{{ cur(line.line_total_usd if order.currency == 'USD' else line.line_total_inr, order.currency, 2) }}</td></tr>
   {% endfor %}</tbody>
