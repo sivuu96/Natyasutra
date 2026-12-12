@@ -5,6 +5,9 @@ Part II has a lesson of that name, but it plays a Vimeo video that no longer exi
 lesson at the video Intermediate Lessons plays (Class_272 on Vimeo), with its length. Everyone with
 Part II can then watch it, and "Sell as parts" finds no paid lesson left out.
 
+If Intermediate Lessons was already sold as parts, the pack is also given the class's own Published date
+(22 Mar 2020) in place of the day it was made.
+
 The change goes into the lesson's history under the account given. A second run finds nothing to do.
 
 Usage (from the src/ folder):
@@ -60,6 +63,24 @@ def fix_video(db, actor, apply: bool) -> int:
     return len(broken)
 
 
+def pack_date(db, actor, apply: bool) -> int:
+    whole = db.execute(select(Item).join(Collection, Collection.item_id == Item.id).where(
+        Item.title == WHOLE, Collection.kind == "programme", Item.deleted_at.is_(None))).scalars().first()
+    if whole is None or whole.published_from is None:
+        return 0
+    packs = [p for p in db.execute(select(Item).join(Collection, Collection.item_id == Item.id).where(
+        Item.title == WHOLE, Collection.kind == "collection", Item.deleted_at.is_(None),
+        Item.published_from > whole.published_from)).scalars()]
+    for pack in packs:
+        print(f"  pack {pack.id} {pack.title}: published {pack.published_from:%d %b %Y} -> {whole.published_from:%d %b %Y}")
+        if apply:
+            log_change(db, pack, actor, {"published from": (pack.published_from, whole.published_from)})
+            pack.published_from = whole.published_from
+    if apply:
+        db.commit()
+    return len(packs)
+
+
 def main() -> None:
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     apply = "--apply" in sys.argv
@@ -71,6 +92,7 @@ def main() -> None:
         sys.exit(f"No account {args[0]}.")
     print("Changing:" if apply else "Would change (run with --apply to do it):")
     print(f"Part II lessons given the right video: {fix_video(db, actor, apply)}")
+    print(f"Packs given the class's Published date: {pack_date(db, actor, apply)}")
     db.close()
 
 

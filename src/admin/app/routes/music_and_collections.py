@@ -203,9 +203,11 @@ def _collection_detail(request, db, me, item_id, kinds, tab, q):
         ctx.update(members=items.members(db, item.id), picture_url=galleries.picture_url,
                    youtube_thumb=galleries.youtube_thumb, typed=request.session.pop("gallery_typed", {}))
     elif tab == "members":
+        own_section = bundles.section(db, item.id) if ctype.bundle else None
         ctx.update(members=items.members(db, item.id),
-                   addable=items.addable(db, item.id, ctype.member_types, q, member_kinds=ctype.member_kinds),
-                   member_q=q)
+                   addable=items.addable(db, item.id, ctype.member_types, q, member_kinds=ctype.member_kinds,
+                                         area_id=own_section.id if own_section else None),
+                   member_q=q, addable_section=own_section)
         if ctype.bundle:
             ids = [member.id for _, member, _ in ctx["members"]]
             ctx.update(bundle_total=bundles.total(db, item.id), bundle_problems=bundles.problems(db, item.id),
@@ -213,7 +215,9 @@ def _collection_detail(request, db, me, item_id, kinds, tab, q):
                        class_prices=pricing.price_summaries(db, ids))
     if tab == "details":
         ctx["description"] = items.description_text(db, item.id)
-        if collection.kind in ("collection", "project"):
+        if collection.kind == "project" or (collection.kind == "collection"
+                                            and pricing.fresh_price(db, item.id) is None):
+            # a priced bundle is sold as its classes: it has no reading pages of its own (review 2026-12-12)
             from app import pages as pages_svc
             ctx["top_pages"] = pages_svc.pages_of_collection(db, item.id)
     if tab == "more" and collection.kind in ("album", "video_playlist"):

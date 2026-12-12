@@ -26,7 +26,7 @@ from app import items, publishing, richtext
 from app.content import ValidationError, require_text
 from app.models import (
     Account, ArtFormQuote, Collection, Contributor, ContributorArea, DimCategory, DimLevel, Item, ItemCategory, LevelTag,
-    Tag,
+    Membership, Tag,
 )
 from app.web import audit
 
@@ -258,7 +258,20 @@ def save_art_form(db: Session, actor: Account, category: DimCategory, form) -> d
 def classes_of(db: Session, category_id: int, q: str = "", format: str = "",
                level_id: int | None = None) -> list[tuple[Item, Collection, DimLevel | None]]:
     """The live classes, workshops and webinars filed under this art form (as on the site); narrowed by
-    title, type (class, workshop, webinar) and programme when asked."""
+    title, type (class, workshop, webinar) and programme when asked. Live packs of its classes are listed
+    too, marked Bundle (review, 2026-12-12)."""
+    rows = _art_form_rows(db, category_id, q, format, level_id)
+    if format in ("", "class"):
+        found = _art_form_rows(db, category_id, "", "", level_id) if q.strip() or format else rows
+        level_of = {i.id: lv for i, _, lv in found}
+        for bundle, collection, members in _live_bundles_with(db, list(level_of)):
+            if not q.strip() or q.strip().lower() in bundle.title.lower():
+                rows.append((bundle, collection, next((level_of[m] for m in members if level_of.get(m)), None)))
+        rows.sort(key=lambda r: r[0].title.lower())
+    return rows
+
+
+def _art_form_rows(db: Session, category_id: int, q: str, format: str, level_id: int | None) -> list[tuple]:
     where = [ItemCategory.category_id == category_id, ItemCategory.is_primary.is_(True),
              Collection.kind == "programme", publishing.live_where()]
     if q.strip():
@@ -267,10 +280,25 @@ def classes_of(db: Session, category_id: int, q: str = "", format: str = "",
         where.append(Collection.format == format)
     if level_id:
         where.append(Collection.level_id == level_id)
-    return list(db.execute(
+    return [tuple(r) for r in db.execute(
         select(Item, Collection, DimLevel).join(Collection, Collection.item_id == Item.id)
         .join(ItemCategory, ItemCategory.item_id == Item.id).outerjoin(DimLevel, DimLevel.id == Collection.level_id)
-        .where(*where).order_by(Item.title)).all())
+        .where(*where).order_by(Item.title)).all()]
+
+
+def _live_bundles_with(db: Session, class_ids: list[int]) -> list[tuple[Item, Collection, list[int]]]:
+    """Live bundles (collections of classes with a price) that hold any of these classes, with which."""
+    from app.classes import bundle_ids
+    ids = bundle_ids(db)
+    if not ids or not class_ids:
+        return []
+    held: dict[int, list[int]] = {}
+    for bundle_id, class_id in db.execute(select(Membership.collection_item_id, Membership.item_id).where(
+            Membership.collection_item_id.in_(ids), Membership.item_id.in_(class_ids))).all():
+        held.setdefault(bundle_id, []).append(class_id)
+    return [(item, collection, held[item.id]) for item, collection in db.execute(
+        select(Item, Collection).join(Collection, Collection.item_id == Item.id)
+        .where(Item.id.in_(list(held) or [0]), publishing.live_where())).all()]
 
 
 def gurus_of(db: Session, category_id: int) -> list[tuple[Contributor, str | None]]:
@@ -474,12 +502,15 @@ def set_programme_tags(db: Session, level: DimLevel, typed: str | None) -> tuple
 
 def classes_in(db: Session, level_id: int) -> list[tuple[Item, Collection, DimCategory | None]]:
     """The programme's live classes, workshops and webinars (as on the site), with their art form."""
-    rows = db.execute(
+    rows = [tuple(r) for r in db.execute(
         select(Item, Collection).join(Collection, Collection.item_id == Item.id)
         .where(Collection.kind == "programme", Collection.level_id == level_id, publishing.live_where())
-        .order_by(Item.title)).all()
+        .order_by(Item.title)).all()]
     forms = dict(db.execute(select(ItemCategory.item_id, DimCategory).join(
         DimCategory, DimCategory.id == ItemCategory.category_id).where(
         ItemCategory.item_id.in_([i.id for i, _ in rows] or [0]), ItemCategory.is_primary.is_(True))).all())
-    return [(item, collection, forms.get(item.id)) for item, collection in rows]
+    found = [(item, collection, forms.get(item.id)) for item, collection in rows]
+    for bundle, collection, members in _live_bundles_with(db, [i.id for i, _ in rows]):  # marked Bundle
+        found.append((bundle, collection, next((forms[m] for m in members if forms.get(m)), None)))
+    return sorted(found, key=lambda r: r[0].title.lower())
 

@@ -267,12 +267,12 @@
   <ul>
     <li>A pack takes this class's place on the site, with the same name, web address and price. Buying the pack gives every part.</li>
     <li>Everyone who has this class now also gets every part, to the same end date.</li>
-    <li>This class is no longer sold or shown. It is not deleted: its past sales and history are kept.</li>
+    <li>The old single class moves to the Removed tab: the pack is sold in its place. It is not deleted: its past sales and history are kept.</li>
     {% if moving_discounts %}<li>Its discounts that have not ended move to the pack: {{ moving_discounts|map(attribute='name')|join(', ') }}.</li>
     {% else %}<li>Discounts that ended stay with this class, as the record of the sales they were used on.</li>{% endif %}
   </ul>
   <form method="post" action="/classes/{{ item.id }}/sell-as-parts" class="stack"
-        onsubmit="return confirm('Turn this class into a pack of the parts you ticked? This class will no longer be shown or sold.');">
+        onsubmit="return confirm({{ ('“' ~ item.title ~ '” will be sold as a pack of the parts you ticked, with the same name, web address and price. Buyers still find it and can buy it. The old single class moves to Removed, with its sales kept.')|tojson|forceescape }});">
     {{ ui.csrf_input() }}
     <fieldset><legend>The parts</legend>
       {% for c in part_choices %}<label class="check"><input type="checkbox" name="part_id" value="{{ c.id }}"> {{ c.title }}</label>{% endfor %}

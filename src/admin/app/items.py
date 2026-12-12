@@ -562,11 +562,16 @@ def members(db: Session, collection_id: int) -> list[tuple[Membership, Item, Med
 
 
 def addable(db: Session, collection_id: int, media_types: tuple[str, ...] | None, q: str = "",
-            limit: int = 50, member_kinds: tuple[str, ...] | None = None) -> list[Item]:
+            limit: int = 50, member_kinds: tuple[str, ...] | None = None, area_id: int | None = None) -> list[Item]:
+    """What can be added. Classes (member_kinds): not ones removed from the site, and with area_id only
+    that section's (a bundle offers the classes of its own section, review 2026-12-12)."""
     in_it = select(Membership.item_id).where(Membership.collection_item_id == collection_id)
     stmt = select(Item).where(Item.deleted_at.is_(None), Item.id != collection_id, Item.id.not_in(in_it))
     if member_kinds:
-        stmt = stmt.join(Collection, Collection.item_id == Item.id).where(Collection.kind.in_(member_kinds))
+        stmt = (stmt.join(Collection, Collection.item_id == Item.id)
+                .where(Collection.kind.in_(member_kinds), Item.status != "archived"))
+        if area_id:
+            stmt = stmt.where(Collection.area_id == area_id)
     if media_types:
         stmt = stmt.join(Media, Media.item_id == Item.id).where(Media.media_type.in_(media_types))
         if collection_kind(db, collection_id) == "video_playlist":

@@ -44,9 +44,9 @@
 <table class="table">
   <thead><tr><th>Title</th><th>Art form</th><th>Type</th></tr></thead>
   <tbody>{% for it, c, form in classes %}
-    <tr><td><a href="/classes/{{ it.id }}">{{ it.title }}</a></td>
+    <tr><td>{% if c.kind == 'collection' %}<a href="/collections/{{ it.id }}">{{ it.title }}</a> <span class="badge badge-bundle" title="A bundle: buyers pay once and get every class in it">Bundle</span>{% else %}<a href="/classes/{{ it.id }}">{{ it.title }}</a>{% endif %}</td>
       <td>{% if form and form.domain == 'dance' and form.parent_id %}<a href="/art-forms/{{ form.id }}">{{ form.label }}</a>{% elif form %}{{ form.label }}{% else %}<span class="muted">—</span>{% endif %}</td>
-      <td>{{ FORMAT_LABELS.get(c.format, c.format) }}</td></tr>
+      <td>{{ 'Bundle of classes' if c.kind == 'collection' else FORMAT_LABELS.get(c.format, c.format) }}</td></tr>
   {% endfor %}</tbody>
 </table>
 {% else %}{{ ui.empty('No live classes are in this programme yet.') }}{% endif %}

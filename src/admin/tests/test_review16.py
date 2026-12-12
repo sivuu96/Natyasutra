@@ -186,3 +186,50 @@ def test_the_script_gives_part_two_the_lesson_video_the_whole_class_plays(db, re
     assert fix.fix_video(db, boss, apply=True) == 1
     assert bundles.left_out(db, course["whole"], [course["p1"], course["p2"]])["paid"] == []
     assert fix.fix_video(db, boss, apply=False) == 0
+
+
+def test_the_pack_page_offers_only_its_sections_classes_after_a_search_and_has_no_pages_box(db, refs, boss, course,
+                                                                                            boss_client):
+    c = boss_client
+    for key in ("whole", "p1", "p2", "other"):
+        db.get(Collection, course[key].id).area_id = refs["dance"]
+    db.commit()
+    more = c.get(f"/classes/{course['whole'].id}?tab=more").text
+    assert "will be sold as a pack of the parts you ticked" in more and "Buyers still find it" in more
+    bundle, _ = bundles.sell_as_parts(db, boss, course["whole"], [course["p1"].id, course["p2"].id])
+    elsewhere = _class(db, boss, refs, "Baul Songs", course["guru"], price="900")
+    db.get(Collection, elsewhere.id).area_id = refs["music"]
+    db.commit()
+    details = c.get(f"/collections/{bundle.id}").text
+    assert 'id="pages"' not in details and "No pages yet" not in details
+    page = c.get(f"/collections/{bundle.id}?tab=members").text
+    assert "Search for the class to add" in page and "Add here" not in page
+    found = c.get(f"/collections/{bundle.id}?tab=members&q=s").text
+    assert "Someone Else" in found          # a class of the same section
+    assert "Baul Songs" not in found         # another section's
+    assert "Intermediate Lessons</td>" not in found  # the removed class
+
+
+def test_the_pack_keeps_the_class_date_and_is_listed_with_its_classes_on_art_form_and_programme(db, refs, boss,
+                                                                                                course):
+    from app import artforms
+    from app.models import Item, ItemCategory
+    whole = course["whole"]
+    db.get(Item, whole.id).published_from = datetime(2020, 3, 22, 14, 15)
+    for key in ("whole", "p1", "p2"):
+        db.get(Collection, course[key].id).level_id = refs["level"]
+        db.add(ItemCategory(item_id=course[key].id, category_id=refs["kathak"], is_primary=True))
+    db.commit()
+    bundle, _ = bundles.sell_as_parts(db, boss, whole, [course["p1"].id, course["p2"].id])
+    assert db.get(Item, bundle.id).published_from == datetime(2020, 3, 22, 14, 15)
+
+    titles = [(i.title, c.kind) for i, c, _ in artforms.classes_of(db, refs["kathak"])]
+    assert ("Intermediate Lessons", "collection") in titles and ("Part I - Intermediate Lessons", "programme") in titles
+    assert ("Intermediate Lessons", "programme") not in titles  # the removed class
+    assert [i.title for i, _, _ in artforms.classes_of(db, refs["kathak"], q="Part")] == [
+        "Part I - Intermediate Lessons", "Part II - Intermediate Lessons"]
+    assert not any(c.kind == "collection" for _, c, _ in artforms.classes_of(db, refs["kathak"], format="workshop"))
+    row = next(r for r in artforms.classes_of(db, refs["kathak"]) if r[1].kind == "collection")
+    assert row[2] is not None and row[2].id == refs["level"]
+    listed = [(i.title, c.kind) for i, c, _ in artforms.classes_in(db, refs["level"])]
+    assert ("Intermediate Lessons", "collection") in listed and len(listed) == 3

@@ -342,7 +342,9 @@
   <div><label for="mq">Search by title</label><input id="mq" name="q" type="search" value="{{ member_q }}"></div>
   <button class="btn" type="submit">Search</button>
 </form>
-{% if addable %}
+{% if not ctype.member_types and not member_q %}
+<p class="hint">Search for the {{ ctype.member_noun }} to add.{% if addable_section is defined and addable_section %} Only {{ addable_section.label|lower }} are offered{% else %} Classes removed from the site are not offered{% endif %}{% if addable_section is defined and addable_section %}, not ones removed from the site{% endif %}.</p>
+{% elif addable %}
 <table class="table"><tbody>
   {% for a in addable %}
     <tr><td>{{ a.title }}</td><td>{{ kind_label(a.kind) }}</td>

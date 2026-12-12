@@ -190,7 +190,8 @@ def programme_detail(request: Request, level_id: int, tab: str = "details", me: 
     if tab == "details":
         ctx["tags"] = svc.programme_tags(db, level.id)
     return page(request, "programme.html", me=me, level=level, item=page_item, tab=tab, tabs=PROGRAMME_TABS,
-                base=f"/programmes/{level.id}", live_count=len(svc.classes_in(db, level.id)), **ctx)
+                base=f"/programmes/{level.id}",
+                live_count=sum(1 for _, c, _ in svc.classes_in(db, level.id) if c.kind == "programme"), **ctx)
 
 
 @router.post("/programmes/{level_id}")

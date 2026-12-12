@@ -322,7 +322,8 @@ def sell_as_parts(db: Session, actor: Account, whole: Item, part_ids: list[int])
     bundle = Item(kind="collection", slug=slug, title=whole.title, short_description=whole.short_description,
                   status=whole.status, visibility=whole.visibility, language_id=whole.language_id,
                   meta_title=whole.meta_title, meta_description=whole.meta_description,
-                  published_from=at if whole.status == "published" else None,
+                  # the class's own Published date: the pack is not new (review, 2026-12-12)
+                  published_from=(whole.published_from or at) if whole.status == "published" else None,
                   created_by=actor.id, updated_by=actor.id)
     db.add(bundle)
     db.flush()

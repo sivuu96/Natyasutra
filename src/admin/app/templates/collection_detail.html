@@ -37,7 +37,7 @@
   {% endif %}
   {% if 'programme.update' in perms and not read_only %}<div class="actions"><button class="btn-primary" type="submit">Save details</button> {{ ui.save_back() }}</div>{% endif %}
 </form>
-{% if collection.kind in ('collection', 'project') %}
+{% if top_pages is defined %}
 <h2 id="pages">Pages</h2>
 <div class="card stack">
   {% if top_pages %}

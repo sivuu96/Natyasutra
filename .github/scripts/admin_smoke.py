@@ -118,6 +118,7 @@ def main(base: str, log_path: str, email: str) -> None:
         "description": textarea(details, "description"),
         "status": "draft", "visibility": "public",
         "teacher_id": selected(details, "teacher_id"),
+        "area_id": selected(details, "area_id"),
         "level_id": selected(details, "level_id"),
         "category_id": selected(details, "category_id"),
     })
