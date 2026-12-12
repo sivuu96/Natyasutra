@@ -73,15 +73,15 @@ def iso(value) -> str:
     return value.isoformat()
 
 
-ORDER_STATUS = {
-    "initiated": "Started, not paid",
-    "at_gateway": "At the payment page",
+ORDER_STATUS = {  # five (review, 2026-12-12; db/ddl/051_order_statuses.sql)
+    "initiated": "Waiting for payment",
     "paid": "Paid",
-    "failed": "Payment failed",
     "refunded": "Refunded",
-    "cancelled": "Cancelled",
-    "abandoned": "Abandoned checkout",
+    "failed": "Payment failed",
+    "abandoned": "Not paid",
 }
+# an order's history keeps the steps as they were, some from before the five
+ORDER_STEP = {**ORDER_STATUS, "at_gateway": "At the payment page", "cancelled": "Cancelled"}
 PAYOUT_KINDS = {"sales_share": "Share of sales", "project_fee": "Project fee", "workshop_fee": "Workshop fee"}
 PAYMENT_STATUS = {"pending": "Pending", "completed": "Completed", "failed": "Failed", "refunded": "Refunded"}
 ENTITLEMENT_STATUS = {"active": "Active", "expired": "Ended", "revoked": "Taken away"}
@@ -163,7 +163,7 @@ def parse_length(text: str | None) -> int | None:
 FILTERS = {"duration": length, "inr": inr, "usd": usd, "when": when, "day": day, "at": at, "at_day": at_day, "iso": iso, "pct": pct}
 GLOBALS = {
     "cur": cur, "label": label, "mask_email": mask_email,
-    "ORDER_STATUS": ORDER_STATUS, "PAYOUT_KINDS": PAYOUT_KINDS, "PAYMENT_STATUS": PAYMENT_STATUS, "ENTITLEMENT_STATUS": ENTITLEMENT_STATUS,
+    "ORDER_STATUS": ORDER_STATUS, "ORDER_STEP": ORDER_STEP, "PAYOUT_KINDS": PAYOUT_KINDS, "PAYMENT_STATUS": PAYMENT_STATUS, "ENTITLEMENT_STATUS": ENTITLEMENT_STATUS,
     "ACCOUNT_STATUS": ACCOUNT_STATUS, "DISCOUNT_STATUS": DISCOUNT_STATUS, "SHIPMENT_STATUS": SHIPMENT_STATUS,
     "PAYOUT_STATUS": PAYOUT_STATUS, "REVIEW_STATUS": REVIEW_STATUS, "FEEDBACK_STATUS": FEEDBACK_STATUS,
     "CART_STATUS": CART_STATUS, "CONTRIBUTOR_TYPES": CONTRIBUTOR_TYPES, "MEDIA_TYPES": MEDIA_TYPES,

@@ -16,29 +16,19 @@
 
 {% if tab %}
 <div class="heading-row">
-  <h2>{{ 'Removed free' if removed else 'Free' }} {{ tab.short_label|lower }} video playlists <span class="count">{{ playlists|length }}</span></h2>
+  <h2>{{ 'Removed free' if removed else 'Free' }} {{ tab.short_label|lower }} videos <span class="count">{{ rows|length }}</span></h2>
   {% if 'programme.update' in perms and not removed %}<a class="btn-primary" href="/playlists/new?area={{ tab.code }}">Add a free video playlist</a>{% endif %}
 </div>
-<p class="muted">Open a playlist to see its videos.</p>
-{% if playlists %}
+<p class="muted">Free video playlists{{ ', series' if tab.code == 'culture' }} and any free workshop or webinar, in one list. Open one to see its videos.</p>
+{% if rows %}
 <table class="table">
-  <thead><tr><th>Playlist</th><th>Videos</th><th>Status</th></tr></thead>
-  <tbody>{% for pl, n in playlists %}
-    <tr><td><a href="/playlists/{{ pl.id }}?tab=members"><strong>{{ pl.title }}</strong></a></td><td>{{ n }}</td><td>{{ ui.item_badge(pl) }}</td></tr>
+  <thead><tr><th>Title</th><th>Type</th><th>Teacher</th><th class="num">Videos</th><th>Status</th></tr></thead>
+  <tbody>{% for r in rows %}
+    <tr><td><a href="{{ r.url }}"><strong>{{ r.item.title }}</strong></a></td><td>{{ r.type }}</td>
+      <td>{{ r.teacher or '—' }}</td><td class="num">{{ r.count }}</td><td>{{ ui.item_badge(r.item) }}</td></tr>
   {% endfor %}</tbody>
 </table>
-{% else %}{{ ui.empty(('No removed free ' if removed else 'No free ') ~ tab.short_label|lower ~ ' video playlists' ~ ('.' if removed else ' yet.')) }}{% endif %}
-
-{% if others %}
-<h2>{{ 'Removed free' if removed else 'Free' }} {{ 'series, workshops and webinars' if tab and tab.code == 'culture' else 'workshops and webinars' }} <span class="count">{{ others|length }}</span></h2>
-<table class="table">
-  <thead><tr><th>Title</th><th>Type</th><th>Teacher</th><th>Videos</th><th>Status</th></tr></thead>
-  <tbody>{% for r in others %}
-    <tr><td><a href="/classes/{{ r.item.id }}"><strong>{{ r.item.title }}</strong></a></td><td>{{ FORMAT_LABELS[r.collection.format] }}</td>
-      <td>{{ r.teacher or '—' }}</td><td>{{ r.video_count }}</td><td>{{ ui.item_badge(r.item) }}</td></tr>
-  {% endfor %}</tbody>
-</table>
-{% endif %}
+{% else %}{{ ui.empty(('No removed free ' if removed else 'No free ') ~ tab.short_label|lower ~ ' videos' ~ ('.' if removed else ' yet.')) }}{% endif %}
 {% else %}
 <div class="heading-row">
   <h2>{{ 'Removed' if removed else 'All' }} music albums <span class="count">{{ albums|length }}</span></h2>

@@ -154,7 +154,7 @@ def test_free_has_a_removed_list_and_playlists_can_be_removed_and_deleted(db, re
     client.post(f"/playlists/{playlist.id}/remove", data={"csrf_token": csrf(page)}, headers=here)
     assert "Adavus on YouTube" not in client.get("/free/dance").text
     removed = client.get("/free/dance?status=archived").text
-    assert "Adavus on YouTube" in removed and "Removed free dance video playlists" in removed
+    assert "Adavus on YouTube" in removed and "Removed free dance videos" in removed
     response = client.post(f"/playlists/{playlist.id}/delete", data={"csrf_token": csrf(page)}, headers=here,
                            follow_redirects=False)
     assert response.headers["location"] == "/free/dance"

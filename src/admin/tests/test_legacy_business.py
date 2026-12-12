@@ -46,13 +46,13 @@ def test_the_orders_list_shows_paid_and_refunded_unless_asked(db, world):
     every = client.get("/orders?status=any").text
     assert "OLD-ABANDONED" in every and "OLD-FAILED" in every
     assert "OLD-ABANDONED" in client.get("/orders?status=unpaid").text
-    assert "Abandoned checkout" in client.get("/orders?status=abandoned").text
+    assert "Not paid" in client.get("/orders?status=abandoned").text
     # an order number is found whatever its status
     assert "OLD-FAILED" in client.get("/orders?q=OLD-FAILED").text
 
 
 def test_checkouts_past_the_limit_are_closed_as_abandoned(db, world):
-    old = _order(db, world, "WEB-OLD", "at_gateway", 30)
+    old = _order(db, world, "WEB-OLD", "initiated", 30)
     fresh = _order(db, world, "WEB-NEW", "initiated", 1)
     assert sales.checkout_hours(db) == 24
     assert [o.id for o in db.execute(sales.stale_checkouts(db)).scalars()] == [old.id]
@@ -61,7 +61,7 @@ def test_checkouts_past_the_limit_are_closed_as_abandoned(db, world):
     db.refresh(fresh)
     assert old.status == "abandoned" and fresh.status == "initiated"
     log = db.execute(select(OrderStatusLog).where(OrderStatusLog.order_id == old.id)).scalars().one()
-    assert (log.from_status, log.to_status) == ("at_gateway", "abandoned")
+    assert (log.from_status, log.to_status) == ("initiated", "abandoned")
     assert db.get(Order, world["order"].id).status == "paid"
 
 
@@ -70,7 +70,7 @@ def test_the_time_limit_is_a_setting(db, world):
         sales.set_checkout_hours(db, world["boss"], 0)
     with pytest.raises(ValidationError):
         sales.set_checkout_hours(db, world["boss"], None)
-    _order(db, world, "WEB-3H", "at_gateway", 3)
+    _order(db, world, "WEB-3H", "initiated", 3)
     sign_in("sudheesh@invis.in")
     token = csrf_from(client.get("/settings/lists").text)
     client.post("/settings/checkout-hours", data={"csrf_token": token, "hours": "2"})

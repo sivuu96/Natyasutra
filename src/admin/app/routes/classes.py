@@ -38,8 +38,10 @@ def content_redirect():
 def _class_list(request: Request, db: Session, me: Account, *, heading: str, lead: str, base: str,
                 area=None, formats: tuple[str, ...] | None = None, workshops: bool = False, q: str = "",
                 status: str = "", attention: str = "", category: str = "", teacher: str = "", free: str = "",
-                section: str = "", mode: str = "", when: str = "", type: str = "", p: str = "1", latest: str = ""):
-    """One list page: a class section, Workshops, or all classes."""
+                section: str = "", mode: str = "", when: str = "", type: str = "", p: str = "1", latest: str = "",
+                paid_only: bool = False):
+    """One list page: a class section, Workshops, or all classes. paid_only: a section's list leaves its free
+    ones to Free (review, 2026-12-12)."""
     area_id = area.id if area else None
     if area is None and section:
         chosen = classes_svc.area_by_code(db, section) if section != "none" else None
@@ -53,7 +55,7 @@ def _class_list(request: Request, db: Session, me: Account, *, heading: str, lea
                                     free_only=free == "1", area_id=area_id, formats=formats,
                                     mode=mode if workshops else "", when=when if workshops else "",
                                     latest_only=latest == "1" and area is not None and area.code == latest_svc.AREA,
-                                    with_bundles=not workshops)
+                                    with_bundles=not workshops, paid_only=paid_only)
     number = max(1, int_or_none(p) or 1)
     from app.web import Page
     paged = Page(rows=rows[(number - 1) * 50: number * 50], total=len(rows), page=number, per_page=50)
@@ -68,11 +70,12 @@ def _class_list(request: Request, db: Session, me: Account, *, heading: str, lea
     return page(request, "classes_list.html", me=me, rows=paged.rows, paged=paged, heading=heading, lead=lead,
                 base=base, area=area, workshops=workshops, q=q, status=status, attention=attention == "1",
                 needs_attention=(0 if workshops else len(rows) if attention == "1"
-                                 else classes_svc.count_attention(db, area_id, formats, with_bundles=not workshops)),
+                                 else classes_svc.count_attention(db, area_id, formats, with_bundles=not workshops,
+                                                                  paid_only=paid_only)),
                 category=category, teacher=teacher, free=free == "1", section=section, mode=mode, when=when,
                 latest=latest == "1", latest_filter=area is not None and area.code == latest_svc.AREA,
                 type=type, sections=classes_svc.areas(db), category_groups=groups,
-                totals=_tab_totals(db, area_id, formats, len(rows), attention == "1", status, not workshops),
+                totals=_tab_totals(db, area_id, formats, len(rows), attention == "1", status, not workshops, paid_only),
                 teachers=people.teachers(db, area_id or None), new_link=new_link,
                 new_label="Add a workshop" if workshops else f"Add a {noun}",
                 empty_text=("No workshops match. Try a different search, or add one." if workshops else
@@ -80,10 +83,10 @@ def _class_list(request: Request, db: Session, me: Account, *, heading: str, lea
 
 
 def _tab_totals(db: Session, area_id, formats, shown: int, attention: bool, status: str,
-                with_bundles: bool = False) -> dict:
+                with_bundles: bool = False, paid_only: bool = False) -> dict:
     """The counts on the All and Removed tabs. The tab being looked at counts what the filters show;
     the other counts everything it would hold."""
-    totals = classes_svc.count_by_status(db, area_id, formats, with_bundles)
+    totals = classes_svc.count_by_status(db, area_id, formats, with_bundles, paid_only)
     if not attention:
         totals["removed" if status == "archived" else "all"] = shown
     return totals
@@ -107,9 +110,10 @@ def classes_section(request: Request, code: str, q: str = "", status: str = "", 
     if area is None:
         raise not_found("section")
     return _class_list(request, db, me, heading=area.label, base=f"/classes/section/{code}", area=area,
-                       formats=("class",),
+                       formats=("class",), paid_only=True,
                        lead=f"Each {area.item_noun} has its details, videos, prices, images and people. Open a "
-                            f"{area.item_noun} to work on it. Workshops and webinars are under Workshops.",
+                            f"{area.item_noun} to work on it. Workshops and webinars are under Workshops; free "
+                            f"ones are under Free.",
                        q=q, status=status, attention=attention, category=category, teacher=teacher, free=free, p=p,
                        latest=latest)
 
@@ -154,8 +158,15 @@ def free_list(request: Request, tab: str, status: str = "", me: Account = Depend
     others = classes_svc.list_classes(db, "archived" if removed else "", area_id=current.id, free_only=True)
     removed_count = (len(items.free_playlists(db, current.id, True))
                      + len(classes_svc.list_classes(db, "archived", area_id=current.id, free_only=True)))
-    return page(request, "free.html", me=me, sections=sections, tab=current, playlists=playlists,
-                others=others, albums=[], album_urls={}, removed=removed, removed_count=removed_count)
+    # one list, as the old site's videos were: playlists and free series side by side (review, 2026-12-12)
+    rows = ([{"item": pl, "type": "Free video playlist", "teacher": None, "count": n,
+              "url": f"/playlists/{pl.id}?tab=members"} for pl, n in playlists]
+            + [{"item": r.item, "type": current.item_noun.capitalize() if r.collection.format == "class"
+                else classes_svc.FORMAT_LABELS.get(r.collection.format, r.collection.format),
+                "teacher": r.teacher, "count": r.video_count, "url": f"/classes/{r.item.id}"} for r in others])
+    rows.sort(key=lambda r: (r["item"].status != "published", r["item"].title.lower()))
+    return page(request, "free.html", me=me, sections=sections, tab=current, rows=rows,
+                albums=[], album_urls={}, removed=removed, removed_count=removed_count)
 
 
 @router.get("/classes/new", response_class=HTMLResponse)

@@ -1,21 +1,26 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui with context %}
-{% block title %}Revenue{% endblock %}
+{% block title %}{{ chosen.display_name ~ ': earnings' if chosen else 'Revenue' }}{% endblock %}
 {% block content %}
+{% if chosen %}
+{% call ui.back() %}<p><a href="/people/{{ chosen.id }}?tab=work">&larr; {{ chosen.display_name }}</a> · <a href="/revenue">Everyone's revenue</a></p>{% endcall %}
+<div class="heading-row"><div><h1>{{ chosen.display_name }}: earnings</h1><p class="lead">How their sales were split, what they have earned, and what is still owed to them.</p></div></div>
+{% else %}
 <div class="heading-row"><div><h1>Revenue</h1><p class="lead">How each sale was split, what each guru and artist has earned, and what is still owed to them.</p></div></div>
+{% endif %}
 
 <h2>What is owed</h2>
 {% if balances %}
 <table class="table">
   <thead><tr><th>Person</th><th>Currency</th><th>Earned (after TDS)</th><th>In a payout</th><th>Paid</th><th>Still owed</th><th></th></tr></thead>
   <tbody>{% for b in balances %}
-    <tr><td><a href="/people/{{ b.contributor_id }}?tab=work">{{ b.name }}</a></td><td>{{ b.currency }}</td>
+    <tr><td>{% if chosen %}{{ b.name }}{% else %}<a href="/revenue?person={{ b.contributor_id }}" title="Their earnings">{{ b.name }}</a>{% endif %}</td><td>{{ b.currency }}</td>
       <td>{{ cur(b.earned, b.currency, 2) }}</td><td>{{ cur(b.waiting, b.currency, 2) }}</td><td>{{ cur(b.paid, b.currency, 2) }}</td>
       <td><strong>{{ cur(b.owed, b.currency, 2) }}</strong></td>
       <td>{% if b.owed > 0 and 'payout.request' in perms %}<a class="btn" href="/payouts/new?person={{ b.contributor_id }}&currency={{ b.currency }}">Request payout</a>{% endif %}</td></tr>
   {% endfor %}</tbody>
 </table>
-{% else %}<p class="muted">No earnings worked out yet.</p>{% endif %}
+{% else %}<p class="muted">{{ 'Nothing earned yet.' if chosen else 'No earnings worked out yet.' }}</p>{% endif %}
 
 {% if missing %}
 <h2>Paid sales with no split <span class="count">{{ missing|length }}</span></h2>

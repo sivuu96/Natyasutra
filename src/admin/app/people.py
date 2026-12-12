@@ -637,7 +637,7 @@ def customer_profile_fields(db: Session) -> list[Field]:
 # The customer list's filters (twelfth review, 2026-12-12): what they bought and where they paid from,
 # since everyone loaded from the old site is "Not verified yet" until they sign in to the new one.
 BUYING = {"access_now": "Has access now", "ending": "Access ends in the next 30 days",
-          "lapsed": "Had access, ended, not renewed", "never": "Never bought",
+          "lapsed": "Had access, ended, not renewed", "bought": "Bought something", "never": "Never bought",
           "unfinished": "Started paying, never finished"}
 PAID_IN = {"inr": "Rupees (India)", "usd": "Dollars (abroad)"}
 
@@ -655,6 +655,8 @@ def _buying_where(buying: str, now: datetime):
             Entitlement.access_end <= now + timedelta(days=30)))
     if buying == "lapsed":
         return and_(Account.id.in_(select(Entitlement.account_id)), Account.id.not_in(open_access))
+    if buying == "bought":  # the other side of "never" (review, 2026-12-12)
+        return Account.id.in_(paid)
     if buying == "never":
         return Account.id.not_in(paid)
     if buying == "unfinished":

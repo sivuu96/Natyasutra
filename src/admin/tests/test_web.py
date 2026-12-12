@@ -198,7 +198,12 @@ def test_sections_workshops_and_free_each_list_their_own(db, refs):
     dance_page = client.get("/classes/section/dance").text
     assert "Kathak Basics" in dance_page and "Carnatic Vocal" not in dance_page and "Navarasa" not in dance_page
     music_page = client.get("/classes/section/music").text
-    assert "Carnatic Vocal" in music_page and ">Published<" in music_page
+    assert "Carnatic Vocal" not in music_page  # free: listed under Free
+    paid = make_class(db, admin, "Hindustani Vocal")
+    db.get(Collection, paid.id).area_id = refs["music"]
+    db.commit()
+    music_page = client.get("/classes/section/music").text
+    assert "Hindustani Vocal" in music_page and ">Published<" in music_page
 
     workshops = client.get("/workshops").text
     assert "Navarasa Workshop" in workshops and "Dance As An Education" in workshops and "Kathak Basics" not in workshops

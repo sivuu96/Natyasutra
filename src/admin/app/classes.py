@@ -242,11 +242,12 @@ def list_classes(db: Session, q: str = "", status: str = "", attention_only: boo
                  limit: int | None = None, category_id: int | None = None, teacher_id: int | None = None,
                  free_only: bool = False, area_id: int | None = None, formats: tuple[str, ...] | None = None,
                  mode: str = "", when: str = "", latest_only: bool = False,
-                 with_bundles: bool = False) -> list[ClassRow]:
+                 with_bundles: bool = False, paid_only: bool = False) -> list[ClassRow]:
     """Classes for a list. area_id: one section (0 means classes in no section). formats: class,
     workshop, webinar. mode: online, in_person, hybrid. when: upcoming, past, undated.
     with_bundles: also the bundles (priced collections of classes) whose classes are in the section,
-    marked as bundles (review, 2026-12-12: no separate Bundles page)."""
+    marked as bundles (review, 2026-12-12: no separate Bundles page). paid_only: not the free ones, which
+    are listed under Free (a section's list, review 2026-12-12)."""
     stmt = (select(Item).join(Collection, Collection.item_id == Item.id)
             .where(Item.kind == "collection", Collection.kind == "programme", Item.deleted_at.is_(None)))
     if area_id == 0:
@@ -277,6 +278,8 @@ def list_classes(db: Session, q: str = "", status: str = "", attention_only: boo
                                       .where(ItemContributor.contributor_id == teacher_id)))
     if free_only:
         stmt = stmt.where(Item.id.in_(free_items()))
+    if paid_only:
+        stmt = stmt.where(Item.id.not_in(free_items()))
     if latest_only:  # the dance classes Latest shows on the site now (the newest few)
         from app import latest
         stmt = stmt.where(Item.id.in_(latest.on_site_ids(db) or [0]))
@@ -374,12 +377,14 @@ def _bundle_row(db: Session, item: Item, f: Facts) -> ClassRow:
 
 
 def count_attention(db: Session, area_id: int | None = None, formats: tuple[str, ...] | None = None,
-                    with_bundles: bool = False) -> int:
-    return len(list_classes(db, attention_only=True, area_id=area_id, formats=formats, with_bundles=with_bundles))
+                    with_bundles: bool = False, paid_only: bool = False) -> int:
+    return len(list_classes(db, attention_only=True, area_id=area_id, formats=formats, with_bundles=with_bundles,
+                            paid_only=paid_only))
 
 
 def count_by_status(db: Session, area_id: int | None = None,
-                    formats: tuple[str, ...] | None = None, with_bundles: bool = False) -> dict[str, int]:
+                    formats: tuple[str, ...] | None = None, with_bundles: bool = False,
+                    paid_only: bool = False) -> dict[str, int]:
     """How many classes a list holds: 'all' (not removed) and 'removed', before any filter."""
     stmt = (select(Item.status == "archived", func.count()).join(Collection, Collection.item_id == Item.id)
             .where(Item.kind == "collection", Collection.kind == "programme", Item.deleted_at.is_(None)))
@@ -389,6 +394,8 @@ def count_by_status(db: Session, area_id: int | None = None,
         stmt = stmt.where(Collection.area_id == area_id)
     if formats:
         stmt = stmt.where(Collection.format.in_(formats))
+    if paid_only:
+        stmt = stmt.where(Item.id.not_in(free_items()))
     counts = {bool(removed): n for removed, n in db.execute(stmt.group_by(Item.status == "archived")).all()}
     if with_bundles and area_id != 0:
         for removed, n in db.execute(select(Item.status == "archived", func.count())

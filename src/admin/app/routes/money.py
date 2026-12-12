@@ -41,10 +41,15 @@ def revenue_home(request: Request, person: str = "", date_from: str = "", date_t
                      p, per_page=30, scalars=False)
     entries = revenue.entries_for_lines(db, [oi.id for _, oi, _, _ in paged.rows])
     lines = {e.id: l for e, l in entries}
-    return page(request, "revenue.html", me=me, balances=revenue.balances(db), paged=paged, lines=lines,
-                class_titles=revenue.class_titles(db, entries),
-                missing=revenue.sales_without_revenue(db, limit=20), person=person, date_from=date_from,
-                date_to=date_to, people=items.contributors(db))
+    # one person's earnings: only their balance and sales (review, 2026-12-12: the page showed everyone's)
+    chosen = db.get(Contributor, int_or_none(person)) if int_or_none(person) else None
+    balances = revenue.balances(db)
+    if chosen is not None:
+        balances = [b for b in balances if b["contributor_id"] == chosen.id]
+    return page(request, "revenue.html", me=me, balances=balances, paged=paged, lines=lines,
+                class_titles=revenue.class_titles(db, entries), chosen=chosen,
+                missing=[] if chosen else revenue.sales_without_revenue(db, limit=20), person=person,
+                date_from=date_from, date_to=date_to, people=items.contributors(db))
 
 
 @router.post("/revenue/calculate")

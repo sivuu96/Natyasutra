@@ -43,8 +43,8 @@ from app.web import audit
 GATEWAYS = {"paypal": "PayPal", "razorpay": "Razorpay", "payumoney": "PayUmoney", "bank_transfer": "Bank transfer",
             "offline": "Recorded here", "manual": "Marked paid here", "free": "Free"}
 
-UNPAID = ("initiated", "at_gateway", "failed", "abandoned")
-OPEN_CHECKOUT = ("initiated", "at_gateway")
+UNPAID = ("initiated", "failed", "abandoned")
+OPEN_CHECKOUT = ("initiated",)
 COMPLETED = ("paid", "refunded")  # what the Orders list shows unless asked for other orders
 CURRENCIES = {"INR": "Rupees (₹)", "USD": "Dollars ($)"}
 CHECKOUT_HOURS = "checkout_close_hours"
@@ -337,9 +337,10 @@ def mark_paid(db: Session, order: Order, actor: Account, reference: str | None) 
 
 
 def cancel(db: Session, order: Order, actor: Account) -> None:
-    if order.status not in UNPAID:
-        raise ValidationError("Only an unpaid order can be cancelled. Refund a paid order instead.")
-    log_status(db, order, "cancelled", actor)
+    if order.status not in ("initiated", "failed"):
+        raise ValidationError("Only an order waiting for payment, or whose payment failed, can be closed as not "
+                              "paid. Refund a paid order instead.")
+    log_status(db, order, "abandoned", actor)  # Not paid; its history says who closed it
     audit(db, actor, "order.cancel", "order", order.id)
     db.commit()
 

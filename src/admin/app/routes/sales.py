@@ -125,7 +125,7 @@ def order_mark_paid(request: Request, order_id: int, form: FormData = Depends(po
 @router.post("/orders/{order_id}/cancel")
 def order_cancel(request: Request, order_id: int, form: FormData = Depends(posted),
                  me: Account = Depends(require("order.update")), db: Session = Depends(get_db)):
-    return _order_action(request, db, order_id, lambda o: sales.cancel(db, o, me), "Order cancelled.")
+    return _order_action(request, db, order_id, lambda o: sales.cancel(db, o, me), "Closed as not paid.")
 
 
 @router.post("/orders/{order_id}/refund")

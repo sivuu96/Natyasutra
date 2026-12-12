@@ -2,7 +2,7 @@
 {% import "_ui.html" as ui with context %}
 {% block title %}Customers{% endblock %}
 {% block content %}
-<div class="heading-row"><div><h1>Customers</h1><p class="lead">Everyone with a customer account: their details, orders, access, reviews and feedback.</p></div></div>
+<div class="heading-row"><div><h1>Customers <span class="count">{{ "{:,}".format(paged.total) }}</span></h1><p class="lead">Everyone with a customer account: their details, orders, access, reviews and feedback.</p></div></div>
 <form method="get" class="filters">
   <div><label for="q">Search by email, name or phone</label><input id="q" name="q" type="search" value="{{ q }}"></div>
   <div><label for="buying">Buying</label><select id="buying" name="buying"><option value="">Anyone</option>
