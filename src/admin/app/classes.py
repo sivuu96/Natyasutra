@@ -238,6 +238,14 @@ class ClassRow:
         return f"/collections/{self.item.id}" if self.bundle else f"/classes/{self.item.id}"
 
 
+def _list_order(item: Item) -> tuple:
+    """The class list's order: newest published first, then the rest (not live, or no known date),
+    most recently edited first."""
+    dated = item.status == "published" and item.published_from is not None
+    return (not dated, -(item.published_from.timestamp() if dated else 0),
+            -((item.updated_at or datetime(1970, 1, 2)).timestamp()), -item.id)
+
+
 def list_classes(db: Session, q: str = "", status: str = "", attention_only: bool = False,
                  limit: int | None = None, category_id: int | None = None, teacher_id: int | None = None,
                  free_only: bool = False, area_id: int | None = None, formats: tuple[str, ...] | None = None,
@@ -286,7 +294,10 @@ def list_classes(db: Session, q: str = "", status: str = "", attention_only: boo
     if formats and set(formats) <= set(EVENT_FORMATS):  # workshops: the next one first, then the latest past
         stmt = stmt.order_by(Collection.starts_at.is_(None), Collection.starts_at.desc(), Item.id.desc())
     else:
-        stmt = stmt.order_by(Item.updated_at.desc(), Item.id.desc())
+        # newest published first (review 2026-12-12); classes not live, or live with no known date, after
+        # them, most recently edited first
+        live_date = case((Item.status == "published", Item.published_from), else_=None)
+        stmt = stmt.order_by(live_date.is_(None), live_date.desc(), Item.updated_at.desc(), Item.id.desc())
     if limit:
         stmt = stmt.limit(limit)
     items = list(db.execute(stmt).scalars())
@@ -295,7 +306,7 @@ def list_classes(db: Session, q: str = "", status: str = "", attention_only: boo
         bundle_items = _bundles_for_list(db, area_id, q, status, category_id, teacher_id)
         bundle_set = {b.id for b in bundle_items}
         if bundle_items:
-            items = sorted(items + bundle_items, key=lambda i: (i.updated_at or datetime.min, i.id), reverse=True)
+            items = sorted(items + bundle_items, key=_list_order)
             if limit:
                 items = items[:limit]
     facts = class_facts(db, [i.id for i in items])
@@ -689,7 +700,7 @@ def add_video(db: Session, class_item: Item, video_id: int, actor: Account) -> N
 def move_video(db: Session, class_item: Item, video_id: int, direction: str, actor: Account) -> None:
     """Lessons and trailers are two lists, each in its own order: a video moves among the videos of its
     own list (direction 'up', 'down' or its place in that list), and the other list stays put."""
-    links = renumber(db, class_item.id)
+    links = renumber(db, class_item.id, shown_only=True)
     moving = next((link for link in links if link.item_id == video_id), None)
     if moving is None:
         raise ValidationError("That video is not in this class.")

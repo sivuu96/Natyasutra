@@ -650,12 +650,17 @@ def _membership(db: Session, collection_id: int, item_id: int, missing: str = "T
     return link
 
 
-def renumber(db: Session, collection_id: int) -> list[Membership]:
-    links = list(db.execute(select(Membership).where(Membership.collection_item_id == collection_id)
-                            .order_by(Membership.display_order, Membership.item_id)).scalars())
-    for position, link in enumerate(links, start=1):
+def renumber(db: Session, collection_id: int, shown_only: bool = False) -> list[Membership]:
+    """The links numbered 1, 2, 3 ... in their order. Links to deleted items are kept (the item can be
+    brought back) but go after the ones shown, so a place on the page is the same place here: moving a
+    class to the last of the 7 shown no longer puts it among 64 hidden ones (review 2026-12-12).
+    shown_only: return only the links shown on the page, for moving."""
+    rows = db.execute(select(Membership, Item.deleted_at.is_not(None)).join(Item, Item.id == Membership.item_id)
+                      .where(Membership.collection_item_id == collection_id)
+                      .order_by(Item.deleted_at.is_not(None), Membership.display_order, Membership.item_id)).all()
+    for position, (link, _) in enumerate(rows, start=1):
         link.display_order = position
-    return links
+    return [link for link, hidden in rows if not (shown_only and hidden)]
 
 
 def next_member_position(db: Session, collection_id: int) -> int:
@@ -673,7 +678,7 @@ def unlink_member(db: Session, collection: Item, actor: Account, item_id: int, m
 
 def move_linked_member(db: Session, collection: Item, actor: Account, item_id: int, direction: str, missing: str,
                        label: str) -> None:
-    links = renumber(db, collection.id)
+    links = renumber(db, collection.id, shown_only=True)
     index = next((i for i, link in enumerate(links) if link.item_id == item_id), None)
     target = move_in(links, index, direction, missing)
     if target is not None:
@@ -691,13 +696,15 @@ def linked_media(db: Session, item_id: int, role: str) -> list[tuple[ItemMedia, 
         .order_by(ItemMedia.display_order, ItemMedia.media_id)).all()]
 
 
-def media_links(db: Session, item_id: int, role: str) -> list[ItemMedia]:
-    """The item's links in this role, numbered 1, 2, 3 ... in their order."""
-    links = list(db.execute(select(ItemMedia).where(ItemMedia.item_id == item_id, ItemMedia.role == role)
-                            .order_by(ItemMedia.display_order, ItemMedia.media_id)).scalars())
-    for position, link in enumerate(links, start=1):
+def media_links(db: Session, item_id: int, role: str, shown_only: bool = False) -> list[ItemMedia]:
+    """The item's links in this role, numbered 1, 2, 3 ... in their order; deleted media after the ones
+    shown, as in renumber."""
+    rows = db.execute(select(ItemMedia, Item.deleted_at.is_not(None)).join(Item, Item.id == ItemMedia.media_id)
+                      .where(ItemMedia.item_id == item_id, ItemMedia.role == role)
+                      .order_by(Item.deleted_at.is_not(None), ItemMedia.display_order, ItemMedia.media_id)).all()
+    for position, (link, _) in enumerate(rows, start=1):
         link.display_order = position
-    return links
+    return [link for link, hidden in rows if not (shown_only and hidden)]
 
 
 def link_media(db: Session, item: Item, media_id: int, role: str) -> None:
@@ -722,7 +729,7 @@ def unlink_media(db: Session, item: Item, actor: Account, media_id: int, role: s
 
 def move_media(db: Session, item: Item, actor: Account, media_id: int, role: str, direction: str, missing: str,
                label: str) -> None:
-    links = media_links(db, item.id, role)
+    links = media_links(db, item.id, role, shown_only=True)
     index = next((i for i, link in enumerate(links) if link.media_id == media_id), None)
     target = move_in(links, index, direction, missing)
     if target is not None:
