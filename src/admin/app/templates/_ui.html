@@ -104,7 +104,7 @@
   <p class="hint">If the title or description for search engines is left empty, the site uses the page's name and short description.</p>
   {% if tags is not none %}
   <label for="{{ prefix }}-tags">Tags <span class="muted">(separate with commas)</span></label>
-  <input id="{{ prefix }}-tags" name="tags" value="{{ tags }}" maxlength="1000">
+  <textarea id="{{ prefix }}-tags" name="tags" rows="2" maxlength="1000">{{ tags }}</textarea>
   <p class="hint">For the site's own search. Search engines are not given them.</p>
   {% endif %}
 </fieldset>

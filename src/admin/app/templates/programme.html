@@ -1,11 +1,18 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui with context %}
+{% import "_item_tabs.html" as t with context %}
 {% block title %}{{ level.label }}{% endblock %}
 {% block content %}
 {% call ui.back() %}<p><a href="/programmes{{ '?hidden=1' if not level.is_active }}">&larr; All programmes</a></p>{% endcall %}
 <h1>{{ level.label }}</h1>
-<p class="lead">Programme{% if not level.is_active %} · <span class="badge badge-draft">Hidden</span>{% endif %}</p>
+<p class="lead">Programme{% if not level.is_active %} · <span class="badge badge-draft">Hidden</span>{% endif %} · {{ live_count }} live {{ 'class' if live_count == 1 else 'classes' }}</p>
+<nav class="tabs" aria-label="Sections">
+  {% for name, label in tabs.items() %}
+    <a href="{{ base }}?tab={{ name }}" {% if name == tab %}class="current" aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
 
+{% if tab == 'details' %}
 <form method="post" action="/programmes/{{ level.id }}" class="stack card">
   {{ ui.csrf_input() }}
   <label for="label">Name</label>
@@ -25,7 +32,12 @@
   </div>
   {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save</button> {{ ui.save_back() }}</div>{% endif %}
 </form>
+{% endif %}
 
+{% if tab == 'images' %}{{ t.images_tab(item) }}{% endif %}
+{% if tab == 'history' %}{{ t.history_tab(item) }}{% endif %}
+
+{% if tab == 'classes' %}
 <h2>Live classes</h2>
 <p class="muted">The classes in {{ level.label }} that are on the site now. Change a class's programme on its Categories tab.</p>
 {% if classes %}
@@ -38,4 +50,5 @@
   {% endfor %}</tbody>
 </table>
 {% else %}{{ ui.empty('No live classes are in this programme yet.') }}{% endif %}
+{% endif %}
 {% endblock %}

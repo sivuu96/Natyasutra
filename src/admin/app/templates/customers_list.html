@@ -5,6 +5,10 @@
 <div class="heading-row"><div><h1>Customers</h1><p class="lead">Everyone with a customer account: their details, orders, access, reviews and feedback.</p></div></div>
 <form method="get" class="filters">
   <div><label for="q">Search by email, name or phone</label><input id="q" name="q" type="search" value="{{ q }}"></div>
+  <div><label for="buying">Buying</label><select id="buying" name="buying"><option value="">Anyone</option>
+    {% for k, v in BUYING.items() %}<option value="{{ k }}" {% if buying == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+  <div><label for="paid_in">Paid in</label><select id="paid_in" name="paid_in"><option value="">Any</option>
+    {% for k, v in PAID_IN.items() %}<option value="{{ k }}" {% if paid_in == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
   <div><label for="status">Account</label><select id="status" name="status"><option value="">Any</option>
     {% for k, v in ACCOUNT_STATUS.items() %}<option value="{{ k }}" {% if status == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
   <button class="btn-primary" type="submit">Show</button>

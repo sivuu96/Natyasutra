@@ -244,7 +244,7 @@
   <input type="hidden" name="tab" value="sales">
   <div><label for="sales-period">Period</label><select id="sales-period" name="period">
     {% for k, v in sales_periods.items() %}<option value="{{ k }}" {% if sales_preset == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
-  <div><label for="sales-from">From (for "Choose dates")</label><input id="sales-from" name="date_from" type="date" value="{{ sales_from }}"></div>
+  <div><label for="sales-from">From</label><input id="sales-from" name="date_from" type="date" value="{{ sales_from }}"></div>
   <div><label for="sales-to">To</label><input id="sales-to" name="date_to" type="date" value="{{ sales_to }}"></div>
   <button class="btn-primary" type="submit">Show</button>
 </form>

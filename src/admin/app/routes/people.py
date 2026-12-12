@@ -136,18 +136,32 @@ def person_save(request: Request, person_id: int, form: FormData = Depends(poste
         form.get("tags") if "tags" in form else None), "Saved.")
 
 
-@router.post("/people/{person_id}/biography/add")
-def biography_add(request: Request, person_id: int, form: FormData = Depends(posted),
-                  me: Account = Depends(require("contributor.update")), db: Session = Depends(get_db)):
-    return _person_action(request, db, person_id, "biography", lambda p: svc.add_description(
-        db, me, p, form.get("title"), form.get("text") or ""), "Section added.")
-
-
-@router.post("/people/{person_id}/biography/{desc_id}")
-def biography_save(request: Request, person_id: int, desc_id: int, form: FormData = Depends(posted),
+@router.post("/people/{person_id}/biography")
+def biography_save(request: Request, person_id: int, form: FormData = Depends(posted),
                    me: Account = Depends(require("contributor.update")), db: Session = Depends(get_db)):
-    return _person_action(request, db, person_id, "biography", lambda p: svc.update_description(
-        db, me, p, desc_id, form.get("title"), form.get("text") or "", form.get("is_active") == "1"), "Saved.")
+    return _person_action(request, db, person_id, "biography", lambda p: svc.save_biography(
+        db, me, p, form.get("biography")), lambda changed: "Saved." if changed else "Nothing was changed.")
+
+
+@router.post("/people/{person_id}/pictures/add")
+def picture_add(request: Request, person_id: int, form: FormData = Depends(posted),
+                me: Account = Depends(require("contributor.update")), db: Session = Depends(get_db)):
+    return _person_action(request, db, person_id, "biography", lambda p: svc.add_picture(
+        db, me, p, form.get("picture"), form.get("alt_text")), "Picture added.")
+
+
+@router.post("/people/{person_id}/pictures/{picture_id}/remove")
+def picture_remove(request: Request, person_id: int, picture_id: int, form: FormData = Depends(posted),
+                   me: Account = Depends(require("contributor.update")), db: Session = Depends(get_db)):
+    return _person_action(request, db, person_id, "biography", lambda p: svc.remove_picture(db, me, p, picture_id),
+                          "Picture removed. The file is kept.")
+
+
+@router.post("/people/{person_id}/pictures/{picture_id}/move")
+def picture_move(request: Request, person_id: int, picture_id: int, form: FormData = Depends(posted),
+                 me: Account = Depends(require("contributor.update")), db: Session = Depends(get_db)):
+    return _person_action(request, db, person_id, "biography", lambda p: svc.move_picture(
+        db, me, p, picture_id, form.get("direction") or ""), None)
 
 
 @router.post("/people/{person_id}/links/add")
@@ -225,10 +239,11 @@ def bank_reveal(request: Request, person_id: int, bank_id: int, form: FormData =
 # ---------- customers ----------
 
 @router.get("/customers", response_class=HTMLResponse)
-def customers_list(request: Request, q: str = "", status: str = "", p: str = "1",
+def customers_list(request: Request, q: str = "", status: str = "", buying: str = "", paid_in: str = "", p: str = "1",
                    me: Account = Depends(require("customer.view")), db: Session = Depends(get_db)):
-    paged = paginate(db, svc.customers_query(q, status), p, scalars=False)
-    return page(request, "customers_list.html", me=me, paged=paged, q=q, status=status,
+    paged = paginate(db, svc.customers_query(q, status, buying, paid_in), p, scalars=False)
+    return page(request, "customers_list.html", me=me, paged=paged, q=q, status=status, buying=buying, paid_in=paid_in,
+                BUYING=svc.BUYING, PAID_IN=svc.PAID_IN,
                 orders=svc.order_counts(db, [a.id for a, _ in paged.rows]))
 
 

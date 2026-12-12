@@ -49,7 +49,8 @@ def test_class_audio_keeps_its_order_and_the_download_wait_follows_the_section(d
     assert db.get(ItemMedia, (cls.id, b.id, "audio")) is None
 
 
-def test_no_class_is_free_in_any_section_but_a_workshop_can_be(db, refs, admin):
+def test_no_dance_class_is_free_but_a_workshop_and_a_beyond_dance_series_can_be(db, refs, admin):
+    """Twelfth review (2026-12-12): Beyond Dance's series can be free; dance and music classes still can't."""
     culture = DimClassArea(code="culture", label="Culture", short_label="Culture", category_domain="culture",
                            category_label="Topic")
     db.add(culture)
@@ -64,9 +65,7 @@ def test_no_class_is_free_in_any_section_but_a_workshop_can_be(db, refs, admin):
         pricing.set_price(db, dance_class, admin, {"access": "free"})
     db.rollback()
     pricing.set_price(db, workshop, admin, {"access": "free"})
-    with pytest.raises(ValidationError, match="can't be free"):
-        pricing.set_price(db, culture_class, admin, {"access": "free"})
-    db.rollback()
+    pricing.set_price(db, culture_class, admin, {"access": "free"})
     pricing.set_price(db, dance_class, admin, {"access": "pay_once", "price": "1500"})
 
 

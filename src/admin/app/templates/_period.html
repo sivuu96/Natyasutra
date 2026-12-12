@@ -2,7 +2,7 @@
 <form method="get" action="{{ action }}" class="filters">
   <div><label for="period">Period</label><select id="period" name="period">
     {% for k, v in presets.items() %}<option value="{{ k }}" {% if preset == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
-  <div><label for="df">From (for "Choose dates")</label><input id="df" name="date_from" type="date" value="{{ date_from }}"></div>
+  <div><label for="df">From</label><input id="df" name="date_from" type="date" value="{{ date_from }}"></div>
   <div><label for="dt">To</label><input id="dt" name="date_to" type="date" value="{{ date_to }}"></div>
   <button class="btn-primary" type="submit">Show</button>
 </form>

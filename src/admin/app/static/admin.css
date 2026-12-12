@@ -363,3 +363,4 @@ fieldset.period .hint { margin-top: 0.3rem; }
 .picture-row { display: inline-flex; align-items: center; gap: .5rem; }
 .picture-row img { width: 64px; height: 48px; object-fit: cover; border-radius: 3px; }
 .part-input { width: 5.5rem; }
+.table th.num, .table td.num { text-align: right; white-space: nowrap; }

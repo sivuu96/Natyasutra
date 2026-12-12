@@ -132,7 +132,35 @@ def pct(value) -> str:
     return f"{text}%"
 
 
-FILTERS = {"inr": inr, "usd": usd, "when": when, "day": day, "at": at, "at_day": at_day, "iso": iso, "pct": pct}
+def length(seconds) -> str:
+    """A track's or album's length: 4:35, or 1:02:09 from an hour."""
+    if seconds is None:
+        return "—"
+    seconds = int(seconds)
+    h, rest = divmod(seconds, 3600)
+    m, s = divmod(rest, 60)
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+
+
+def parse_length(text: str | None) -> int | None:
+    """What was typed as a length (4:35, 1:02:09, or plain seconds) in seconds; None if empty.
+    ValueError if it can't be read."""
+    text = (text or "").strip()
+    if not text:
+        return None
+    parts = text.split(":")
+    if len(parts) > 3 or not all(p.strip().isdigit() for p in parts):
+        raise ValueError(text)
+    numbers = [int(p) for p in parts]
+    if any(n >= 60 for n in numbers[1:]):
+        raise ValueError(text)
+    total = 0
+    for n in numbers:
+        total = total * 60 + n
+    return total
+
+
+FILTERS = {"duration": length, "inr": inr, "usd": usd, "when": when, "day": day, "at": at, "at_day": at_day, "iso": iso, "pct": pct}
 GLOBALS = {
     "cur": cur, "label": label, "mask_email": mask_email,
     "ORDER_STATUS": ORDER_STATUS, "PAYOUT_KINDS": PAYOUT_KINDS, "PAYMENT_STATUS": PAYMENT_STATUS, "ENTITLEMENT_STATUS": ENTITLEMENT_STATUS,

@@ -77,6 +77,24 @@ jobs:
           DATABASE_URL="$MIGRATE_URL" python db/migrate.py | tee second-run.txt
           grep -q "Nothing to apply" second-run.txt
 
+      # Twelfth review (2026-12-12): the old site kept text in latin1, so customers' emojis became "????".
+      # Every text column, and the app's connection, must keep them.
+      - name: Every text column and the app's connection keep emojis
+        run: |
+          mysql -h 127.0.0.1 -u root -N natyasutra -e "SELECT CONCAT(table_name, '.', column_name, ' ', character_set_name)
+            FROM information_schema.columns WHERE table_schema = 'natyasutra' AND character_set_name IS NOT NULL
+            AND character_set_name <> 'utf8mb4'" > not-utf8mb4.txt
+          if [ -s not-utf8mb4.txt ]; then echo "::error::Columns that would lose emojis:"; cat not-utf8mb4.txt; exit 1; fi
+          python - <<'PY'
+          import os
+          from sqlalchemy import create_engine, text
+          sent = "Lovely class \U0001F64F\U0001F483 \u0D28\u0D28\u0D4D\u0D26\u0D3F"
+          with create_engine(os.environ["APP_URL"]).connect() as c:
+              back = c.execute(text("SELECT :t"), {"t": sent}).scalar()
+          assert back == sent, ("The app's connection changes text", ascii(back))
+          print("Emojis and Malayalam come back as sent.")
+          PY
+
       - name: The app user cannot change the schema
         run: |
           if DATABASE_URL="$APP_URL" python db/migrate.py 2> denied.txt; then
@@ -128,6 +146,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: deploy.sh passes shellcheck
         run: shellcheck deploy.sh
+      - name: The database links in the env examples keep emojis (utf8mb4)
+        run: grep -q "charset=utf8mb4" admin.env.example && grep -q "charset=utf8mb4" migrate.env.example
       - name: The env examples can be read by bash, as deploy.sh does
         run: |
           for f in admin.env.example migrate.env.example; do

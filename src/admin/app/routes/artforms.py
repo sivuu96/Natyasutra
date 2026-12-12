@@ -17,7 +17,7 @@ from app.web import FormData, flash, int_or_none, not_found, page, posted, redir
 router = APIRouter()
 VIEW, EDIT = "programme.view", "programme.update"
 ART_FORM_TABS = {"details": "Details and page text", "images": "Pictures", "classes": "Live classes",
-                 "gurus": "Artists", "history": "History"}
+                 "gurus": "Artists", "quotes": "Quotes", "history": "History"}
 
 
 def _safe_back(raw: str | None) -> str | None:
@@ -82,17 +82,23 @@ def art_form_detail(request: Request, category_id: int, tab: str = "details", q:
         ctx["gurus"] = svc.gurus_of(db, category.id)
         ctx["GURU_LEVELS"] = people.GURU_LEVELS
         ctx["guru_states"] = {g.id: publishing.of_person(g) for g, _ in ctx["gurus"]}
-        ctx["quotes"] = svc.quotes_of(db, category.id)
+    if tab == "quotes":  # twelfth review: only the quotes, in a short table; one opened at a time to edit
+        gurus = svc.gurus_of(db, category.id)
+        shown = svc.shown_quotes(db, category.id)
+        quoted = {q.contributor_id for q, _ in shown}
+        editing = int_or_none(request.query_params.get("edit"))
+        ctx.update(shown_quotes=shown, unquoted=[g for g, _ in gurus if g.id not in quoted], any_gurus=bool(gurus),
+                   editing=next(((q, g) for q, g in shown if g.id == editing), None))
     return page(request, "art_form.html", me=me, category=category, item=page_item, tab=tab, tabs=ART_FORM_TABS,
                 base=f"/art-forms/{category.id}", **ctx)
 
 
-def _art_form_action(request, db, category_id, fn, ok):
+def _art_form_action(request, db, category_id, fn, ok, tab: str = ""):
     try:
         category = svc.get_art_form(db, category_id)
     except LookupError:
         raise not_found("art form")
-    return run(request, db, f"/art-forms/{category_id}", lambda: fn(category), ok)
+    return run(request, db, f"/art-forms/{category_id}" + (f"?tab={tab}" if tab else ""), lambda: fn(category), ok)
 
 
 @router.post("/art-forms/{category_id}")
@@ -109,9 +115,26 @@ def art_form_quote(request: Request, category_id: int, person_id: int, form: For
         category = svc.get_art_form(db, category_id)
     except LookupError:
         raise not_found("art form")
-    return run(request, db, f"/art-forms/{category_id}?tab=gurus#quote-{person_id}",
+    if person_id == 0:  # "Add a quote": the artist is chosen in the form
+        person_id = int_or_none(form.get("contributor_id")) or -1
+    return run(request, db, f"/art-forms/{category_id}?tab=quotes",
                lambda: svc.save_quote(db, me, category, person_id, form),
                lambda changed: "Quote saved." if changed else "Nothing was changed.")
+
+
+@router.post("/art-forms/{category_id}/quotes/{person_id}/move")
+def art_form_quote_move(request: Request, category_id: int, person_id: int, form: FormData = Depends(posted),
+                        me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
+    return _art_form_action(request, db, category_id,
+                            lambda c: svc.move_quote(db, me, c, person_id, form.get("direction") or ""), None, "quotes")
+
+
+@router.post("/art-forms/{category_id}/quotes/{person_id}/remove")
+def art_form_quote_remove(request: Request, category_id: int, person_id: int, form: FormData = Depends(posted),
+                          me: Account = Depends(require(EDIT)), db: Session = Depends(get_db)):
+    return _art_form_action(request, db, category_id,
+                            lambda c: svc.save_quote(db, me, c, person_id, {"quote": ""}), "Quote taken off the page.",
+                            "quotes")
 
 
 @router.post("/art-forms/{category_id}/page")
@@ -144,15 +167,30 @@ def programme_new(request: Request, form: FormData = Depends(posted), me: Accoun
     return redirect(back or f"/programmes/{level.id}")
 
 
+PROGRAMME_TABS = {"details": "Details and page text", "images": "Pictures", "classes": "Live classes",
+                  "history": "History"}
+
+
 @router.get("/programmes/{level_id}", response_class=HTMLResponse)
-def programme_detail(request: Request, level_id: int, me: Account = Depends(require(VIEW)),
+def programme_detail(request: Request, level_id: int, tab: str = "details", me: Account = Depends(require(VIEW)),
                      db: Session = Depends(get_db)):
+    """Laid out as an art form is (twelfth review, 2026-12-12): Details, Pictures, Live classes, History.
+    Its pictures and history belong to its page, made here the first time it is opened."""
     try:
         level = svc.get_programme(db, level_id)
     except LookupError:
         raise not_found("programme")
-    return page(request, "programme.html", me=me, level=level, classes=svc.classes_in(db, level.id),
-                tags=svc.programme_tags(db, level.id))
+    tab = tab if tab in PROGRAMME_TABS else "details"
+    page_item = svc.ensure_programme_page(db, me, level)
+    ctx: dict = {}
+    if tab in ("images", "history"):
+        ctx.update(tab_context(db, page_item, tab))
+    if tab == "classes":
+        ctx["classes"] = svc.classes_in(db, level.id)
+    if tab == "details":
+        ctx["tags"] = svc.programme_tags(db, level.id)
+    return page(request, "programme.html", me=me, level=level, item=page_item, tab=tab, tabs=PROGRAMME_TABS,
+                base=f"/programmes/{level.id}", live_count=len(svc.classes_in(db, level.id)), **ctx)
 
 
 @router.post("/programmes/{level_id}")

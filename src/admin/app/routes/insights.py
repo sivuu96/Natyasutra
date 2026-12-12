@@ -20,10 +20,13 @@ router = APIRouter()
 
 
 def _dates(date_from: str, date_to: str):
-    try:
-        return parse_one(Field("f", "From", "date"), date_from), parse_one(Field("t", "To", "date"), date_to)
-    except ValidationError:
-        return None, None
+    """The typed From and To days, if any, made whole (reports.chosen_dates); (None, None) if none."""
+    def one(name, value):
+        try:
+            return parse_one(Field(name, name, "date"), value)
+        except ValidationError:
+            return None
+    return reports.chosen_dates(one("From", date_from), one("To", date_to)) or (None, None)
 
 
 @router.get("/insights/sales", response_class=HTMLResponse)
@@ -31,7 +34,9 @@ def sales_summary(request: Request, period: str = "this_month", date_from: str =
                   me: Account = Depends(require("report.view")), db: Session = Depends(get_db)):
     period = period if period in reports.PRESETS else "this_month"
     start, end = _dates(date_from, date_to)
-    if period == "custom" and not (start and end):
+    if start:
+        period = "custom"
+    elif period == "custom":
         period = "this_month"
     summary = reports.sales_summary(db, period, start, end)
     return page(request, "insights_sales.html", me=me, preset=period, date_from=date_from, date_to=date_to,
@@ -42,7 +47,8 @@ def sales_summary(request: Request, period: str = "this_month", date_from: str =
 def sales_export(request: Request, period: str = "this_month", date_from: str = "", date_to: str = "",
                  me: Account = Depends(require("report.export")), db: Session = Depends(get_db)):
     start, end = _dates(date_from, date_to)
-    current, _ = reports.period_for(period if period in reports.PRESETS else "this_month", start, end)
+    current, _ = reports.period_for("custom" if start else period if period in reports.PRESETS else "this_month",
+                                    start, end)
     buffer = io.StringIO()
     csv.writer(buffer).writerows(reports.export_rows(db, current))
     audit(db, me, "report.export", "report", "sales", after={"from": current.start, "to": current.last_day})
@@ -62,7 +68,9 @@ def visitors(request: Request, period: str = "7d", date_from: str = "", date_to:
              me: Account = Depends(require("report.view")), db: Session = Depends(get_db)):
     period = period if period in reports.PRESETS else "7d"
     start, end = _dates(date_from, date_to)
-    if period == "custom" and not (start and end):
+    if start:
+        period = "custom"
+    elif period == "custom":
         period = "7d"
     current, _ = reports.period_for(period, start, end)
     return page(request, "insights_visitors.html", me=me, preset=period, date_from=date_from, date_to=date_to,

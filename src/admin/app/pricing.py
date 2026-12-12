@@ -132,15 +132,23 @@ def money_input(value: str | None, label: str, required: bool) -> Decimal | None
     return amount.quantize(Decimal("0.01"))
 
 
+# Sections whose series can be free (twelfth review, 2026-12-12: Beyond Dance's series not on the site
+# were made free, on the way to Beyond Dance being free on YouTube).
+FREE_SERIES_AREAS = ("culture",)
+
+
 def free_not_allowed(db: Session, item: Item) -> None:
-    """A class is never free, in any section. Its lessons are on Vimeo and paid; its only free part is
+    """A dance or music class is never free. Its lessons are on Vimeo and paid; its only free part is
     its trailers on YouTube. Free videos go on YouTube, in a free video playlist. Workshops and webinars
-    can be free."""
-    from app.models import Collection
+    can be free, and so can a Beyond Dance series."""
+    from app.models import Collection, DimClassArea
     collection = db.get(Collection, item.id)
     if collection is not None and collection.kind == "collection":
         raise ValidationError("A bundle of classes can't be free: every class in it is paid.")
     if collection is None or collection.kind != "programme" or collection.format != "class":
+        return
+    area = db.get(DimClassArea, collection.area_id) if collection.area_id else None
+    if area is not None and area.code in FREE_SERIES_AREAS:
         return
     raise ValidationError("A class can't be free. Its free part is its YouTube trailers; "
                           "free videos go in a free video playlist.")

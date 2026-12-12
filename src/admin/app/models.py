@@ -576,6 +576,7 @@ class ContributorProfile(Base):
 
     contributor_id: Mapped[int] = mapped_column(BigId, ForeignKey("usr_contributors.id"), primary_key=True)
     short_bio: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    biography: Mapped[str | None] = mapped_column(Text, nullable=True)  # one text with headings (050)
     meta_title: Mapped[str | None] = mapped_column(String(255), nullable=True)
     meta_description: Mapped[str | None] = mapped_column(String(500), nullable=True)
     website: Mapped[str | None] = mapped_column(String(500), nullable=True)
@@ -589,7 +590,20 @@ class ContributorProfile(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
 
+class ContributorPicture(Base):
+    """A picture for an artist's page, in order (050: the old biography sections' pictures)."""
+    __tablename__ = "usr_contributor_picture"
+
+    id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    contributor_id: Mapped[int] = mapped_column(BigId, ForeignKey("usr_contributors.id"))
+    image_key: Mapped[str] = mapped_column(String(500))
+    alt_text: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    display_order: Mapped[int] = mapped_column(SmallId, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
 class ContributorDescription(Base):
+    """No longer used (050): the old biography sections, kept until the next squash."""
     __tablename__ = "usr_contributor_descriptions"
 
     id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)

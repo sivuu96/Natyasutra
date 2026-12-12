@@ -145,9 +145,10 @@ def free_list(request: Request, tab: str, status: str = "", me: Account = Depend
     if tab != "albums" and not any(a.code == tab for a in sections):
         raise not_found("page")
     if tab == "albums":
-        albums = items.free_albums(db, removed)
+        albums = items.music_albums(db, removed)
         return page(request, "free.html", me=me, sections=sections, tab=None, albums=albums, removed=removed,
-                    album_urls=items.item_urls(db, albums), removed_count=len(items.free_albums(db, True)))
+                    album_urls=items.item_urls(db, albums), removed_count=len(items.music_albums(db, True)),
+                    album_facts=items.album_facts(db, [a.id for a in albums]))
     current = next(a for a in sections if a.code == tab)
     playlists = items.free_playlists(db, current.id, removed)
     others = classes_svc.list_classes(db, "archived" if removed else "", area_id=current.id, free_only=True)

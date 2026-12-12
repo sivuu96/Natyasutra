@@ -49,6 +49,17 @@ def _month_start(d: date) -> date:
     return d.replace(day=1)
 
 
+def chosen_dates(date_from: date | None, date_to: date | None,
+                 today: date | None = None) -> tuple[date, date] | None:
+    """The days typed in a period picker's From and To (twelfth review, 2026-12-12: typed dates are used
+    whatever Period says). Only From: from then to today. Only To: that one day. Swapped if reversed."""
+    if not date_from and not date_to:
+        return None
+    start = date_from or date_to
+    end = date_to or max(today or datetime.utcnow().date(), start)
+    return (start, end) if end >= start else (end, start)
+
+
 def period_for(preset: str, date_from: date | None = None, date_to: date | None = None,
                today: date | None = None) -> tuple[Period, Period]:
     """The chosen period, and the one before it to compare with."""

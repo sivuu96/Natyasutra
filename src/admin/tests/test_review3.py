@@ -248,13 +248,14 @@ def test_a_class_description_keeps_its_links_and_bold_when_saved(db, refs, admin
 
 
 def test_biographies_are_rich_text(db, refs, admin, client):
-    from app.models import ContributorDescription
+    from app.models import ContributorProfile
     guru = refs["guru"]
     page = client.get(f"/people/{guru}?tab=biography").text
     assert 'data-rich' in page
-    client.post(f"/people/{guru}/biography/add", data={"csrf_token": csrf(page), "title": "Awards",
-                                                       "text": "<ul><li><b>Padma Shri</b></li></ul>"})
-    assert db.query(ContributorDescription).one().html_text == "<ul><li><strong>Padma Shri</strong></li></ul>"
+    client.post(f"/people/{guru}/biography", data={"csrf_token": csrf(page),
+                                                   "biography": "<h2>Awards</h2><ul><li><b>Padma Shri</b></li></ul>"})
+    db.expire_all()
+    assert db.get(ContributorProfile, guru).biography == "<h2>Awards</h2><ul><li><strong>Padma Shri</strong></li></ul>"
 
 
 def test_the_sidebar_lights_up_only_the_closest_link(db, refs, admin, client):

@@ -99,10 +99,13 @@ def item_url(db: Session, item: Item) -> str:
 
 
 def _art_form_url(db: Session, item_id: int) -> str | None:
-    """An art form's page is edited on the art form (app/artforms.py)."""
-    from app.artforms import art_form_of_page
+    """An art form's page is edited on the art form, a programme's on the programme (app/artforms.py)."""
+    from app.artforms import art_form_of_page, programme_of_page
     category = art_form_of_page(db, item_id)
-    return f"/art-forms/{category.id}" if category else None
+    if category:
+        return f"/art-forms/{category.id}"
+    level = programme_of_page(db, item_id)
+    return f"/programmes/{level.id}" if level else None
 
 
 def item_urls(db: Session, items: list[Item]) -> dict[int, str]:
@@ -820,17 +823,34 @@ def delete_media(db: Session, item: Item, actor: Account) -> None:
     delete_item(db, item, actor)
 
 
-def free_albums(db: Session, removed: bool | None = False) -> list[Item]:
-    """Music albums whose current price is free, live ones first. removed: True for the removed ones
-    only, None for all."""
-    from app.models import Price
-    free = select(Price.item_id).where(Price.is_active.is_(True), Price.price_kind == "fresh",
-                                       Price.access_model == "free")
+def music_albums(db: Session, removed: bool | None = False) -> list[Item]:
+    """Every music album, live ones first: all are listed under Free > Music albums (twelfth review,
+    2026-12-12: the Music section waits for music classes). removed: True for the removed ones only,
+    None for all."""
     stmt = (select(Item).join(Collection, Collection.item_id == Item.id)
-            .where(Collection.kind == "album", Item.deleted_at.is_(None), Item.id.in_(free)))
+            .where(Collection.kind == "album", Item.deleted_at.is_(None)))
     if removed is not None:
         stmt = stmt.where((Item.status == "archived") if removed else (Item.status != "archived"))
     return list(db.execute(stmt.order_by(Item.status != "published", Item.title)).scalars())
+
+
+def ever_sold(db: Session, item_id: int) -> bool:
+    """Whether anyone ever bought it (paid, refunded later or not)."""
+    from app.models import Order, OrderItem
+    return db.execute(select(OrderItem.id).join(Order, Order.id == OrderItem.order_id).where(
+        OrderItem.item_id == item_id, Order.status.in_(("paid", "refunded"))).limit(1)).first() is not None
+
+
+def album_facts(db: Session, album_ids: list[int]) -> dict[int, tuple[int, int, int]]:
+    """album id -> (tracks, tracks with a length, their total length in seconds). Deleted tracks left out."""
+    from app.models import Media, Membership
+    rows = db.execute(
+        select(Membership.collection_item_id, func.count(), func.count(Media.duration_s),
+               func.coalesce(func.sum(Media.duration_s), 0))
+        .join(Item, Item.id == Membership.item_id).outerjoin(Media, Media.item_id == Membership.item_id)
+        .where(Membership.collection_item_id.in_(album_ids or [0]), Item.deleted_at.is_(None))
+        .group_by(Membership.collection_item_id)).all()
+    return {r[0]: (int(r[1]), int(r[2]), int(r[3] or 0)) for r in rows}
 
 
 def sellable_items(db: Session, q: str = "", limit: int = 40) -> list[Item]:

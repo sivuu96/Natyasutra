@@ -3,7 +3,8 @@
 {% block title %}Free {{ tab.short_label|lower ~ ' videos' if tab else "music albums" }}{% if removed %}, removed{% endif %}{% endblock %}
 {% block content %}
 <h1>Free {{ tab.short_label|lower ~ ' videos' if tab else "music albums" }}</h1>
-<p class="lead">{% if tab %}Free videos are on YouTube, grouped in free video playlists. No {{ tab.item_noun }} is free: a Vimeo
+<p class="lead">{% if tab and tab.code == 'culture' %}Free videos are on YouTube, grouped in free video playlists. A series can be free too;
+  before one goes live, its Vimeo lessons should get YouTube links.{% elif tab %}Free videos are on YouTube, grouped in free video playlists. No {{ tab.item_noun }} is free: a Vimeo
   video is paid, and is watched by buying its {{ tab.item_noun }}.{% else %}Music albums anyone can listen to without paying.{% endif %}</p>
 
 {% set here = '/free/' ~ (tab.code if tab else 'albums') %}
@@ -29,7 +30,7 @@
 {% else %}{{ ui.empty(('No removed free ' if removed else 'No free ') ~ tab.short_label|lower ~ ' video playlists' ~ ('.' if removed else ' yet.')) }}{% endif %}
 
 {% if others %}
-<h2>{{ 'Removed free' if removed else 'Free' }} workshops and webinars <span class="count">{{ others|length }}</span></h2>
+<h2>{{ 'Removed free' if removed else 'Free' }} {{ 'series, workshops and webinars' if tab and tab.code == 'culture' else 'workshops and webinars' }} <span class="count">{{ others|length }}</span></h2>
 <table class="table">
   <thead><tr><th>Title</th><th>Type</th><th>Teacher</th><th>Videos</th><th>Status</th></tr></thead>
   <tbody>{% for r in others %}
@@ -40,15 +41,19 @@
 {% endif %}
 {% else %}
 <div class="heading-row">
-  <h2>{{ 'Removed free' if removed else 'Free' }} music albums <span class="count">{{ albums|length }}</span></h2>
+  <h2>{{ 'Removed' if removed else 'All' }} music albums <span class="count">{{ albums|length }}</span></h2>
   {% if 'programme.update' in perms and not removed %}<a class="btn-primary" href="/music/new?kind=album">Add a music album</a>{% endif %}
 </div>
-<p class="muted">Albums whose price is free are listed only here. Paid albums are under Music.</p>
+<p class="muted">Every music album is listed here. Their categories are under <a href="/music/categories">Categories</a>.</p>
 {% if albums %}
 <table class="table">
-  <thead><tr><th>Album</th><th>Status</th></tr></thead>
+  <thead><tr><th>Album</th><th class="num">Tracks</th><th class="num">Length</th><th>Status</th></tr></thead>
   <tbody>
-  {% for a in albums %}<tr><td><a href="{{ album_urls[a.id] }}"><strong>{{ a.title }}</strong></a></td><td>{{ ui.item_badge(a) }}</td></tr>{% endfor %}
+  {% for a in albums %}{% set f = album_facts.get(a.id, (0, 0, 0)) %}
+  <tr><td><a href="{{ album_urls[a.id] }}"><strong>{{ a.title }}</strong></a></td>
+    <td class="num">{{ f[0] }}</td>
+    <td class="num">{% if f[1] %}{{ f[2]|duration }}{% if f[1] < f[0] %} <span class="muted small" title="Only the tracks with a length are counted">({{ f[1] }} of {{ f[0] }} tracks)</span>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
+    <td>{{ ui.item_badge(a) }}</td></tr>{% endfor %}
   </tbody>
 </table>
 {% else %}

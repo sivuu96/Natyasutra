@@ -135,8 +135,9 @@ NAV: list[tuple[str, list[NavLink]]] = [
         ]),
         NavLink("Workshops", "/workshops", VIEW),
     ]),
+    # Music shows once its class section is switched on in Settings > Lists (twelfth review, 2026-12-12:
+    # until music classes start, the albums are all free and are under Free).
     ("Music", [
-        NavLink("Albums", "/music", VIEW, [NavLink("Categories", "/music/categories", VIEW)]),
         NavLink("Music classes", AREA + "music", VIEW),
     ]),
     (OTHER_AREAS, []),
@@ -146,7 +147,7 @@ NAV: list[tuple[str, list[NavLink]]] = [
     ]),
     ("Free", [
         NavLink("Free videos", FREE_AREAS, VIEW),
-        NavLink("Music albums", "/free/albums", VIEW),
+        NavLink("Music albums", "/free/albums", VIEW, [NavLink("Categories", "/music/categories", VIEW)]),
     ]),
     ("Gallery", [
         NavLink("Photo gallery", "/photo-gallery", VIEW),

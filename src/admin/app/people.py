@@ -23,7 +23,7 @@ Customers:
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from dataclasses import dataclass
 
@@ -35,7 +35,7 @@ from app.content import ValidationError
 from app.forms import Field
 from app.models import (
     Account, AccountInterest, AccountRole, BankAccount, CertificateDownload, Contributor, ContributorArea, ContributorCategory, ContributorTag,
-    ContributorDescription, ContributorLink, ContributorProfile, ContributorSocialLink, DimCategory, DimClassArea, DimCountry,
+    ContributorLink, ContributorPicture, ContributorProfile, ContributorSocialLink, DimCategory, DimClassArea, DimCountry,
     DimMaritalStatus, DimState, Entitlement, Feedback, Item, ItemContributor, LearnerProfile, LoginAttempt, Order,
     Profile, RatingReview,
 )
@@ -343,23 +343,56 @@ def profile_of(db: Session, contributor_id: int) -> ContributorProfile:
     return profile
 
 
+# The groups of their Credited on tab (twelfth review, 2026-12-12: a workshop such as KATHA is not a class).
+CREDIT_GROUPS = {"classes": "Classes", "events": "Workshops and webinars", "free": "Free videos",
+                 "albums": "Music albums", "other": "Other"}
+
+
+def credit_group(kind: str | None, ckind: str | None, cformat: str | None) -> str:
+    if ckind == "programme":
+        return "events" if cformat in ("workshop", "webinar") else "classes"
+    if ckind == "video_playlist":
+        return "free"
+    if ckind == "album":
+        return "albums"
+    return "other"
+
+
+def credited_groups(db: Session, person_id: int) -> list[tuple[str, list[tuple[Item, int | None, str | None]]]]:
+    """(group label, [(item, role id, its kind in words)]) for each group with something in it, in order."""
+    from app.fmt import COLLECTION_KINDS, label
+    from app.models import Collection
+    rows = db.execute(
+        select(Item, func.min(ItemContributor.role_id), Collection.kind, Collection.format)
+        .join(ItemContributor, ItemContributor.item_id == Item.id)
+        .outerjoin(Collection, Collection.item_id == Item.id)
+        .where(ItemContributor.contributor_id == person_id, Item.deleted_at.is_(None))
+        .group_by(Item.id, Collection.kind, Collection.format).order_by(Item.title)).all()
+    grouped: dict[str, list] = {key: [] for key in CREDIT_GROUPS}
+    for item, role_id, ckind, cformat in rows:
+        key = credit_group(item.kind, ckind, cformat)
+        what = (cformat.capitalize() if ckind == "programme" and cformat in ("workshop", "webinar")
+                else label(COLLECTION_KINDS, ckind) if ckind else item.kind.capitalize())
+        grouped[key].append((item, role_id, what))
+    return [(CREDIT_GROUPS[k], v) for k, v in grouped.items() if v]
+
+
 def contributor_detail(db: Session, person: Contributor) -> dict:
     from app import items
-    credited = [tuple(r) for r in db.execute(
-        select(Item, func.min(ItemContributor.role_id)).join(ItemContributor, ItemContributor.item_id == Item.id)
-        .where(ItemContributor.contributor_id == person.id, Item.deleted_at.is_(None))
-        .group_by(Item.id).order_by(Item.title)).all()]
+    groups = credited_groups(db, person.id)
+    credited = [(it, role_id) for _, rows in groups for it, role_id, _ in rows]
     return {
         "person": person,
         "profile": profile_of(db, person.id),
-        "descriptions": list(db.execute(select(ContributorDescription).where(
-            ContributorDescription.contributor_id == person.id).order_by(ContributorDescription.id)).scalars()),
+        "biography": biography_text(db, person.id),
+        "pictures": pictures_of(db, person.id),
         "links": list(db.execute(select(ContributorSocialLink).where(
             ContributorSocialLink.contributor_id == person.id).order_by(ContributorSocialLink.id)).scalars()),
         "kinds": kinds_of(db, [person.id]).get(person.id, []),
         "old_categories": old_categories(db, person.id),
         "merged_from": list(db.execute(select(Contributor).where(Contributor.merged_into_id == person.id)).scalars()),
         "credited": credited,
+        "credited_groups": groups,
         "credited_urls": items.item_urls(db, [c[0] for c in credited]),
         "banks": list(db.execute(select(BankAccount).where(BankAccount.contributor_id == person.id)
                                  .order_by(BankAccount.is_active.desc(), BankAccount.id.desc())).scalars()),
@@ -410,27 +443,76 @@ def save_contributor(db: Session, actor: Account, person: Contributor, details: 
     db.commit()
 
 
-def add_description(db: Session, actor: Account, person: Contributor, title: str | None, text_value: str) -> None:
+# ---------- biography and pictures ----------
+# One biography text with headings in it, as a class's description (twelfth review, 2026-12-12; 050 merged
+# the old sections into it). The old sections' pictures are the artist's pictures, in order.
+
+def biography_text(db: Session, person_id: int) -> str:
+    profile = db.get(ContributorProfile, person_id)
+    return richtext.clean(profile.biography) if profile and profile.biography else ""
+
+
+def save_biography(db: Session, actor: Account, person: Contributor, text_value: str | None) -> bool:
+    """Set the biography; True if it changed. Empty takes it off."""
     from app.items import html_from_text
-    if richtext.is_empty(text_value):
-        raise ValidationError("Write the biography text.")
-    db.add(ContributorDescription(contributor_id=person.id, title=(title or "").strip()[:255] or None,
-                                  html_text=html_from_text(text_value), is_active=True))
-    audit(db, actor, "contributor.add_biography", "contributor", person.id, after={"title": title})
+    if len(text_value or "") > 100000:
+        raise ValidationError("The biography is too long.")
+    body = None if richtext.is_empty(text_value or "") else html_from_text(text_value or "")
+    profile = profile_of(db, person.id)
+    if (profile.biography or None) == body:
+        return False
+    before = richtext.plain(profile.biography) if profile.biography else None
+    profile.biography, profile.updated_at = body, datetime.utcnow()
+    db.add(profile)
+    audit(db, actor, "contributor.update_biography", "contributor", person.id,
+          before={"biography": (before or "")[:200]}, after={"biography": richtext.plain(body)[:200] if body else None})
+    db.commit()
+    return True
+
+
+def pictures_of(db: Session, person_id: int) -> list[ContributorPicture]:
+    return list(db.execute(select(ContributorPicture).where(ContributorPicture.contributor_id == person_id)
+                           .order_by(ContributorPicture.display_order, ContributorPicture.id)).scalars())
+
+
+def add_picture(db: Session, actor: Account, person: Contributor, value: str | None, alt_text: str | None) -> None:
+    from app.uploads import picture_value
+    key = picture_value(value, "The picture")
+    if not key:
+        raise ValidationError("Give the picture's link, or upload one.")
+    last = max([p.display_order for p in pictures_of(db, person.id)] or [0])
+    db.add(ContributorPicture(contributor_id=person.id, image_key=key,
+                              alt_text=(alt_text or "").strip()[:255] or None, display_order=last + 1))
+    audit(db, actor, "contributor.add_picture", "contributor", person.id, after={"picture": key})
     db.commit()
 
 
-def update_description(db: Session, actor: Account, person: Contributor, desc_id: int, title: str | None,
-                       text_value: str, active: bool) -> None:
-    from app.items import html_from_text
-    desc = db.get(ContributorDescription, desc_id)
-    if desc is None or desc.contributor_id != person.id:
-        raise ValidationError("That biography section is not on this person.")
-    if richtext.is_empty(text_value):
-        raise ValidationError("Write the biography text, or hide the section instead.")
-    desc.title, desc.html_text, desc.is_active = (title or "").strip()[:255] or None, html_from_text(text_value), active
-    audit(db, actor, "contributor.update_biography", "contributor", person.id, after={"section": desc_id})
+def _picture(db: Session, person: Contributor, picture_id: int) -> ContributorPicture:
+    picture = db.get(ContributorPicture, picture_id)
+    if picture is None or picture.contributor_id != person.id:
+        raise ValidationError("That picture is not on this artist.")
+    return picture
+
+
+def remove_picture(db: Session, actor: Account, person: Contributor, picture_id: int) -> None:
+    picture = _picture(db, person, picture_id)
+    audit(db, actor, "contributor.remove_picture", "contributor", person.id, before={"picture": picture.image_key})
+    db.delete(picture)
     db.commit()
+
+
+def move_picture(db: Session, actor: Account, person: Contributor, picture_id: int, direction: str) -> bool:
+    _picture(db, person, picture_id)
+    rows = pictures_of(db, person.id)
+    at = next(i for i, p in enumerate(rows) if p.id == picture_id)
+    to = at - 1 if direction == "up" else at + 1 if direction == "down" else at
+    if to == at or not 0 <= to < len(rows):
+        return False
+    rows[at], rows[to] = rows[to], rows[at]
+    for n, p in enumerate(rows, start=1):
+        p.display_order = n
+    db.commit()
+    return True
 
 
 def add_link(db: Session, actor: Account, person: Contributor, social_type: str, url: str) -> None:
@@ -552,7 +634,37 @@ def customer_profile_fields(db: Session) -> list[Field]:
     ]
 
 
-def customers_query(q: str = "", status: str = ""):
+# The customer list's filters (twelfth review, 2026-12-12): what they bought and where they paid from,
+# since everyone loaded from the old site is "Not verified yet" until they sign in to the new one.
+BUYING = {"access_now": "Has access now", "ending": "Access ends in the next 30 days",
+          "lapsed": "Had access, ended, not renewed", "never": "Never bought",
+          "unfinished": "Started paying, never finished"}
+PAID_IN = {"inr": "Rupees (India)", "usd": "Dollars (abroad)"}
+
+
+def _buying_where(buying: str, now: datetime):
+    from app.models import Entitlement, Order
+    open_access = select(Entitlement.account_id).where(
+        Entitlement.status == "active", or_(Entitlement.access_end.is_(None), Entitlement.access_end > now))
+    paid = select(Order.account_id).where(Order.status.in_(("paid", "refunded")))
+    if buying == "access_now":
+        return Account.id.in_(open_access)
+    if buying == "ending":
+        return Account.id.in_(select(Entitlement.account_id).where(
+            Entitlement.status == "active", Entitlement.access_end > now,
+            Entitlement.access_end <= now + timedelta(days=30)))
+    if buying == "lapsed":
+        return and_(Account.id.in_(select(Entitlement.account_id)), Account.id.not_in(open_access))
+    if buying == "never":
+        return Account.id.not_in(paid)
+    if buying == "unfinished":
+        return and_(Account.id.in_(select(Order.account_id).where(Order.status.not_in(("paid", "refunded")))),
+                    Account.id.not_in(paid))
+    return None
+
+
+def customers_query(q: str = "", status: str = "", buying: str = "", paid_in: str = "", now: datetime | None = None):
+    from app.models import Order
     customer_ids = select(AccountRole.account_id).where(AccountRole.role == "customer", AccountRole.revoked_at.is_(None))
     stmt = (select(Account, Profile).outerjoin(Profile, Profile.account_id == Account.id)
             .where(Account.id.in_(customer_ids)))
@@ -562,6 +674,12 @@ def customers_query(q: str = "", status: str = ""):
                               Account.phone.like(like)))
     if status:
         stmt = stmt.where(Account.status == status)
+    where = _buying_where(buying, now or datetime.utcnow()) if buying in BUYING else None
+    if where is not None:
+        stmt = stmt.where(where)
+    if paid_in in PAID_IN:
+        currency = Order.currency == "USD" if paid_in == "usd" else Order.currency != "USD"
+        stmt = stmt.where(Account.id.in_(select(Order.account_id).where(Order.status == "paid", currency)))
     return stmt.order_by(Account.created_at.desc(), Account.id.desc())
 
 

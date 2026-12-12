@@ -74,23 +74,37 @@
 
 {% if tab == 'biography' %}
 <h2>Biography</h2>
-<p class="muted">Longer sections of text for their page, such as "Early life" or "Awards". Hide a section to take it off the site.</p>
-{% for d in descriptions %}
-<form method="post" action="/people/{{ person.id }}/biography/{{ d.id }}" class="stack card">
+<form method="post" action="/people/{{ person.id }}/biography" class="stack card">
   {{ ui.csrf_input() }}
-  <label for="bt{{ d.id }}">Heading</label><input id="bt{{ d.id }}" name="title" value="{{ d.title or '' }}" maxlength="255">
-  <label for="bx{{ d.id }}">Text</label><textarea id="bx{{ d.id }}" name="text" rows="6" data-rich>{{ section_text(d.html_text) }}</textarea>
-  <label class="check"><input type="checkbox" name="is_active" value="1" {% if d.is_active %}checked{% endif %}> Shown on the site</label>
-  {% if editable %}<div class="actions"><button class="btn" type="submit">Save section</button></div>{% endif %}
+  <label for="bio">Biography <span class="muted">(shown on their page)</span></label>
+  <textarea id="bio" name="biography" rows="16" data-rich>{{ biography }}</textarea>
+  <p class="hint">One text for their page. Use headings for its parts, such as "Early life" or "Awards".</p>
+  {% if editable %}<div class="actions"><button class="btn-primary" type="submit">Save biography</button></div>{% endif %}
 </form>
-{% else %}<p class="muted">No biography sections yet.</p>{% endfor %}
+
+<h2>Pictures</h2>
+<p class="muted">Pictures for their page, in this order.</p>
+{% if pictures %}
+<table class="table">
+  <thead><tr><th>#</th><th>Picture</th><th>Description</th>{% if editable %}<th>Move</th><th></th>{% endif %}</tr></thead>
+  <tbody {% if editable %}data-reorder{% endif %}>
+  {% for pic in pictures %}
+    <tr><td class="move-num">{{ loop.index }}</td><td>{{ ui.picture_preview(pic.image_key) }}</td><td>{{ pic.alt_text or '—' }}</td>
+      {% if editable %}<td class="nowrap move-cell">{{ ui.move_buttons('/people/' ~ person.id ~ '/pictures/' ~ pic.id ~ '/move') }}</td>
+      <td>{{ ui.post_button('/people/' ~ person.id ~ '/pictures/' ~ pic.id ~ '/remove', 'Remove', 'btn-danger', 'Remove this picture from their page? The file is kept.') }}</td>{% endif %}</tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<p class="muted">No pictures yet.</p>{% endif %}
 {% if editable %}
-<form method="post" action="/people/{{ person.id }}/biography/add" class="stack card">
+<form method="post" action="/people/{{ person.id }}/pictures/add" class="stack card narrow-form">
   {{ ui.csrf_input() }}
-  <h3>Add a section</h3>
-  <label for="nbt">Heading (optional)</label><input id="nbt" name="title" maxlength="255">
-  <label for="nbx">Text</label><textarea id="nbx" name="text" rows="5" required data-rich></textarea>
-  <div class="actions"><button class="btn-primary" type="submit">Add section</button></div>
+  <h3>Add a picture</h3>
+  <label for="pp">Picture <span class="muted">(link{% if uploads_on() %}, or upload one{% endif %})</span></label>
+  <input id="pp" name="picture" required maxlength="500" placeholder="https://" {% if uploads_on() %}data-upload{% endif %}>
+  <label for="pa">Description for people who can't see it</label>
+  <input id="pa" name="alt_text" maxlength="255">
+  <div class="actions"><button class="btn-primary" type="submit">Add picture</button></div>
 </form>
 {% endif %}
 <h2>Links</h2>
@@ -110,9 +124,11 @@
 
 {% if tab == 'work' %}
 <h2>Credited on</h2>
-{% if credited %}<table class="table"><thead><tr><th>Title</th><th>Kind</th><th>Status</th></tr></thead><tbody>
-  {% for it, role_id in credited %}<tr><td><a href="{{ credited_urls[it.id] }}">{{ it.title }}</a></td><td>{{ kind_label(it.kind) }}{% if roles.get(role_id) %} · {{ roles[role_id] }}{% endif %}</td><td>{{ ui.item_badge(it) }}</td></tr>{% endfor %}
-</tbody></table>{% else %}<p class="muted">Not credited on anything yet. Add credits from a class, album or gallery's People tab.</p>{% endif %}
+{% if credited %}{% for group, rows in credited_groups %}
+<h3>{{ group }} <span class="count count-plain">{{ rows|length }}</span></h3>
+<table class="table"><thead><tr><th>Title</th><th>What</th><th>Status</th></tr></thead><tbody>
+  {% for it, role_id, what in rows %}<tr><td><a href="{{ credited_urls[it.id] }}">{{ it.title }}</a></td><td>{{ what }}{% if roles.get(role_id) %} · {{ roles[role_id] }}{% endif %}</td><td>{{ ui.item_badge(it) }}</td></tr>{% endfor %}
+</tbody></table>{% endfor %}{% else %}<p class="muted">Not credited on anything yet. Add credits from a class, album or gallery's People tab.</p>{% endif %}
 {% if 'payout.view' in perms %}<p><a class="btn" href="/revenue?person={{ person.id }}">See their earnings</a> <a class="btn" href="/payouts?person={{ person.id }}&status=">See their payouts</a></p>{% endif %}
 {% endif %}
 

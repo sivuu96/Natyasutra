@@ -3,7 +3,7 @@
 Business rules enforced here:
 - A class can only go live if it has a teacher, at least one live video, and a price.
   The other checks (description, trailer, dollar price, cover image) are recommended, not required.
-- A class is never free (app/pricing.py). Paid is a property of the class, not of its videos: its
+- A dance or music class is never free (app/pricing.py; a Beyond Dance series can be, twelfth review). Paid is a property of the class, not of its videos: its
   lessons are on Vimeo and only buyers watch them. Its only free part is its trailers: the class's
   YouTube videos, as many as it needs. So a video in a class is a trailer exactly when it is on
   YouTube; cnt_membership.is_preview is kept in step with that (sync_trailers), for the site.

@@ -27,18 +27,12 @@ router = APIRouter()
 
 # ---------- albums, galleries, collections, projects ----------
 
-def _collection_list(request, db, me, kinds: tuple[str, ...], title: str, path: str, q: str, status: str, kind: str, p,
-                     without_free: bool = False):
+def _collection_list(request, db, me, kinds: tuple[str, ...], title: str, path: str, q: str, status: str, kind: str, p):
     stmt = (select(Item, Collection).join(Collection, Collection.item_id == Item.id)
             .where(Item.deleted_at.is_(None), Collection.kind.in_((kind,) if kind in kinds else kinds)))
-    free_count = 0
-    if "category" in kinds:  # art form pages are under Art forms
-        from app.artforms import art_form_page_ids
-        stmt = stmt.where(Item.id.not_in(art_form_page_ids(db) or [0]))
-    if without_free:  # Music: free albums are listed only under Free
-        free_ids = [a.id for a in items.free_albums(db, None)]
-        free_count = len(free_ids)
-        stmt = stmt.where(Item.id.not_in(free_ids or [0]))
+    if "category" in kinds:  # art form and programme pages are under Art forms and Programmes
+        from app.artforms import page_ids
+        stmt = stmt.where(Item.id.not_in(page_ids(db) or [0]))
     if q.strip():
         stmt = stmt.where(Item.title.like(f"%{q.strip()}%"))
     if status:
@@ -51,16 +45,16 @@ def _collection_list(request, db, me, kinds: tuple[str, ...], title: str, path: 
                              .where(Membership.collection_item_id.in_(ids), Item.deleted_at.is_(None))
                              .group_by(Membership.collection_item_id)).all())
     return page(request, "collections_list.html", me=me, paged=paged, counts=counts, q=q, status=status,
-                kind=kind, kinds=kinds, title=title, path=path, types=items.COLLECTION_TYPES, free_count=free_count,
+                kind=kind, kinds=kinds, title=title, path=path, types=items.COLLECTION_TYPES,
                 summaries=pricing.price_summaries(db, [i.id for i, c in paged.rows
                                                       if items.COLLECTION_TYPES[c.kind].priced
                                                       or items.COLLECTION_TYPES[c.kind].bundle]))
 
 
 @router.get("/music", response_class=HTMLResponse)
-def music_list(request: Request, q: str = "", status: str = "", p: str = "1",
-               me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
-    return _collection_list(request, db, me, ("album",), "Music", "/music", q, status, "album", p, without_free=True)
+def music_list(request: Request, me: Account = Depends(require(VIEW))):
+    """Albums are listed under Free > Music albums (twelfth review, 2026-12-12)."""
+    return redirect("/free/albums")
 
 
 @router.get("/collections", response_class=HTMLResponse)
@@ -202,6 +196,8 @@ def _collection_detail(request, db, me, item_id, kinds, tab, q):
         raise not_found("item")
     ctype = _ctype(collection.kind)
     tab = tab if tab in ctype.tabs else "details"
+    if collection.kind == "album" and tab == "sales" and not items.ever_sold(db, item.id):
+        tab = "details"
     ctx = tab_context(db, item, tab, q, request.query_params)
     if tab == "members" and collection.kind in galleries.KINDS:
         ctx.update(members=items.members(db, item.id), picture_url=galleries.picture_url,
@@ -222,8 +218,11 @@ def _collection_detail(request, db, me, item_id, kinds, tab, q):
             ctx["top_pages"] = pages_svc.pages_of_collection(db, item.id)
     if tab == "more" and collection.kind in ("album", "video_playlist"):
         ctx["delete_blockers"] = items.delete_blockers(db, item.id)
+    tabs = ctype.tabs
     if collection.kind == "album":
-        ctx["free_album"] = any(a.id == item.id for a in items.free_albums(db, None))
+        ctx.update(free_album=True, nav_here="/free/albums")  # albums are all under Free (twelfth review)
+        if not items.ever_sold(db, item.id):  # a Sales tab only where there were sales (twelfth review)
+            tabs = [t for t in tabs if t != "sales"]
     if tab == "videos":
         ctx["album_videos"] = items.album_videos(db, item.id)
     checks = []
@@ -243,7 +242,7 @@ def _collection_detail(request, db, me, item_id, kinds, tab, q):
     if collection.kind == "video_playlist":
         ctx["sections"] = classes_svc.areas(db, active_only=False)
         ctx["area"] = db.get(classes_svc.DimClassArea, collection.area_id) if collection.area_id else None
-    return page(request, "collection_detail.html", me=me, item=item, collection=collection, ctype=ctype, tab=tab,
+    return page(request, "collection_detail.html", me=me, item=item, collection=collection, ctype=ctype, tab=tab, tabs=tabs,
                 base=f"{ctype.path}/{item.id}", schedule_fields=SCHEDULE_FIELDS,
                 schedule_values=values_from(collection, SCHEDULE_FIELDS), checks=checks, owner=owner,
                 read_only=collection.kind == "playlist", **publish_context(db, item), **ctx)
@@ -298,7 +297,7 @@ def album_delete(request: Request, item_id: int, form: FormData = Depends(posted
     if items.collection_kind(db, item.id) != "album":
         raise not_found("album")
     title = item.title
-    back = go_back(request, "/free/albums" if any(a.id == item.id for a in items.free_albums(db, None)) else "/music")
+    back = go_back(request, "/free/albums")
     try:
         items.delete_item(db, item, me)
     except ValidationError as exc:
@@ -312,8 +311,11 @@ def album_delete(request: Request, item_id: int, form: FormData = Depends(posted
 @router.get("/collections/{item_id}", response_class=HTMLResponse)
 def collection_detail(request: Request, item_id: int, tab: str = "details", q: str = "",
                       me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
-    from app.artforms import art_form_of_page
+    from app.artforms import art_form_of_page, programme_of_page
     art_form = art_form_of_page(db, item_id)
     if art_form is not None:
         return redirect(f"/art-forms/{art_form.id}?tab={tab if tab in ('images', 'history') else 'details'}")
+    level = programme_of_page(db, item_id)
+    if level is not None:
+        return redirect(f"/programmes/{level.id}?tab={tab if tab in ('images', 'history') else 'details'}")
     return _collection_detail(request, db, me, item_id, ("project", "collection", "category", "playlist"), tab, q)

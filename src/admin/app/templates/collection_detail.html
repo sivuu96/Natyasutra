@@ -16,7 +16,7 @@
 </div>
 {% set member_label = ctype.member_plural|capitalize if ctype.member_noun != 'item' else 'Contents' %}
 <nav class="tabs" aria-label="Sections">
-  {% for name in ctype.tabs %}
+  {% for name in tabs %}
     <a href="{{ base }}?tab={{ name }}" {% if name == tab %}class="current" aria-current="page"{% endif %}>{{ member_label if name == 'members' else TAB_LABELS.get(name, name) }}</a>
   {% endfor %}
 </nav>
@@ -97,7 +97,7 @@
 {% if tab == 'more' %}{% call t.more_tab(item) %}
 {% if collection.kind in ('album', 'video_playlist') and 'programme.publish' in perms %}
 {% set noun = 'album' if collection.kind == 'album' else 'playlist' %}
-{% set where = 'Free' if collection.kind == 'video_playlist' or free_album else 'Music' %}
+{% set where = 'Free' %}
 <h2>Remove or delete this {{ noun }}</h2>
 <div class="card stack">
   {% if item.status != 'archived' %}

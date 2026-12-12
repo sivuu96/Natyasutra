@@ -605,3 +605,19 @@
 
   document.querySelectorAll("input[data-upload]").forEach(enhance);
 })();
+
+// Period pickers (Sales tab, Insights): typed dates are used whatever Period says, so keep the two in
+// step: typing a date picks "Choose dates", and picking another period clears the dates.
+(function () {
+  document.querySelectorAll("form.filters").forEach(function (form) {
+    var period = form.querySelector("select[name=period]");
+    var dates = form.querySelectorAll("input[name=date_from], input[name=date_to]");
+    if (!period || !dates.length) { return; }
+    dates.forEach(function (d) {
+      d.addEventListener("change", function () { if (d.value) { period.value = "custom"; } });
+    });
+    period.addEventListener("change", function () {
+      if (period.value !== "custom") { dates.forEach(function (d) { d.value = ""; }); }
+    });
+  });
+})();

@@ -63,6 +63,12 @@ def parse_one(f: Field, raw, raw_list: list[str] | None = None):
         if len(text) > (f.max or 500):
             raise ValidationError(f"{label} is too long.")
         return text
+    if f.kind == "length":  # minutes:seconds, such as 4:35 (or 1:02:09, or plain seconds)
+        from app.fmt import parse_length
+        try:
+            return parse_length(text)
+        except ValueError:
+            raise ValidationError(f"{label} must be minutes and seconds, such as 4:35.") from None
     if f.kind == "int":
         if not re.fullmatch(r"-?\d+", text):
             raise ValidationError(f"{label} must be a whole number.")
@@ -133,6 +139,9 @@ def as_text(value, kind: str) -> str:
         return ""
     if kind == "datetime" and isinstance(value, datetime):
         return value.strftime("%Y-%m-%dT%H:%M")
+    if kind == "length":
+        from app.fmt import length
+        return length(value)
     if kind == "date" and isinstance(value, (date, datetime)):
         return value.strftime("%Y-%m-%d")
     if isinstance(value, Decimal):

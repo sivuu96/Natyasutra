@@ -62,8 +62,10 @@ def sales_period(preset: str, date_from: str = "", date_to: str = "", today: dat
         first = date(today.year if today.month >= 4 else today.year - 1, 4, 1)
         return as_dt(first), tomorrow, f"Financial year {first.year}–{str(first.year + 1)[-2:]}"
     if preset == "custom":
-        start, end = _day(date_from), _day(date_to)
-        if start and end and end >= start:
+        from app.reports import chosen_dates
+        days = chosen_dates(_day(date_from), _day(date_to), today)
+        if days:
+            start, end = days
             return as_dt(start), as_dt(end + timedelta(days=1)), f"{start:%d %b %Y} – {end:%d %b %Y}"
     return None, None, SALES_PERIODS["all"]
 
@@ -93,6 +95,8 @@ def tab_context(db: Session, item: Item, tab: str, q: str = "", query=None) -> d
     elif tab == "sales":
         preset = query.get("period") or "all"
         preset = preset if preset in SALES_PERIODS else "all"
+        if _day(query.get("date_from", "")) or _day(query.get("date_to", "")):
+            preset = "custom"  # typed dates are used whatever Period says (twelfth review)
         start, end, period_label = sales_period(preset, query.get("date_from", ""), query.get("date_to", ""))
         where = [OrderItem.item_id == item.id, Order.status.in_(("paid", "refunded"))]
         if start is not None:

@@ -72,6 +72,40 @@ def art_form_of_page(db: Session, item_id: int) -> DimCategory | None:
     return category if is_art_form(category) else None
 
 
+def programme_page(db: Session, level_id: int) -> Item | None:
+    """A programme's page (twelfth review, 2026-12-12): a collection of kind 'category' with the
+    programme as its level, holding its pictures and history, as an art form's page does. It is always
+    on the site: a programme is shown or hidden with "Can be chosen", as before."""
+    return db.execute(select(Item).join(Collection, Collection.item_id == Item.id)
+                      .where(Collection.kind == "category", Collection.level_id == level_id,
+                             Collection.category_id.is_(None), Item.deleted_at.is_(None))).scalars().first()
+
+
+def ensure_programme_page(db: Session, actor: Account, level: DimLevel) -> Item:
+    """The programme's page, made the first time it is needed (live, titled as the programme)."""
+    from datetime import datetime
+    page = programme_page(db, level.id)
+    if page is None:
+        page = items.create_item(db, actor, "collection", level.label, status="published")
+        page.published_from = datetime.utcnow()
+        db.add(Collection(item_id=page.id, kind="category", level_id=level.id))
+        items.log_change(db, page, actor, {"title": (None, page.title)}, action="create")
+        db.commit()
+    return page
+
+
+def programme_of_page(db: Session, item_id: int) -> DimLevel | None:
+    level_id = db.execute(select(Collection.level_id).where(
+        Collection.item_id == item_id, Collection.kind == "category", Collection.category_id.is_(None))).scalar()
+    return db.get(DimLevel, level_id) if level_id else None
+
+
+def page_ids(db: Session) -> list[int]:
+    """Every art form's and programme's page: they are edited there, not under Collections."""
+    return art_form_page_ids(db) + list(db.execute(select(Collection.item_id).where(
+        Collection.kind == "category", Collection.category_id.is_(None), Collection.level_id.is_not(None))).scalars())
+
+
 def art_form_page_ids(db: Session) -> list[int]:
     return list(db.execute(select(Collection.item_id).join(DimCategory, DimCategory.id == Collection.category_id)
                            .where(Collection.kind == "category", DimCategory.domain == DOMAIN,
@@ -278,11 +312,17 @@ def save_quote(db: Session, actor: Account, category: DimCategory, contributor_i
         raise ValidationError(f"Only an artist whose main art form is {category.label} can be quoted on its page.")
     quote = " ".join(require_text(form.get("quote"), "Quote", 1000, required=False).split())
     picture = picture_value(form.get("picture"), "The picture")
-    raw_order = (form.get("display_order") or "").strip() or "0"
-    if not raw_order.isdigit() or int(raw_order) > 999:
-        raise ValidationError("The order must be a whole number from 0 to 999.")
-    order = int(raw_order)
     row = db.get(ArtFormQuote, (category.id, contributor_id))
+    if "display_order" in form:
+        raw_order = (form.get("display_order") or "").strip() or "0"
+        if not raw_order.isdigit() or int(raw_order) > 999:
+            raise ValidationError("The order must be a whole number from 0 to 999.")
+        order = int(raw_order)
+    elif row is not None:
+        order = row.display_order
+    else:  # a new quote goes last (its order is changed with the arrows on the Quotes tab)
+        order = min(999, (db.execute(select(func.max(ArtFormQuote.display_order))
+                                     .where(ArtFormQuote.category_id == category.id)).scalar() or 0) + 1)
     before = {"quote": row.quote_text, "picture": row.picture_key, "order": row.display_order} if row else None
     if not quote:
         if row is None:
@@ -300,6 +340,23 @@ def save_quote(db: Session, actor: Account, category: DimCategory, contributor_i
         return False
     audit(db, actor, "art_form.quote", "category", category.id, before={"artist": contributor_id, **(before or {})},
           after={"artist": contributor_id, **(after or {})})
+    db.commit()
+    return True
+
+
+def move_quote(db: Session, actor: Account, category: DimCategory, contributor_id: int, direction: str) -> bool:
+    """Move an artist's quote one place up or down on the page. The quotes are numbered 1, 2, 3... again."""
+    shown = [q for q, _ in shown_quotes(db, category.id)]
+    at = next((i for i, q in enumerate(shown) if q.contributor_id == contributor_id), None)
+    if at is None:
+        raise ValidationError("That artist has no quote on this page.")
+    to = at - 1 if direction == "up" else at + 1 if direction == "down" else at
+    if to == at or not 0 <= to < len(shown):
+        return False
+    shown[at], shown[to] = shown[to], shown[at]
+    for n, q in enumerate(shown, start=1):
+        q.display_order = n
+    audit(db, actor, "art_form.quote_move", "category", category.id, after={"artist": contributor_id, "direction": direction})
     db.commit()
     return True
 
@@ -387,6 +444,11 @@ def save_programme(db: Session, actor: Account, level: DimLevel, form) -> dict:
     if changed:
         audit(db, actor, "programme.update", "dim_level", level.id,
               before={k: v[0] for k, v in changed.items()}, after={k: v[1] for k, v in changed.items()})
+        page = programme_page(db, level.id)
+        if page is not None:  # its History tab, and the page's title follows the name
+            if page.title != level.label:
+                page.title = level.label
+            items.log_change(db, page, actor, changed)
     db.commit()
     return changed
 

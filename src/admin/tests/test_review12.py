@@ -39,8 +39,8 @@ def test_each_artist_of_an_art_form_can_have_a_quote_and_picture_in_order(db, re
     kathak = _kathak(db, refs)
     pali, rani = _artist(db, refs, "Pali Chandra", kathak.id), _artist(db, refs, "Rani Karna", kathak.id)
     other = _artist(db, refs, "Someone Else", None)
-    page = client.get(f"/art-forms/{kathak.id}?tab=gurus").text
-    assert "Their quotes on the page" in page and f'id="quote-{pali.id}"' in page and "Someone Else" not in page
+    page = client.get(f"/art-forms/{kathak.id}?tab=quotes").text  # its own tab (twelfth review)
+    assert "Add a quote" in page and f'<option value="{pali.id}">' in page and "Someone Else" not in page
 
     client.post(f"/art-forms/{kathak.id}/quotes/{pali.id}", data={
         "csrf_token": csrf(page), "quote": "  Kathak is   a prayer in motion. ", "picture": "https://img.example/p.jpg",

@@ -49,8 +49,8 @@ def test_an_album_counts_only_its_tracks_that_are_not_deleted(db, world):
     sign_in("sudheesh@invis.in")
     shown = sum(1 for m in db.query(Membership).filter_by(collection_item_id=album.id)
                 if db.get(Item, m.item_id).deleted_at is None)
-    row = client.get("/music").text.split(album.title)[1].split("</tr>")[0]
-    assert f"<td>{shown}</td>" in row
+    row = client.get("/free/albums").text.split(album.title)[1].split("</tr>")[0]
+    assert f'<td class="num">{shown}</td>' in row
 
 
 def test_the_class_list_counts_vimeo_lessons_only(db, world):
@@ -101,7 +101,8 @@ def test_sales_periods_have_the_right_edges():
     assert start == datetime(2026, 4, 1)
     start, _, label = sales_period("1y", today=today)
     assert start == datetime(2025, 12, 11) and label == "Last 1 year"
-    assert sales_period("custom", "2026-12-01", "2026-11-01", today=today)[0] is None  # backwards: all time
+    # backwards: swapped (twelfth review)
+    assert sales_period("custom", "2026-12-01", "2026-11-01", today=today)[:2] == (datetime(2026, 11, 1), datetime(2026, 12, 2))
     assert sales_period("nonsense", today=today)[2] == "All time"
 
 

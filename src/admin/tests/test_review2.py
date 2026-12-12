@@ -94,7 +94,8 @@ def test_copying_a_video_from_another_class_makes_a_separate_copy(db, refs, admi
     assert db.get(Collection, target.id).kind == "programme"
 
 
-def test_a_free_album_is_listed_only_under_free_and_free_lists_playlists_only(db, refs, admin):
+def test_every_album_is_listed_under_free_and_free_lists_playlists_only(db, refs, admin):
+    """Twelfth review (2026-12-12): the Music section waits for music classes; every album is under Free."""
     from app import pricing
     free_album, paid_album = make_album(db, admin, "Free Album"), make_album(db, admin, "Paid Album")
     pricing.set_price(db, free_album, admin, {"access": "free"})
@@ -102,8 +103,8 @@ def test_a_free_album_is_listed_only_under_free_and_free_lists_playlists_only(db
     playlist = items.create_collection(db, admin, "video_playlist", "Kathak Basics", area_id=refs["dance"])
     client = TestClient(app)
     sign_in(client, "anitha@invis.in")
-    music = client.get("/music").text
-    assert "Paid Album" in music and "Free Album" not in music
-    assert "Free Album" in client.get("/free/albums").text
+    assert client.get("/music", follow_redirects=False).headers["location"] == "/free/albums"
+    albums = client.get("/free/albums").text
+    assert "Paid Album" in albums and "Free Album" in albums
     dance = client.get("/free/dance").text
     assert f"/playlists/{playlist.id}?tab=members" in dance and "Search videos" not in dance

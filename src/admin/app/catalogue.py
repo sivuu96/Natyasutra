@@ -137,7 +137,8 @@ def media_fields(db: Session) -> list[Field]:
               help="The YouTube or Vimeo address, the player link, or the file's address. Starts with https://."),
         Field("alt_text", "Description for people who can't see it", max=255,
               help="Needed for photos. Read aloud by screen readers."),
-        Field("duration_s", "Length in seconds", "int", min=0, max=1000000),
+        Field("duration_s", "Length", "length", placeholder="4:35",
+              help="Minutes and seconds, such as 4:35. An album adds up its tracks' lengths."),
         Field("track_type_id", "Track type (music)", "choice", choices=tracks),
     ]
 

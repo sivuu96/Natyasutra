@@ -93,29 +93,52 @@
 {% endfor %}</tbody></table>
 {% else %}{{ ui.empty('No artist has this as their main art form yet.') }}{% endif %}
 
-{% if gurus %}
-<h2 id="quotes">Their quotes on the page</h2>
-<p class="muted">On {{ category.label }}'s page, a quote and a picture change together, one artist after another, lowest order first.
-  Artists with no quote are left out. Clear a quote to take it off.</p>
-{% for g, level in gurus %}{% set q = quotes.get(g.id) %}
-<form method="post" action="/art-forms/{{ category.id }}/quotes/{{ g.id }}" class="card stack" id="quote-{{ g.id }}">
-  {{ ui.csrf_input() }}
-  <h3>{{ g.display_name }} {% if q %}<span class="badge badge-live">Quoted</span>{% else %}<span class="muted small">No quote</span>{% endif %}</h3>
-  <label for="qt{{ g.id }}">Quote <span class="muted">(up to 1000 characters)</span></label>
-  <textarea id="qt{{ g.id }}" name="quote" rows="3" maxlength="1000">{{ q.quote_text if q else '' }}</textarea>
-  <div class="two-up">
-    <div class="stack"><label for="qp{{ g.id }}">Picture <span class="muted">(link{% if uploads_on() %}, or upload one{% endif %})</span></label>
-      <input id="qp{{ g.id }}" name="picture" value="{{ q.picture_key if q and q.picture_key else '' }}" maxlength="500" placeholder="https://" {% if uploads_on() %}data-upload{% endif %}>
-      {% if q and q.picture_key %}{{ ui.picture_preview(q.picture_key) }}{% endif %}
-      <p class="hint">A picture of them dancing {{ category.label }} works best. Left empty, their profile photo is used.</p></div>
-    <div class="stack"><label for="qo{{ g.id }}">Order</label>
-      <input id="qo{{ g.id }}" name="display_order" type="number" min="0" max="999" value="{{ q.display_order if q else 0 }}">
-      <p class="hint">Lower comes first.</p></div>
-  </div>
-  {% if 'programme.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save quote</button></div>{% endif %}
-</form>
-{% endfor %}
+{% if gurus %}<p class="muted">Their quotes on {{ category.label }}'s page are on the <a href="{{ base }}?tab=quotes">Quotes</a> tab.</p>{% endif %}
 {% endif %}
+
+{% if tab == 'quotes' %}
+{% macro quote_form(action, g=none, q=none, choices=[]) -%}
+<form method="post" action="{{ action }}" class="card stack" id="quote-form">
+  {{ ui.csrf_input() }}
+  {% if g %}<h3>{{ g.display_name }}'s quote</h3>{% else %}<h3>Add a quote</h3>
+  <label for="qa">Artist</label>
+  <select id="qa" name="contributor_id" required><option value="">Choose…</option>
+    {% for c in choices %}<option value="{{ c.id }}">{{ c.display_name }}</option>{% endfor %}</select>{% endif %}
+  <label for="qt">Quote <span class="muted">(up to 1000 characters)</span></label>
+  <textarea id="qt" name="quote" rows="3" maxlength="1000" {% if not g %}required{% endif %}>{{ q.quote_text if q else '' }}</textarea>
+  <label for="qp">Picture <span class="muted">(link{% if uploads_on() %}, or upload one{% endif %})</span></label>
+  <input id="qp" name="picture" value="{{ q.picture_key if q and q.picture_key else '' }}" maxlength="500" placeholder="https://" {% if uploads_on() %}data-upload{% endif %}>
+  {% if q and q.picture_key %}{{ ui.picture_preview(q.picture_key) }}{% endif %}
+  <p class="hint">A picture of them dancing {{ category.label }} works best. Left empty, their profile photo is used.</p>
+  <div class="actions"><button class="btn-primary" type="submit">{{ 'Save quote' if g else 'Add quote' }}</button>
+    {% if g %}<a class="btn" href="{{ base }}?tab=quotes">Cancel</a>{% endif %}</div>
+</form>
+{%- endmacro %}
+<h2>Quotes on the page</h2>
+<p class="muted">On {{ category.label }}'s page, a quote and a picture change together, one artist after another, in this order.
+  Only artists whose main art form is {{ category.label }} can be quoted.</p>
+{% if editing and 'programme.update' in perms %}{{ quote_form('/art-forms/' ~ category.id ~ '/quotes/' ~ editing[1].id, editing[1], editing[0]) }}{% endif %}
+{% if shown_quotes %}
+<table class="table">
+  <thead><tr><th>#</th><th>Artist</th><th>Quote</th><th>Picture</th>{% if 'programme.update' in perms %}<th>Move</th><th></th>{% endif %}</tr></thead>
+  <tbody {% if 'programme.update' in perms %}data-reorder{% endif %}>
+  {% for q, g in shown_quotes %}
+    <tr>
+      <td class="move-num">{{ loop.index }}</td>
+      <td><a href="/people/{{ g.id }}">{{ g.display_name }}</a></td>
+      <td>{{ q.quote_text|truncate(110) }}</td>
+      <td>{% if q.picture_key %}{{ ui.picture_preview(q.picture_key) }}{% else %}<span class="muted small">Profile photo</span>{% endif %}</td>
+      {% if 'programme.update' in perms %}
+      <td class="nowrap move-cell">{{ ui.move_buttons('/art-forms/' ~ category.id ~ '/quotes/' ~ g.id ~ '/move') }}</td>
+      <td class="nowrap"><a class="btn" href="{{ base }}?tab=quotes&amp;edit={{ g.id }}#quote-form">Edit</a>
+        {{ ui.post_button('/art-forms/' ~ category.id ~ '/quotes/' ~ g.id ~ '/remove', 'Remove', 'btn-danger', 'Take ' ~ g.display_name ~ "'s quote off the page?") }}</td>
+      {% endif %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}{{ ui.empty('No quotes yet.' if any_gurus else 'No artist has ' ~ category.label ~ ' as their main art form yet, so there is no one to quote.') }}{% endif %}
+{% if 'programme.update' in perms and not editing and unquoted %}{{ quote_form('/art-forms/' ~ category.id ~ '/quotes/0', choices=unquoted) }}{% endif %}
 {% endif %}
 </section>
 <aside class="class-side">
