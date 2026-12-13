@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import and_, case, func, literal, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
 from app import fmt
@@ -185,7 +185,8 @@ def by_area_and_item(db: Session, period: Period) -> tuple[list[dict], list[dict
     areas: dict[str, dict] = {}
     items: dict[int, dict] = {}
     india = _india_id(db)
-    in_india = func.coalesce(Profile.country_id == india, False) if india else literal(False)
+    # always a column test, never a bare constant: MySQL reads "GROUP BY 0" as a column position
+    in_india = func.coalesce(Profile.country_id == (india or 0), False)
     rows = db.execute(
         select(OrderItem.item_id, OrderItem.price_kind, Order.currency, in_india,
                func.sum(OrderItem.quantity), func.sum(OrderItem.line_total_inr),
