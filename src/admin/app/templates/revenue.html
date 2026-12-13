@@ -14,7 +14,7 @@
 <table class="table">
   <thead><tr><th>Person</th><th>Currency</th><th>Earned (after TDS)</th><th>In a payout</th><th>Paid</th><th>Still owed</th><th></th></tr></thead>
   <tbody>{% for b in balances %}
-    <tr><td>{% if chosen %}{{ b.name }}{% else %}<a href="/revenue?person={{ b.contributor_id }}" title="Their earnings">{{ b.name }}</a>{% endif %}</td><td>{{ b.currency }}</td>
+    <tr><td>{% if chosen %}{{ b.name }}{% else %}<a href="/revenue/person/{{ b.contributor_id }}" title="Their earnings">{{ b.name }}</a>{% endif %}</td><td>{{ b.currency }}</td>
       <td>{{ cur(b.earned, b.currency, 2) }}</td><td>{{ cur(b.waiting, b.currency, 2) }}</td><td>{{ cur(b.paid, b.currency, 2) }}</td>
       <td><strong>{{ cur(b.owed, b.currency, 2) }}</strong></td>
       <td>{% if b.owed > 0 and 'payout.request' in perms %}<a class="btn" href="/payouts/new?person={{ b.contributor_id }}&currency={{ b.currency }}">Request payout</a>{% endif %}</td></tr>
@@ -33,8 +33,8 @@
 
 <h2>Sales and their split</h2>
 <form method="get" class="filters">
-  <div><label for="person">Person</label><select id="person" name="person"><option value="">Everyone</option>
-    {% for p in people %}<option value="{{ p.id }}" {% if person == p.id|string %}selected{% endif %}>{{ p.display_name }}</option>{% endfor %}</select></div>
+  {% if not chosen %}<div><label for="person">Person</label><select id="person" name="person"><option value="">Everyone</option>
+    {% for p in people %}<option value="{{ p.id }}" {% if person == p.id|string %}selected{% endif %}>{{ p.display_name }}</option>{% endfor %}</select></div>{% endif %}
   <div><label for="df">From</label><input id="df" name="date_from" type="date" value="{{ date_from }}"></div>
   <div><label for="dt">To</label><input id="dt" name="date_to" type="date" value="{{ date_to }}"></div>
   <button class="btn" type="submit">Show</button>

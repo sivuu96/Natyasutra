@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from urllib.parse import urlparse
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app import items, richtext, uploads
@@ -101,11 +101,29 @@ def link_options(db: Session) -> dict:
         "art_form": [(c.id, c.label) for c in db.execute(
             select(DimCategory).where(DimCategory.domain == "dance", DimCategory.parent_id.is_not(None),
                                       DimCategory.is_active.is_(True)).order_by(DimCategory.label)).scalars()],
-        "class": [(i.id, i.title) for i in db.execute(
-            select(Item).join(Collection, Collection.item_id == Item.id)
-            .where(Collection.kind == "programme", Item.deleted_at.is_(None), Item.status != "archived")
-            .order_by(Item.title)).scalars()],
+        "class": class_options(db),
     }
+
+
+def class_options(db: Session) -> list[tuple[int, str]]:
+    """Classes that are not removed, and live collections of classes (review, 2026-12-13: Intermediate
+    Lessons, a bundle, and Gita Govinda, a collection, were missing), named as such, A to Z."""
+    from app import publishing
+    rows = db.execute(
+        select(Item, Collection.kind).join(Collection, Collection.item_id == Item.id)
+        .where(or_(and_(Collection.kind == "programme", Item.deleted_at.is_(None), Item.status != "archived"),
+                   and_(Collection.kind == "collection", publishing.live_where())))).all()
+    return sorted(((item.id, class_title(db, item, kind)) for item, kind in rows), key=lambda r: r[1].lower())
+
+
+def class_title(db: Session, item: Item, kind: str | None = None) -> str:
+    """A class's title; a collection's with "(bundle)" or "(collection)" after it."""
+    from app import bundles
+    if kind is None:
+        kind = db.execute(select(Collection.kind).where(Collection.item_id == item.id)).scalar()
+    if kind != "collection":
+        return item.title
+    return f"{item.title} ({'bundle' if bundles.is_bundle(db, item.id) else 'collection'})"
 
 
 def links(db: Session, item_id: int) -> list[dict]:
@@ -121,7 +139,9 @@ def links(db: Session, item_id: int) -> list[dict]:
                           "url": f"/art-forms/{link.category_id}", "order": 1})
         else:
             cls = db.get(Item, link.class_item_id)
-            found.append({"id": link.id, "kind": "class", "title": cls.title, "url": f"/classes/{cls.id}",
+            title = class_title(db, cls)
+            found.append({"id": link.id, "kind": "class", "title": title,
+                          "url": f"/collections/{cls.id}" if title != cls.title else f"/classes/{cls.id}",
                           "order": 2})
     return sorted(found, key=lambda f: (f["order"], f["title"].lower()))
 

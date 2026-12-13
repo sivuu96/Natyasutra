@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from decimal import Decimal
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
@@ -37,18 +38,37 @@ def _quiet_date(value):
 @router.get("/revenue", response_class=HTMLResponse)
 def revenue_home(request: Request, person: str = "", date_from: str = "", date_to: str = "", p: str = "1",
                  me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
-    paged = paginate(db, revenue.entries_query(int_or_none(person), None, _quiet_date(date_from), _quiet_date(date_to)),
-                     p, per_page=30, scalars=False)
+    if int_or_none(person):  # the Person filter, or an old link: their own earnings page
+        query = urlencode({k: v for k, v in (("date_from", date_from), ("date_to", date_to)) if v})
+        return redirect(f"/revenue/person/{int_or_none(person)}" + (f"?{query}" if query else ""))
+    return _revenue_page(request, db, me, None, date_from, date_to, p)
+
+
+@router.get("/revenue/person/{person_id}", response_class=HTMLResponse)
+def revenue_person(request: Request, person_id: int, date_from: str = "", date_to: str = "", p: str = "1",
+                   me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+    """One person's earnings, at an address of its own (review, 2026-12-13): at /revenue?person= the page
+    counted as Revenue in the sidebar, which starts a fresh trail, so its back link and the artist's
+    page led to each other."""
+    chosen = db.get(Contributor, person_id)
+    if chosen is None:
+        raise not_found("person")
+    return _revenue_page(request, db, me, chosen, date_from, date_to, p)
+
+
+def _revenue_page(request, db, me, chosen, date_from, date_to, p):
+    paged = paginate(db, revenue.entries_query(chosen.id if chosen else None, None, _quiet_date(date_from),
+                                               _quiet_date(date_to)), p, per_page=30, scalars=False)
     entries = revenue.entries_for_lines(db, [oi.id for _, oi, _, _ in paged.rows])
     lines = {e.id: l for e, l in entries}
     # one person's earnings: only their balance and sales (review, 2026-12-12: the page showed everyone's)
-    chosen = db.get(Contributor, int_or_none(person)) if int_or_none(person) else None
     balances = revenue.balances(db)
     if chosen is not None:
         balances = [b for b in balances if b["contributor_id"] == chosen.id]
     return page(request, "revenue.html", me=me, balances=balances, paged=paged, lines=lines,
                 class_titles=revenue.class_titles(db, entries), chosen=chosen,
-                missing=[] if chosen else revenue.sales_without_revenue(db, limit=20), person=person,
+                missing=[] if chosen else revenue.sales_without_revenue(db, limit=20),
+                person=str(chosen.id) if chosen else "",
                 date_from=date_from, date_to=date_to, people=items.contributors(db))
 
 
@@ -198,12 +218,30 @@ def rule_dates(request: Request, rule_id: int, form: FormData = Depends(posted),
 @router.get("/payouts", response_class=HTMLResponse)
 def payouts_list(request: Request, status: str = "requested", person: str = "", p: str = "1",
                  me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
-    paged = paginate(db, revenue.payouts_query(status, int_or_none(person)), p, scalars=False)
+    if int_or_none(person):  # an old link: the person's own page
+        return redirect(f"/payouts/person/{int_or_none(person)}?status={status}")
+    return _payouts_page(request, db, me, status, None, p)
+
+
+@router.get("/payouts/person/{person_id}", response_class=HTMLResponse)
+def payouts_person(request: Request, person_id: int, status: str = "", p: str = "1",
+                   me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+    """One person's payouts, at an address of its own, as their earnings are (review, 2026-12-13)."""
+    chosen = db.get(Contributor, person_id)
+    if chosen is None:
+        raise not_found("person")
+    return _payouts_page(request, db, me, status, chosen, p)
+
+
+def _payouts_page(request, db, me, status, chosen, p):
+    person = str(chosen.id) if chosen else ""
+    paged = paginate(db, revenue.payouts_query(status, chosen.id if chosen else None), p, scalars=False)
     projects = list(db.execute(select(Item).join(Collection, Collection.item_id == Item.id)
                                .where(Collection.kind == "project", Item.deleted_at.is_(None))
                                .order_by(Item.title)).scalars())
-    return page(request, "payouts_list.html", me=me, paged=paged, status=status, person=person,
-                balances=[b for b in revenue.balances(db) if b["owed"] > 0], people=items.contributors(db),
+    return page(request, "payouts_list.html", me=me, paged=paged, status=status, person=person, chosen=chosen,
+                balances=[b for b in revenue.balances(db) if b["owed"] > 0
+                          and (chosen is None or b["contributor_id"] == chosen.id)], people=items.contributors(db),
                 projects=projects, CURRENCIES=CURRENCIES)
 
 

@@ -129,7 +129,7 @@
 <table class="table"><thead><tr><th>Title</th><th>What</th><th>Status</th></tr></thead><tbody>
   {% for it, role_id, what in rows %}<tr><td><a href="{{ credited_urls[it.id] }}">{{ it.title }}</a></td><td>{{ what }}{% if roles.get(role_id) %} · {{ roles[role_id] }}{% endif %}</td><td>{{ ui.item_badge(it) }}</td></tr>{% endfor %}
 </tbody></table>{% endfor %}{% else %}<p class="muted">Not credited on anything yet. Add credits from a class, album or gallery's People tab.</p>{% endif %}
-{% if 'payout.view' in perms %}<p><a class="btn" href="/revenue?person={{ person.id }}">See their earnings</a> <a class="btn" href="/payouts?person={{ person.id }}&status=">See their payouts</a></p>{% endif %}
+{% if 'payout.view' in perms %}<p><a class="btn" href="/revenue/person/{{ person.id }}">See their earnings</a> <a class="btn" href="/payouts/person/{{ person.id }}">See their payouts</a></p>{% endif %}
 {% endif %}
 
 {% if tab == 'bank' %}

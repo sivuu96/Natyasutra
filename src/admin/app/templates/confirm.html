@@ -10,7 +10,7 @@
     <button class="{{ 'btn' if sent else 'btn-primary' }}" type="submit">{{ 'Send a new code' if sent else 'Email me a code' }}</button>
   </form>
   {% if sent %}
-  <form method="post" action="/confirm" class="stack">
+  <form method="post" action="/confirm" class="stack" data-once>
     {{ ui.csrf_input() }}<input type="hidden" name="next" value="{{ next }}">
     <label for="pin">6-digit code</label>
     <input id="pin" name="pin" class="code-input" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required autofocus>

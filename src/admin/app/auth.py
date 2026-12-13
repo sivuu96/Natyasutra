@@ -7,8 +7,13 @@ Rules:
 - A PIN expires after PIN_TTL_MINUTES, and only one unused PIN is valid at a time.
 - After PIN_MAX_ATTEMPTS wrong entries the PIN is locked. A new one is needed.
 - Every step is written to log_login_attempts, with a hashed IP.
+- The same right code sent twice by the same browser within REPEAT_SECONDS of signing in (a double click
+  while the page is slow) signs in again rather than failing: otherwise the second, failed answer
+  replaces the signed-in session and the person is left signed out with a used code (review, 2026-12-13).
+  "The same browser" is a random key kept in its session when the code was asked for.
 """
 
+import hashlib
 from datetime import datetime, timedelta
 
 from sqlalchemy import select, update
@@ -20,6 +25,13 @@ from app.models import Account, AccountRole, LoginAttempt, LoginPin
 from app.security import generate_pin, hash_pin, ip_hash, pin_matches
 
 ADMIN_ROLES = ("admin", "superadmin")
+
+
+REPEAT_SECONDS = 60
+
+
+def _key_hash(browser_key: str | None) -> str | None:
+    return hashlib.sha256(browser_key.encode()).hexdigest() if browser_key else None
 
 
 def _now() -> datetime:
@@ -52,7 +64,8 @@ def _log(db: Session, outcome: str, email: str, account_id: int | None,
     ))
 
 
-def request_pin(db: Session, email: str, ip: str | None, user_agent: str | None) -> None:
+def request_pin(db: Session, email: str, ip: str | None, user_agent: str | None,
+                browser_key: str | None = None) -> None:
     """Create and email a PIN if the address belongs to an active admin. Says nothing either way."""
     email = normalise_email(email)
     account = db.execute(select(Account).where(Account.email == email)).scalar_one_or_none()
@@ -78,6 +91,7 @@ def request_pin(db: Session, email: str, ip: str | None, user_agent: str | None)
         account_id=account.id,
         pin_hash=hash_pin(account.id, pin),
         attempts=0,
+        browser_key_hash=_key_hash(browser_key),
         created_at=now,
         expires_at=now + timedelta(minutes=get_settings().pin_ttl_minutes),
     ))
@@ -95,7 +109,7 @@ def request_pin(db: Session, email: str, ip: str | None, user_agent: str | None)
 
 
 def verify_pin(db: Session, email: str, pin: str, ip: str | None,
-               user_agent: str | None) -> Account | None:
+               user_agent: str | None, browser_key: str | None = None) -> Account | None:
     """Return the signed-in account when the PIN is right, otherwise None."""
     email = normalise_email(email)
     pin = (pin or "").strip()
@@ -110,6 +124,10 @@ def verify_pin(db: Session, email: str, pin: str, ip: str | None,
         select(LoginPin).where(LoginPin.account_id == account.id, LoginPin.used_at.is_(None))
         .order_by(LoginPin.created_at.desc()).limit(1)
     ).scalar_one_or_none()
+    if record is None and _sent_again(db, account, pin, browser_key, now):
+        _log(db, "pin_ok_again", email, account.id, ip, user_agent)
+        db.commit()
+        return account
     if record is None or record.expires_at < now:
         if record is not None:
             record.used_at = now
@@ -128,8 +146,18 @@ def verify_pin(db: Session, email: str, pin: str, ip: str | None,
         db.commit()
         return None
 
-    record.used_at = now
+    record.used_at = record.signed_in_at = now
     account.last_login_at = now
     _log(db, "pin_ok", email, account.id, ip, user_agent)
     db.commit()
     return account
+
+
+def _sent_again(db: Session, account: Account, pin: str, browser_key: str | None, now: datetime) -> bool:
+    """The newest code signed this browser in moments ago, and the same right code came again."""
+    latest = db.execute(select(LoginPin).where(LoginPin.account_id == account.id)
+                        .order_by(LoginPin.created_at.desc(), LoginPin.id.desc()).limit(1)).scalar_one_or_none()
+    return bool(latest is not None and latest.signed_in_at is not None and browser_key
+                and latest.browser_key_hash == _key_hash(browser_key)
+                and (now - latest.signed_in_at).total_seconds() <= REPEAT_SECONDS
+                and len(pin) == 6 and pin.isdigit() and pin_matches(account.id, pin, latest.pin_hash))

@@ -7,6 +7,7 @@ or a fresh emailed code within the last few minutes (app/perms.py, app/web.py).
 The pages live in app/routes/, grouped as in the sidebar. Shared helpers are in app/web.py.
 """
 
+import secrets
 import time
 from urllib.parse import quote
 
@@ -122,7 +123,8 @@ def login_send_pin(request: Request, form: FormData = Depends(posted), db: Sessi
     if not email or "@" not in email:
         flash(request, "Please enter the email address you sign in with.", "error")
         return redirect("/login")
-    auth.request_pin(db, email, *_client(request))
+    request.session["pin_browser"] = secrets.token_urlsafe(16)
+    auth.request_pin(db, email, *_client(request), browser_key=request.session["pin_browser"])
     request.session["pending_email"] = email
     flash(request, "If that address can sign in, a 6-digit code is on its way. "
                    f"Check your inbox. The code is valid for {settings.pin_ttl_minutes} minutes.")
@@ -140,7 +142,8 @@ def login_code_form(request: Request):
 @app.post("/login/code")
 def login_check_pin(request: Request, form: FormData = Depends(posted), db: Session = Depends(get_db)):
     email = request.session.get("pending_email", "")
-    account = auth.verify_pin(db, email, form.get("pin") or "", *_client(request))
+    account = auth.verify_pin(db, email, form.get("pin") or "", *_client(request),
+                              browser_key=request.session.get("pin_browser"))
     if account is None:
         flash(request, "That code is not right, or it has expired. Check the code, "
                        "or go back and ask for a new one.", "error")
@@ -171,7 +174,8 @@ def confirm_form(request: Request, next: str = "/", me: Account = Depends(curren
 @app.post("/confirm/send")
 def confirm_send(request: Request, form: FormData = Depends(posted), me: Account = Depends(current_admin),
                  db: Session = Depends(get_db)):
-    auth.request_pin(db, me.email, *_client(request))
+    request.session["pin_browser"] = secrets.token_urlsafe(16)
+    auth.request_pin(db, me.email, *_client(request), browser_key=request.session["pin_browser"])
     request.session["stepup_sent"] = True
     flash(request, f"A 6-digit code is on its way to {me.email}.")
     return redirect("/confirm?next=" + quote(safe_next(form.get("next")), safe=""))
@@ -181,7 +185,8 @@ def confirm_send(request: Request, form: FormData = Depends(posted), me: Account
 def confirm_check(request: Request, form: FormData = Depends(posted), me: Account = Depends(current_admin),
                   db: Session = Depends(get_db)):
     target = safe_next(form.get("next"))
-    account = auth.verify_pin(db, me.email, form.get("pin") or "", *_client(request))
+    account = auth.verify_pin(db, me.email, form.get("pin") or "", *_client(request),
+                              browser_key=request.session.get("pin_browser"))
     if account is None or account.id != me.id:
         flash(request, "That code is not right, or it has expired. Send a new one and try again.", "error")
         return redirect("/confirm?next=" + quote(target, safe=""))

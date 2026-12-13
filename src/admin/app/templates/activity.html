@@ -18,7 +18,7 @@
   <div><label for="action">Area</label><select id="action" name="action"><option value="">All</option>{% for p in prefixes %}<option value="{{ p }}" {% if action == p %}selected{% endif %}>{{ p|replace('_', ' ')|capitalize }}</option>{% endfor %}</select></div>
   {% endif %}
   {% if view == 'signins' %}
-  <div><label for="outcome">Result</label><select id="outcome" name="outcome"><option value="">Any</option>{% for o in ['pin_ok', 'pin_sent', 'pin_wrong', 'pin_expired', 'pin_locked', 'unknown_account', 'not_admin', 'suspended'] %}<option value="{{ o }}" {% if outcome == o %}selected{% endif %}>{{ o|replace('_', ' ') }}</option>{% endfor %}</select></div>
+  <div><label for="outcome">Result</label><select id="outcome" name="outcome"><option value="">Any</option>{% for o in ['pin_ok', 'pin_ok_again', 'pin_sent', 'pin_wrong', 'pin_expired', 'pin_locked', 'unknown_account', 'not_admin', 'suspended'] %}<option value="{{ o }}" {% if outcome == o %}selected{% endif %}>{{ o|replace('_', ' ') }}</option>{% endfor %}</select></div>
   {% endif %}
   <button class="btn" type="submit">Show</button>
 </form>

@@ -194,18 +194,27 @@ def search(db: Session, q: str, limit: int = 40) -> dict:
     like = f"%{q.strip()}%"
     credited = (select(ItemContributor.item_id).join(Contributor, Contributor.id == ItemContributor.contributor_id)
                 .where(Contributor.display_name.like(like)))
-    classes = list(db.execute(
-        select(Item).join(Collection, Collection.item_id == Item.id)
-        .where(Collection.kind == "programme", Item.deleted_at.is_(None),
+    from app import bundles
+    # Classes, and collections of classes (bundles too) with them (review, 2026-12-13).
+    found = db.execute(
+        select(Item, Collection.kind).join(Collection, Collection.item_id == Item.id)
+        .where(Collection.kind.in_(("programme", "collection")), Item.deleted_at.is_(None),
                or_(Item.title.like(like), Item.id.in_(credited)))
-        .order_by((Item.status == "archived"), Item.title).limit(limit)).scalars())
-    facts = class_facts(db, [c.id for c in classes])
+        .order_by((Item.status == "archived"), Item.title).limit(limit)).all()
+    facts = class_facts(db, [c.id for c, kind in found if kind == "programme"])
+    classes = []
+    for c, kind in found:
+        if kind == "programme":
+            classes.append((c, facts[c.id].teacher, None, f"/classes/{c.id}"))
+        else:
+            what = "Bundle" if bundles.is_bundle(db, c.id) else "Collection"
+            classes.append((c, None, what, f"/collections/{c.id}"))
     others = list(db.execute(
         select(Item).outerjoin(Collection, Collection.item_id == Item.id)
         .where(Item.deleted_at.is_(None), Item.kind != "media",
-               or_(Collection.kind.is_(None), Collection.kind != "programme"),
+               or_(Collection.kind.is_(None), Collection.kind.not_in(("programme", "collection"))),
                or_(Item.title.like(like), Item.id.in_(credited)))
         .order_by(Item.title).limit(limit)).scalars())
     media = db.execute(select(func.count()).select_from(Item)
                        .where(Item.kind == "media", Item.deleted_at.is_(None), Item.title.like(like))).scalar_one()
-    return {"classes": [(c, facts[c.id].teacher) for c in classes], "others": others, "media": media}
+    return {"classes": classes, "others": others, "media": media}

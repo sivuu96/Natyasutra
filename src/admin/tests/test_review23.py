@@ -138,3 +138,62 @@ def test_the_fix_tidies_newspaper_names_into_one_per_paper(db, refs, admin):
     assert names == ["Deccan Herald", "The New Indian Express"]
     assert db.get(Article, items[1].id).publication_id == papers["The New Indian Express"].id
     assert fix.papers(db, admin, apply=False) == 0
+
+
+def test_back_from_someones_earnings_goes_to_them_and_on_back_to_where_they_were_opened(db, refs, admin, client):
+    """The loop (review, 2026-12-13): artist > See their earnings > back to the artist, whose back link then
+    led to their earnings again, and so on."""
+    guru = db.get(Contributor, refs["guru"])
+    person, earnings = f"/people/{guru.id}", f"/revenue/person/{guru.id}"
+    client.get("/people")
+    client.get(person, headers={"referer": "http://testserver/people"})
+    page = client.get(earnings, headers={"referer": f"http://testserver{person}"}).text
+    assert f'<a href="{person}">&larr; Guru Test</a>' in page  # its back link: the artist
+    page = client.get(person, headers={"referer": f"http://testserver{earnings}"}).text
+    assert '<a href="/people">&larr; Artists</a>' in page and f'href="{earnings}">&larr;' not in page
+    # the Revenue page's Person filter, and old links, lead to the person's own page
+    answer = client.get(f"/revenue?person={guru.id}&date_from=2026-01-01", follow_redirects=False)
+    assert answer.headers["location"] == f"{earnings}?date_from=2026-01-01"
+
+
+def test_someones_payouts_have_their_own_page_with_a_way_back(db, refs, admin, client):
+    guru = db.get(Contributor, refs["guru"])
+    person, payouts = f"/people/{guru.id}?tab=work", f"/payouts/person/{guru.id}"
+    client.get("/people")
+    assert f'href="{payouts}"' in client.get(person, headers={"referer": "http://testserver/people"}).text
+    page = client.get(payouts, headers={"referer": f"http://testserver{person}"}).text
+    assert "<h1>Guru Test: payouts</h1>" in page and f'<a href="{person}">&larr; Guru Test</a>' in page
+    page = client.get(person, headers={"referer": f"http://testserver{payouts}"}).text
+    assert '<a href="/people">&larr; Artists</a>' in page and f'href="{payouts}">&larr;' not in page
+    assert client.get(f"/payouts?person={guru.id}", follow_redirects=False).headers["location"].startswith(payouts)
+
+
+def test_articles_link_to_bundles_and_live_collections_and_search_lists_them_with_the_classes(db, refs, admin, client):
+    """Review, 2026-12-13: the Intermediate Lessons bundle and the Gita Govinda collection were missing from
+    the classes an article links to, and search listed them apart from the classes."""
+    from app import articles
+    from app.models import Price
+    bundle = make_collection(db, admin, "collection", "Intermediate Pack")
+    plain = make_collection(db, admin, "collection", "Intermediate Story")
+    hidden = make_collection(db, admin, "collection", "Intermediate Draft")
+    for c in (bundle, plain):
+        c.status, c.visibility = "published", "public"
+    db.add(Price(item_id=bundle.id, access_model="subscription", price_kind="fresh", price_inr=6000,
+                 is_active=True))
+    cls = make_class(db, admin, "Intermediate Kathak")
+    db.commit()
+    options = dict(articles.class_options(db))
+    assert options[bundle.id] == "Intermediate Pack (bundle)"
+    assert options[plain.id] == "Intermediate Story (collection)"
+    assert options[cls.id] == "Intermediate Kathak"
+    assert hidden.id not in options
+    item = articles.create_article(db, admin, articles.SECTIONS["updates"],
+                                   {"title": "News", "body": "Hello", "status": "draft", "visibility": "public"})
+    articles.add_link(db, item, admin, "class", str(bundle.id))
+    assert [(l["title"], l["url"]) for l in articles.links(db, item.id)] == [
+        ("Intermediate Pack (bundle)", f"/collections/{bundle.id}")]
+    page = client.get("/search?q=Intermediate").text
+    classes = page.split("<h2>Classes</h2>")[1].split("</table>")[0]
+    assert f'href="/collections/{bundle.id}"' in classes and "Bundle of classes" in classes
+    assert f'href="/collections/{plain.id}"' in classes and "Collection of classes" in classes
+    assert f'href="/classes/{cls.id}"' in classes

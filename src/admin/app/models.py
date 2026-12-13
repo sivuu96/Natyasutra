@@ -66,6 +66,8 @@ class LoginPin(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
     expires_at: Mapped[datetime] = mapped_column(DateTime)
     used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    browser_key_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    signed_in_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class LoginAttempt(Base):

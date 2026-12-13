@@ -4,7 +4,7 @@
 <section class="card narrow">
   <h1>Enter your code</h1>
   <p class="lead">We sent a 6-digit code to <strong>{{ email }}</strong>. Type it below.</p>
-  <form method="post" action="/login/code" class="stack">
+  <form method="post" action="/login/code" class="stack" data-once>
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
     <label for="pin">6-digit code</label>
     <input id="pin" name="pin" class="code-input" inputmode="numeric" pattern="[0-9]{6}" maxlength="6"

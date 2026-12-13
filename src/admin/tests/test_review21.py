@@ -51,7 +51,7 @@ def test_see_their_earnings_shows_only_that_person_and_leads_back_to_them(db, re
     guru = Contributor(contributor_type="guru", display_name="Guru Pali", status="active")
     db.add(guru)
     db.commit()
-    page = client.get(f"/revenue?person={guru.id}").text
+    page = client.get(f"/revenue/person/{guru.id}").text
     assert "Guru Pali: earnings" in page and f'href="/people/{guru.id}?tab=work"' in page
     assert "Paid sales with no split" not in page and "Everyone's revenue" in page
     assert "Guru Pali: earnings" not in client.get("/revenue").text

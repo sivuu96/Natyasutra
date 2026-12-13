@@ -631,3 +631,31 @@
     });
   });
 })();
+
+// Forms marked data-once (the sign-in codes) send once: a second click or Enter while the page is
+// still answering does nothing, and the button says so (review, 2026-12-13: a code sent twice signed
+// the person out again).
+(function () {
+  document.querySelectorAll("form[data-once]").forEach(function (form) {
+    form.addEventListener("submit", function (e) {
+      if (form.dataset.sending) { e.preventDefault(); return; }
+      form.dataset.sending = "1";
+      form.querySelectorAll("button[type=submit], button:not([type])").forEach(function (b) {
+        b.disabled = true;
+        b.textContent = "Checking…";
+      });
+    });
+  });
+  // Coming back to the page with the browser's Back button: ready to send again.
+  window.addEventListener("pageshow", function (e) {
+    if (!e.persisted) { return; }
+    document.querySelectorAll("form[data-once]").forEach(function (form) {
+      delete form.dataset.sending;
+      form.querySelectorAll("button").forEach(function (b) {
+        b.disabled = false;
+        if (b.dataset.label) { b.textContent = b.dataset.label; }
+      });
+    });
+  });
+  document.querySelectorAll("form[data-once] button").forEach(function (b) { b.dataset.label = b.textContent; });
+})();

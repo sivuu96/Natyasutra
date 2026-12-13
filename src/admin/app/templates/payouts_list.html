@@ -1,11 +1,13 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui with context %}
-{% block title %}Payouts{% endblock %}
+{% block title %}{{ chosen.display_name ~ ': payouts' if chosen else 'Payouts' }}{% endblock %}
 {% block content %}
-<div class="heading-row"><div><h1>Payouts</h1><p class="lead">Paying gurus and artists. Someone requests a payout, someone else approves it, then it is paid from the bank and recorded here.</p></div></div>
+{% if chosen %}{% call ui.back() %}<p><a href="/people/{{ chosen.id }}?tab=work">&larr; {{ chosen.display_name }}</a> · <a href="/payouts">Everyone's payouts</a></p>{% endcall %}{% endif %}
+<div class="heading-row"><div><h1>{{ chosen.display_name ~ ': payouts' if chosen else 'Payouts' }}</h1><p class="lead">Paying gurus and artists. Someone requests a payout, someone else approves it, then it is paid from the bank and recorded here.</p></div></div>
 <nav class="segmented" aria-label="Show">
-  {% for k, v in PAYOUT_STATUS.items() %}<a href="/payouts?status={{ k }}{{ '&person=' ~ person if person }}" class="{{ 'current' if status == k }}">{{ v }}</a>{% endfor %}
-  <a href="/payouts?status={{ '&person=' ~ person if person }}" class="{{ 'current' if not status }}">All</a>
+  {% set base = '/payouts/person/' ~ person if person else '/payouts' %}
+  {% for k, v in PAYOUT_STATUS.items() %}<a href="{{ base }}?status={{ k }}" class="{{ 'current' if status == k }}">{{ v }}</a>{% endfor %}
+  <a href="{{ base }}?status=" class="{{ 'current' if not status }}">All</a>
 </nav>
 {% if paged.rows %}
 <table class="table"><thead><tr><th>Requested</th><th>To</th><th>For</th><th>Amount</th><th>Status</th></tr></thead><tbody>
