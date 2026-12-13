@@ -98,7 +98,7 @@
 {% if feedback %}<ul class="plain-list">{% for f in feedback %}<li><a href="/feedback/{{ f.id }}">{{ f.created_at|at_day }}: {{ (f.comments or f.suggestion or '')|truncate(80) }}</a> · {{ label(FEEDBACK_STATUS, f.status) }}</li>{% endfor %}</ul>
 {% else %}<p class="muted">No feedback.</p>{% endif %}
 <h2>Certificates</h2>
-{% if certificates %}<ul class="plain-list">{% for c in certificates %}<li>{{ c.downloaded_at|at_day }}: {{ c.name_on_certificate }}</li>{% endfor %}</ul>
+{% if certificates %}<ul class="plain-list">{% for _, it, printed, times, last in certificates %}<li>{{ it.title if it else 'Class not recorded' }}: {{ printed }} <span class="muted small">(downloaded {{ times }} time{{ 's' if times != 1 }}, last on {{ last|day }})</span></li>{% endfor %}</ul>
 {% else %}<p class="muted">No certificates downloaded.</p>{% endif %}
 {% endif %}
 

@@ -1,17 +1,22 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui with context %}
 {% set exception = rule.kind == 'exception' %}
-{% block title %}{{ 'Class exception' if exception else 'Old site rule' }}: {{ item.title }}{% endblock %}
+{% block title %}{{ 'Class exception' if exception else 'Old site rule' }}: {{ title }}{% endblock %}
 {% block content %}
 {% call ui.back() %}<p><a href="/revenue/rules{{ '' if exception else '?kind=full&active=' }}">&larr; {{ 'Class exceptions' if exception else 'Old site rules' }}</a></p>{% endcall %}
-<h1>{{ 'Class exception' if exception else 'Old site rule' }}: {{ item.title }}</h1>
+<h1>{{ 'Class exception' if exception else 'Old site rule' }}: {{ title }}</h1>
 <p class="lead">Sales from {{ rule.valid_from|day }} {{ 'to ' ~ rule.valid_to|day if rule.valid_to else 'with no end' }}{% if price %} · only at {{ price_text(price) }}{% endif %} · {{ 'Ended' if rule.valid_to and rule.valid_to < today else ('In use' if rule.is_active else 'Not in use') }}</p>
 {% if not exception %}<p class="notice">One of the old site's rules, with every line given. It is kept because past sales were worked out with it, and it can't be changed. Sales after it ends use the <a href="/revenue/rates">rates</a> and any <a href="/revenue/rules">class exception</a>.</p>
 {% elif used %}<p class="notice">Sales have used this exception, so it can't change now. To change it for later sales, use Change from a date.</p>{% endif %}
 {% for p in problems %}<p class="notice notice-error">{{ p }}</p>{% endfor %}
 <div class="class-layout">
 <section class="class-main">
-<h2>{{ 'What is different for this class' if exception else 'Lines' }}</h2>
+{% if not item %}
+<h2>Classes it is for <span class="count">{{ covered|length }}</span></h2>
+{% if covered %}<ul class="plain-list">{% for c in covered %}<li><a href="/classes/{{ c.id }}">{{ c.title }}</a>{% if c.published_from %} <span class="muted small">launched {{ c.published_from|day }}</span>{% endif %}</li>{% endfor %}</ul>{% else %}<p class="muted">No classes yet.</p>{% endif %}
+{% if 'revenue.manage' in perms %}<p><a class="btn" href="/revenue/rules/group?rule={{ rule.id }}">Change its classes</a></p>{% endif %}
+{% endif %}
+<h2>{{ ('What is different for these classes' if not item else 'What is different for this class') if exception else 'Lines' }}</h2>
 {% if exception %}<p class="hint">Anything not listed comes from the <a href="/revenue/rates">rates</a>. With no shares listed, the class's main teacher gets their usual share. The platform's share is what is left after the shares.</p>{% endif %}
 {% if lines %}
 <table class="table"><thead><tr><th>What</th><th>How</th><th>Who</th><th>%</th>{% if editable %}<th></th>{% endif %}</tr></thead><tbody>

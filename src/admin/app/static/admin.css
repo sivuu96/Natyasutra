@@ -377,3 +377,23 @@ fieldset.period .hint { margin-top: 0.3rem; }
 .picture-dialog img { display: block; max-width: 86vw; max-height: 78vh; object-fit: contain; margin: 0 auto; }
 .picture-dialog figcaption { margin-top: 8px; color: #555; font-size: 0.9rem; text-align: center; }
 .picture-dialog .btn { display: block; margin: 12px auto 0; }
+
+/* A long tick list with a find box (ui.pick_list) */
+.pick-list { display: flex; flex-direction: column; gap: .35rem; }
+.pick-box { max-height: 22rem; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding: .5rem .75rem; background: var(--card); }
+.pick-box fieldset { border: none; margin: 0 0 .5rem; padding: 0; }
+.pick-box legend { font-weight: 600; padding: 0; margin-bottom: .25rem; }
+.pick-box label.check { display: flex; gap: .5rem; align-items: flex-start; padding: .2rem 0; }
+.pick-box [hidden] { display: none !important; }
+
+/* A person's earnings wheel (revenue.html): the wheel, with the table of every amount beside it */
+.wheel { margin: 0 0 1rem; }
+.wheel figcaption { margin-bottom: .75rem; }
+.wheel-body { display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: center; }
+.wheel-body svg { flex: none; }
+.wheel-body circle { cursor: default; }
+.wheel-body circle:hover { stroke-width: 32; }
+.wheel-table { flex: 1; min-width: 18rem; margin: 0; }
+.wheel-total { font-size: 15px; font-weight: 600; fill: var(--ink, #222); }
+.wheel-note { font-size: 11px; fill: var(--muted, #666); }
+.swatch { display: inline-block; width: .8rem; height: .8rem; border-radius: 2px; margin-right: .5rem; vertical-align: -1px; }

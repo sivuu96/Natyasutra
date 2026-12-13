@@ -217,7 +217,7 @@ def world(db, refs):
     db.add(diwali)
     db.flush()
     db.add(DiscountCode(discount_id=diwali.id, code="DIWALI25"))
-    db.add(CertificateDownload(account_id=customer.id, order_id=order.id, name_on_certificate="Meera K", downloaded_at=datetime.utcnow()))
+    db.add(CertificateDownload(account_id=customer.id, item_id=cls.id, name_on_certificate="Meera K", downloaded_at=datetime.utcnow()))
     cart = Cart(account_id=customer.id, status="open")
     db.add(cart)
     db.flush()
@@ -245,7 +245,8 @@ def world(db, refs):
     db.commit()
 
     shares = revenue.unpaid_shares(db, refs["guru"], "INR")
-    payout = revenue.request_payout(db, admin, refs["guru"], "INR", [s["line"].id for s in shares], None)
+    payout = revenue.record_payment(db, admin, refs["guru"], "INR", [s["line"].id for s in shares], None,
+                                    paid_on=revenue.today())
     return {"class": cls, "video": video, "album": album, "gallery": gallery, "project": project, "product": product,
             "track": track, "order": order, "customer": customer, "rule": rule, "payout": payout, "block": block,
             "guru": refs["guru"], "boss": boss, "admin": admin}

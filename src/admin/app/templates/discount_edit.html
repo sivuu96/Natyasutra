@@ -1,15 +1,22 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui with context %}
-{% block title %}{{ discount.name if discount else 'Add a discount' }}{% endblock %}
+{% set heading = (code or discount.public_label or discount.name) if discount else 'Add a discount' %}
+{% block title %}{{ heading }}{% endblock %}
 {% block content %}
 <p><a href="/discounts">&larr; Discounts</a></p>
-<h1>{{ discount.name if discount else 'Add a discount' }}</h1>
-{% if discount %}<p class="lead">{{ label(DISCOUNT_STATUS, discount.status) }} · used {{ uses }} times{% if code %} · code {{ code }}{% else %} · applies by itself{% endif %}</p>{% endif %}
+<h1>{{ heading }}</h1>
+{% if discount %}<p class="lead">{{ label(DISCOUNT_STATUS, discount.status) }} · used {{ uses }} times{% if code %}{% if discount.public_label %} · {{ discount.public_label }}{% endif %}{% else %} · no code, applies by itself{% endif %}</p>{% endif %}
 <div class="class-layout">
 <section class="class-main">
 <form method="post" action="{{ '/discounts/' ~ discount.id if discount else '/discounts/new' }}" class="stack card">
   {{ ui.csrf_input() }}
   <div class="two-up">{{ ui.fields(fields, values) }}</div>
+  {% if not discount %}
+  <fieldset class="stack"><legend>What it covers</legend>
+    <p class="hint">Tick the classes and other items. For "Which items: every item", leave them all unticked. Categories, customer rules and times can be added after saving.</p>
+    {{ ui.pick_list(groups, 'item_id', 'pick-new') }}
+  </fieldset>
+  {% endif %}
   <p class="hint">Leave the code empty for an offer that applies by itself. Limits set here apply to the whole offer. A code can
     also be given a limit of its own. Customers only get the discount when every condition above is met.</p>
   {% if 'coupon.manage' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save discount</button></div>{% endif %}
@@ -26,10 +33,10 @@
     {% if discount.item_scope == 'all_items' %}<p class="muted">Every item.</p>{% elif discount_items %}<ul class="plain-list">{% for it in discount_items %}<li>{{ it.title }} {% if 'coupon.manage' in perms %}{{ ui.post_button('/discounts/' ~ discount.id ~ '/items/remove', 'Remove', 'btn-danger', '', {'item_id': it.id}) }}{% endif %}</li>{% endfor %}</ul>
     {% else %}<p class="muted">No items yet, so it covers nothing.</p>{% endif %}
     {% if 'coupon.manage' in perms and discount.item_scope != 'all_items' %}
-    <form method="get" class="stack"><label for="cq">Find an item</label><input id="cq" name="q" type="search" value="{{ q }}"><button class="btn" type="submit">Search</button></form>
     <form method="post" action="/discounts/{{ discount.id }}/items/add" class="stack">{{ ui.csrf_input() }}
-      <select name="item_id" aria-label="Item" required><option value="">Choose</option>{% for it in choices %}<option value="{{ it.id }}">{{ it.title }}</option>{% endfor %}</select>
-      <button class="btn" type="submit">Add this item</button></form>
+      <h3>Add classes or other items</h3>
+      {{ ui.pick_list(groups, 'item_id', 'pick-add') }}
+      <button class="btn" type="submit">Add the ticked items</button></form>
     {% endif %}
   </div>
   <div class="card stack">

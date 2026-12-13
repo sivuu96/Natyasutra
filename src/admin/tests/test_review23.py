@@ -54,7 +54,8 @@ def test_customers_filter_by_country_and_by_more_than_so_many_paid_orders(db, re
 
 def test_a_fee_can_be_paid_with_no_project(db, refs, admin):
     guru = db.get(Contributor, refs["guru"])
-    payout = revenue.request_project_fee(db, admin, guru.id, None, Decimal("4000"), "INR", "Singing for a recording")
+    payout = revenue.record_project_fee(db, admin, guru.id, None, Decimal("4000"), "INR", "Singing for a recording",
+                                        date(2026, 12, 1))
     assert payout.project_item_id is None and payout.kind == "project_fee"
 
 

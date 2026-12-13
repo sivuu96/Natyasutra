@@ -14,8 +14,8 @@ from app.web import FormData, int_or_none, not_found, page, paginate, posted, re
 
 router = APIRouter()
 
-REVIEW_ACTIONS = {"approve": "feedback.respond", "restore": "feedback.respond", "reject": "feedback.hide",
-                  "hide": "feedback.hide"}
+# no Hide any more (review, 2026-12-13): Reject takes a shown review off the site
+REVIEW_ACTIONS = {"approve": "feedback.respond", "reject": "feedback.hide"}
 
 
 @router.get("/reviews", response_class=HTMLResponse)
@@ -86,4 +86,6 @@ def feedback_status(request: Request, feedback_id: int, form: FormData = Depends
 @router.get("/certificates", response_class=HTMLResponse)
 def certificates(request: Request, q: str = "", p: str = "1", me: Account = Depends(require("customer.view")),
                  db: Session = Depends(get_db)):
-    return page(request, "certificates.html", me=me, paged=paginate(db, svc.certificates_query(q), p, scalars=False), q=q)
+    paged = paginate(db, svc.certificates_query(q), p, scalars=False)
+    return page(request, "certificates.html", me=me, paged=paged, q=q,
+                urls=items.item_urls(db, [it for _, it, *_ in paged.rows if it is not None]))

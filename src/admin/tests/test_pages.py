@@ -148,7 +148,7 @@ def test_home_lists_what_is_waiting(db, world):
     home = client.get("/").text
     assert "reviews waiting for a decision" in home
     assert "feedback messages to answer" in home
-    assert "payouts to approve" in home
+    assert "payouts to approve" not in home  # payments are recorded, not approved (2026-12-13)
     assert "parcels to send" in home
 
 

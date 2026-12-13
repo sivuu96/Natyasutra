@@ -34,7 +34,7 @@ from app import richtext
 from app.content import ValidationError
 from app.forms import Field
 from app.models import (
-    Account, AccountInterest, AccountRole, BankAccount, CertificateDownload, Contributor, ContributorArea, ContributorCategory, ContributorTag,
+    Account, AccountInterest, AccountRole, BankAccount, Contributor, ContributorArea, ContributorCategory, ContributorTag,
     ContributorLink, ContributorPicture, ContributorProfile, ContributorSocialLink, DimCategory, DimClassArea, DimCountry,
     DimMaritalStatus, DimState, Entitlement, Feedback, Item, ItemContributor, LearnerProfile, LoginAttempt, Order,
     Profile, RatingReview,
@@ -757,8 +757,8 @@ def customer_detail(db: Session, account: Account, tab: str) -> dict:
             .where(RatingReview.account_id == account.id).order_by(RatingReview.created_at.desc())).all()]
         data["feedback"] = list(db.execute(select(Feedback).where(Feedback.account_id == account.id)
                                            .order_by(Feedback.created_at.desc())).scalars())
-        data["certificates"] = list(db.execute(select(CertificateDownload).where(
-            CertificateDownload.account_id == account.id).order_by(CertificateDownload.downloaded_at.desc())).scalars())
+        from app.community import certificates_query
+        data["certificates"] = [tuple(r) for r in db.execute(certificates_query(account_id=account.id)).all()]
     if tab == "signins":
         data["signins"] = list(db.execute(select(LoginAttempt).where(LoginAttempt.account_id == account.id)
                                           .order_by(LoginAttempt.created_at.desc()).limit(50)).scalars())

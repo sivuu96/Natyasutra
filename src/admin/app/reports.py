@@ -22,7 +22,6 @@ from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
 from app import fmt
-from app import sales as sales_svc
 from app.models import (
     Account, Collection, Contributor, Discount, DeductionHead, OrderDiscount, DimCategory, DimCountry, DimLearningState,
     DimReferralSource, Entitlement, Feedback, Item, ItemCategory, ItemMedia, LearnerProfile, Media, Membership,
@@ -343,22 +342,10 @@ def todo(db: Session, perms: set[str], me_id: int) -> list[dict]:
         add("feedback.view", db.execute(select(func.count()).select_from(Feedback)
                                         .where(Feedback.status == "new")).scalar_one(),
             "feedback messages to answer", "", "/feedback")
-    if "payout.view" in perms:
-        to_approve = db.execute(select(func.count()).select_from(Payout).where(
-            Payout.status == "requested", Payout.requested_by != me_id)).scalar_one()
-        add("payout.approve", to_approve, "payouts to approve", "Requested by someone else.", "/payouts?status=requested")
-        add("payout.view", db.execute(select(func.count()).select_from(Payout)
-                                      .where(Payout.status == "approved")).scalar_one(),
-            "approved payouts to pay", "", "/payouts?status=approved")
     if "transaction.view" in perms:
         add("transaction.view", db.execute(select(func.count()).select_from(Shipment)
                                            .where(Shipment.status == "preparing")).scalar_one(),
             "parcels to send", "", "/shipments?status=preparing")
-        hours = sales_svc.checkout_hours(db)
-        stuck = db.execute(select(func.count()).select_from(sales_svc.stale_checkouts(db).subquery())).scalar_one()
-        add("transaction.view", stuck, "unpaid checkouts past the time limit",
-            f"Started more than {hours} hours ago and never paid. Close them as abandoned on the Orders page.",
-            "/orders?status=unpaid")
     if "purchase.view" in perms:
         soon = db.execute(select(func.count()).select_from(Entitlement).where(
             Entitlement.status == "active", Entitlement.access_end > datetime.utcnow(),

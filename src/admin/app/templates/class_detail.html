@@ -268,7 +268,7 @@
     <li>A pack takes this class's place on the site, with the same name, web address and price. Buying the pack gives every part.</li>
     <li>Everyone who has this class now also gets every part, to the same end date.</li>
     <li>The old single class moves to the Removed tab: the pack is sold in its place. It is not deleted: its past sales and history are kept.</li>
-    {% if moving_discounts %}<li>Its discounts that have not ended move to the pack: {{ moving_discounts|map(attribute='name')|join(', ') }}.</li>
+    {% if moving_discounts %}<li>Its discounts move to the pack, ended ones too: {{ moving_discounts|map(attribute='name')|join(', ') }}.</li>
     {% else %}<li>Discounts that ended stay with this class, as the record of the sales they were used on.</li>{% endif %}
   </ul>
   <form method="post" action="/classes/{{ item.id }}/sell-as-parts" class="stack"

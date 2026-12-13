@@ -1,7 +1,7 @@
 """Reviews, feedback and certificates.
 
-- A review shows on the site only once approved. Rejecting keeps it, hidden. Hiding an approved
-  review sets deleted_at, and can be undone.
+- A review shows on the site only once approved. Rejecting keeps it, off the site, and works on an
+  approved review too. There is no separate Hide (review, 2026-12-13).
 - Feedback is answered by email when the sender left an address. The reply is stored with who sent
   it and when.
 """
@@ -15,19 +15,16 @@ from sqlalchemy.orm import Session
 
 from app import mailer
 from app.content import ValidationError
-from app.models import Account, CertificateDownload, Feedback, FeedbackItem, Item, Order, RatingReview
+from app.models import Account, CertificateDownload, Feedback, FeedbackItem, Item, RatingReview
 from app.web import audit
 
 
 def reviews_query(state: str = "pending", q: str = "", rating: int | None = None, item_id: int | None = None):
     stmt = (select(RatingReview, Item, Account).join(Item, Item.id == RatingReview.item_id)
             .join(Account, Account.id == RatingReview.account_id))
-    if state == "hidden":
-        stmt = stmt.where(RatingReview.deleted_at.is_not(None))
-    else:
-        stmt = stmt.where(RatingReview.deleted_at.is_(None))
-        if state in ("pending", "approved", "rejected"):
-            stmt = stmt.where(RatingReview.moderation_status == state)
+    stmt = stmt.where(RatingReview.deleted_at.is_(None))
+    if state in ("pending", "approved", "rejected"):
+        stmt = stmt.where(RatingReview.moderation_status == state)
     if q.strip():
         like = f"%{q.strip()}%"
         stmt = stmt.where(or_(Item.title.like(like), RatingReview.review_text.like(like), Account.email.like(like)))
@@ -41,8 +38,6 @@ def reviews_query(state: str = "pending", q: str = "", rating: int | None = None
 def review_counts(db: Session) -> dict[str, int]:
     counts = dict(db.execute(select(RatingReview.moderation_status, func.count())
                              .where(RatingReview.deleted_at.is_(None)).group_by(RatingReview.moderation_status)).all())
-    counts["hidden"] = db.execute(select(func.count()).select_from(RatingReview)
-                                  .where(RatingReview.deleted_at.is_not(None))).scalar_one()
     return counts
 
 
@@ -98,9 +93,8 @@ def save_review(db: Session, account: Account, item: Item, rating: int, text_val
     return review
 
 
-MODERATED = {"approve": "Approved", "reject": "Rejected", "hide": "Hidden", "restore": "Brought back"}
-SHOWS = {"approve": "It shows on the site.", "reject": "It won't show on the site.", "hide": "It no longer shows on the site.",
-         "restore": ""}
+MODERATED = {"approve": "Approved", "reject": "Rejected"}
+SHOWS = {"approve": "It shows on the site.", "reject": "It won't show on the site."}
 
 
 def moderated_message(db: Session, review: RatingReview, action: str) -> str:
@@ -125,16 +119,6 @@ def moderate(db: Session, actor: Account, review_id: int, action: str) -> Rating
         review.moderation_status, review.deleted_at = "approved", None
     elif action == "reject":
         review.moderation_status = "rejected"
-    elif action == "hide":
-        review.deleted_at = datetime.utcnow()
-    elif action == "restore":
-        if review.legacy_id is None and db.execute(select(RatingReview.id).where(
-                RatingReview.account_id == review.account_id, RatingReview.item_id == review.item_id,
-                RatingReview.legacy_id.is_(None), RatingReview.deleted_at.is_(None),
-                RatingReview.id != review.id)).first():
-            raise ValidationError("This person has another review of this that is not hidden. "
-                                  "Only one can be kept: hide that one first.")
-        review.deleted_at = None
     else:
         raise ValidationError("Unknown action.")
     review.moderated_by, review.moderated_at = actor.id, datetime.utcnow()
@@ -189,10 +173,18 @@ def set_feedback_status(db: Session, actor: Account, feedback: Feedback, status:
     db.commit()
 
 
-def certificates_query(q: str = ""):
-    stmt = (select(CertificateDownload, Account, Order).join(Account, Account.id == CertificateDownload.account_id)
-            .outerjoin(Order, Order.id == CertificateDownload.order_id))
+def certificates_query(q: str = "", account_id: int | None = None):
+    """One row per certificate: a customer, the class and the name printed, with how many times it was
+    downloaded and when last (review, 2026-12-13: the list had a row for every download)."""
+    last = func.max(CertificateDownload.downloaded_at).label("last")
+    stmt = (select(Account, Item, CertificateDownload.name_on_certificate, func.count().label("times"), last)
+            .join(Account, Account.id == CertificateDownload.account_id)
+            .outerjoin(Item, Item.id == CertificateDownload.item_id)
+            .group_by(Account.id, Item.id, CertificateDownload.name_on_certificate))
     if q.strip():
         like = f"%{q.strip()}%"
-        stmt = stmt.where(or_(Account.email.like(like), CertificateDownload.name_on_certificate.like(like)))
-    return stmt.order_by(CertificateDownload.downloaded_at.desc())
+        stmt = stmt.where(or_(Account.email.like(like), CertificateDownload.name_on_certificate.like(like),
+                              Item.title.like(like)))
+    if account_id:
+        stmt = stmt.where(CertificateDownload.account_id == account_id)
+    return stmt.order_by(last.desc())

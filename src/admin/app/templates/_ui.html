@@ -234,3 +234,20 @@
 {% macro save_back() -%}
 {% if back_to %}<button class="btn" type="submit" name="then" value="back">Save and go back to {{ back_to[1] }}</button>{% endif %}
 {%- endmacro %}
+
+{# A long list of checkboxes, grouped, with a box that narrows it as you type (data-pick in admin.js).
+   groups: [(heading, [item, ...])]; each item has .id and .title. #}
+{% macro pick_list(groups, name, id, ticked=(), notes={}, tick_all=false) -%}
+<div class="pick-list" data-pick>
+  <label for="{{ id }}-find">Find in the list</label>
+  <input id="{{ id }}-find" type="search" data-pick-find placeholder="Type part of a name" autocomplete="off">
+  {% if tick_all %}<div class="inline-row"><button type="button" class="btn" data-pick-all="1">Tick all shown</button> <button type="button" class="btn" data-pick-all="0">Untick all</button></div>{% endif %}
+  <div class="pick-box">
+  {% for heading, its in groups %}<fieldset data-pick-group><legend>{{ heading }}</legend>
+    {% for it in its %}<label class="check" data-pick-row><input type="checkbox" name="{{ name }}" value="{{ it.id }}" {% if it.id in ticked %}checked{% endif %}> <span>{{ it.title }}{% if notes.get(it.id) %} <span class="muted small">{{ notes[it.id] }}</span>{% endif %}</span></label>
+    {% endfor %}</fieldset>
+  {% else %}<p class="muted">Nothing to choose.</p>{% endfor %}
+  </div>
+  <p class="hint" data-pick-count aria-live="polite"></p>
+</div>
+{%- endmacro %}

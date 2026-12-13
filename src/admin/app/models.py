@@ -1013,7 +1013,9 @@ class SplitRule(Base):
     __tablename__ = "rev_split_rule"
 
     id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
-    item_id: Mapped[int] = mapped_column(BigId, ForeignKey("cnt_item.id"))
+    # the class; NULL for a group exception, whose classes are in rev_split_rule_item and which has a name (054)
+    item_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("cnt_item.id"), nullable=True)
+    name: Mapped[str | None] = mapped_column(String(160), nullable=True)
     price_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("cnt_price.id"), nullable=True)
     # 'full': every line, as the old site kept them (history). 'exception': a class's own marketing or
     # shares; the rest comes from the rates (046).
@@ -1023,6 +1025,14 @@ class SplitRule(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_by: Mapped[int | None] = mapped_column(BigId, ForeignKey("usr_accounts.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class SplitRuleItem(Base):
+    """A class covered by a group exception (054)."""
+    __tablename__ = "rev_split_rule_item"
+
+    rule_id: Mapped[int] = mapped_column(BigId, ForeignKey("rev_split_rule.id"), primary_key=True)
+    item_id: Mapped[int] = mapped_column(BigId, ForeignKey("cnt_item.id"), primary_key=True)
 
 
 class Rate(Base):
@@ -1202,9 +1212,11 @@ class CertificateDownload(Base):
 
     id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
     account_id: Mapped[int] = mapped_column(BigId, ForeignKey("usr_accounts.id"))
-    order_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("txn_order.id"), nullable=True)
+    # the class it is for (054); NULL for an old-site download whose class can't be told
+    item_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("cnt_item.id"), nullable=True)
     name_on_certificate: Mapped[str] = mapped_column(String(255))
     downloaded_at: Mapped[datetime] = mapped_column(DateTime)
+    legacy_id: Mapped[int | None] = mapped_column(BigId, nullable=True)
 
 
 # ======================================================================

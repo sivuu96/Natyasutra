@@ -73,23 +73,27 @@ def iso(value) -> str:
     return value.isoformat()
 
 
-ORDER_STATUS = {  # five (review, 2026-12-12; db/ddl/051_order_statuses.sql)
-    "initiated": "Waiting for payment",
+ORDER_STATUS = {  # five kept (db/ddl/051_order_statuses.sql), four shown (review, 2026-12-13): a checkout still
+    # open ('initiated') reads Unpaid like an abandoned one, the only unpaid kind there is
+    "initiated": "Unpaid",
     "paid": "Paid",
     "refunded": "Refunded",
     "failed": "Payment failed",
-    "abandoned": "Not paid",
+    "abandoned": "Unpaid",
 }
+# the Orders list's tabs: everything, then one per status shown
+ORDER_TABS = {"": "All", "paid": "Paid", "unpaid": "Unpaid", "refunded": "Refunded", "failed": "Payment failed"}
 # an order's history keeps the steps as they were, some from before the five
-ORDER_STEP = {**ORDER_STATUS, "at_gateway": "At the payment page", "cancelled": "Cancelled"}
+ORDER_STEP = {**ORDER_STATUS, "initiated": "Checkout started", "abandoned": "Unpaid (checkout not completed)",
+              "at_gateway": "At the payment page", "cancelled": "Cancelled"}
 PAYOUT_KINDS = {"sales_share": "Share of sales", "project_fee": "Project fee", "workshop_fee": "Workshop fee"}
 PAYMENT_STATUS = {"pending": "Pending", "completed": "Completed", "failed": "Failed", "refunded": "Refunded"}
 ENTITLEMENT_STATUS = {"active": "Active", "expired": "Ended", "revoked": "Taken away"}
 ACCOUNT_STATUS = {"pending": "Not verified yet", "active": "Active", "suspended": "Suspended", "closed": "Closed"}
 DISCOUNT_STATUS = {"draft": "Not ready", "active": "Can be used", "paused": "Paused", "archived": "Removed"}
 SHIPMENT_STATUS = {"preparing": "To send", "shipped": "Sent", "delivered": "Delivered", "returned": "Returned"}
-PAYOUT_STATUS = {"requested": "Waiting for approval", "approved": "Approved, not paid", "paid": "Paid",
-                 "cancelled": "Cancelled"}
+# payments are recorded once made (055); requested and approved are only on payouts from before that
+PAYOUT_STATUS = {"paid": "Paid", "cancelled": "Cancelled", "requested": "Not paid yet", "approved": "Not paid yet"}
 REVIEW_STATUS = {"pending": "Waiting", "approved": "Shown on the site", "rejected": "Rejected"}
 FEEDBACK_STATUS = {"new": "New", "replied": "Replied", "closed": "Closed", "deleted": "Deleted"}
 CART_STATUS = {"open": "Open", "checked_out": "Checked out", "abandoned": "Abandoned"}
@@ -163,7 +167,7 @@ def parse_length(text: str | None) -> int | None:
 FILTERS = {"duration": length, "inr": inr, "usd": usd, "when": when, "day": day, "at": at, "at_day": at_day, "iso": iso, "pct": pct}
 GLOBALS = {
     "cur": cur, "label": label, "mask_email": mask_email,
-    "ORDER_STATUS": ORDER_STATUS, "ORDER_STEP": ORDER_STEP, "PAYOUT_KINDS": PAYOUT_KINDS, "PAYMENT_STATUS": PAYMENT_STATUS, "ENTITLEMENT_STATUS": ENTITLEMENT_STATUS,
+    "ORDER_STATUS": ORDER_STATUS, "ORDER_TABS": ORDER_TABS, "ORDER_STEP": ORDER_STEP, "PAYOUT_KINDS": PAYOUT_KINDS, "PAYMENT_STATUS": PAYMENT_STATUS, "ENTITLEMENT_STATUS": ENTITLEMENT_STATUS,
     "ACCOUNT_STATUS": ACCOUNT_STATUS, "DISCOUNT_STATUS": DISCOUNT_STATUS, "SHIPMENT_STATUS": SHIPMENT_STATUS,
     "PAYOUT_STATUS": PAYOUT_STATUS, "REVIEW_STATUS": REVIEW_STATUS, "FEEDBACK_STATUS": FEEDBACK_STATUS,
     "CART_STATUS": CART_STATUS, "CONTRIBUTOR_TYPES": CONTRIBUTOR_TYPES, "MEDIA_TYPES": MEDIA_TYPES,

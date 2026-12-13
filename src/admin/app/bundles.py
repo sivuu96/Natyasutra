@@ -32,7 +32,7 @@ from sqlalchemy.orm import Session
 
 from app.content import ValidationError, log_change
 from app.models import (
-    Account, Collection, ContentSection, Discount, DiscountItem, Entitlement, Item, ItemCategory, ItemContributor,
+    Account, Collection, ContentSection, Discount, DiscountAudience, DiscountItem, Entitlement, Item, ItemCategory, ItemContributor,
     ItemMedia, ItemTag, Media, Membership, OrderItem, Price, RatingReview,
 )
 
@@ -285,13 +285,28 @@ def substitute_access(db: Session, whole_id: int, bundle_id: int, part_ids: list
     return len(holders)
 
 
-def running_discounts(db: Session, whole: Item, at: datetime) -> list[Discount]:
-    """The class's discounts that have not ended: "Sell as parts" moves them to the pack. Ended ones stay
-    with the class, as the record of the sales they were used on (2026-12-12)."""
+def class_discounts(db: Session, whole: Item) -> list[Discount]:
+    """The discounts that cover the class: "Sell as parts" moves them all to the pack, ended ones too
+    (review, 2026-12-13: a clean substitution; before, ended ones stayed on the removed class). The orders
+    they were used on keep their own lines, so that history doesn't change."""
     return list(db.execute(select(Discount).join(DiscountItem, DiscountItem.discount_id == Discount.id)
-                           .where(DiscountItem.item_id == whole.id,
-                                  or_(Discount.valid_to.is_(None), Discount.valid_to > at))
-                           .order_by(Discount.name)).scalars())
+                           .where(DiscountItem.item_id == whole.id).order_by(Discount.name)).scalars())
+
+
+def substitute_discounts(db: Session, whole_id: int, bundle_id: int) -> int:
+    """Every discount covering the class covers the pack instead, and a customer rule "has (not) bought
+    the class" names the pack. Returns how many discounts changed."""
+    changed = set()
+    for link in db.execute(select(DiscountItem).where(DiscountItem.item_id == whole_id)).scalars().all():
+        changed.add(link.discount_id)
+        if db.get(DiscountItem, (link.discount_id, bundle_id)) is None:
+            db.add(DiscountItem(discount_id=link.discount_id, item_id=bundle_id, mode=link.mode))
+        db.delete(link)
+    for rule in db.execute(select(DiscountAudience).where(DiscountAudience.item_id == whole_id)).scalars().all():
+        changed.add(rule.discount_id)
+        rule.item_id = bundle_id
+    db.flush()
+    return len(changed)
 
 
 def sell_as_parts(db: Session, actor: Account, whole: Item, part_ids: list[int]) -> tuple[Item, int]:
@@ -352,10 +367,8 @@ def sell_as_parts(db: Session, actor: Account, whole: Item, part_ids: list[int])
         db.add(ItemTag(item_id=bundle.id, tag_id=tag.tag_id))
     reviews = db.execute(update(RatingReview).where(RatingReview.item_id == whole.id)
                          .values(item_id=bundle.id)).rowcount
-    moved = running_discounts(db, whole, at)
-    for discount in moved:
-        db.execute(update(DiscountItem).where(DiscountItem.discount_id == discount.id,
-                                              DiscountItem.item_id == whole.id).values(item_id=bundle.id))
+    moved = class_discounts(db, whole)
+    substitute_discounts(db, whole.id, bundle.id)
     for position, part in enumerate(parts, start=1):
         db.add(Membership(collection_item_id=bundle.id, item_id=part.id, is_preview=False, display_order=position))
     db.flush()

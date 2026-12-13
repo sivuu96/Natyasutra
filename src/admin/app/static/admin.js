@@ -687,3 +687,40 @@
     open(link);
   });
 })();
+
+// A long tick list (ui.pick_list): typing in its box hides the rows that don't match, and says how many
+// are ticked. Ticked rows stay shown, so a tick is never hidden from view.
+(function () {
+  document.querySelectorAll("[data-pick]").forEach(function (box) {
+    var find = box.querySelector("[data-pick-find]");
+    var count = box.querySelector("[data-pick-count]");
+    function update() {
+      var words = (find.value || "").toLowerCase().trim();
+      box.querySelectorAll("[data-pick-group]").forEach(function (group) {
+        var shown = 0;
+        group.querySelectorAll("[data-pick-row]").forEach(function (row) {
+          var ticked = row.querySelector("input").checked;
+          var match = !words || row.textContent.toLowerCase().indexOf(words) !== -1 || ticked;
+          row.hidden = !match;
+          if (match) { shown += 1; }
+        });
+        group.hidden = shown === 0;
+      });
+      var n = box.querySelectorAll("[data-pick-row] input:checked").length;
+      count.textContent = n ? n + " ticked" : "";
+    }
+    box.querySelectorAll("[data-pick-all]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        var on = button.dataset.pickAll === "1";
+        box.querySelectorAll("[data-pick-row]").forEach(function (row) {
+          if (!on || !row.hidden) { row.querySelector("input").checked = on; }
+        });
+        update();
+      });
+    });
+    find.addEventListener("input", update);
+    find.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); } });
+    box.addEventListener("change", update);
+    update();
+  });
+})();

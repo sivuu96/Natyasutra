@@ -45,7 +45,8 @@ GATEWAYS = {"paypal": "PayPal", "razorpay": "Razorpay", "payumoney": "PayUmoney"
 
 UNPAID = ("initiated", "failed", "abandoned")
 OPEN_CHECKOUT = ("initiated",)
-COMPLETED = ("paid", "refunded")  # what the Orders list shows unless asked for other orders
+NOT_PAID = ("initiated", "abandoned")  # the Unpaid tab: a checkout never completed, or still open
+COMPLETED = ("paid", "refunded")
 CURRENCIES = {"INR": "Rupees (₹)", "USD": "Dollars ($)"}
 CHECKOUT_HOURS = "checkout_close_hours"
 DEFAULT_CHECKOUT_HOURS = 24
@@ -74,11 +75,13 @@ def stale_checkouts(db: Session):
     return select(Order).where(Order.status.in_(OPEN_CHECKOUT), Order.created_at < limit)
 
 
-def close_stale_checkouts(db: Session, actor: Account) -> int:
+def close_stale_checkouts(db: Session, actor: Account | None = None) -> int:
+    """Past the time limit, an open checkout becomes abandoned. The Orders list does this itself as it
+    opens (actor None: the site did it, as the order's history says)."""
     orders = list(db.execute(stale_checkouts(db)).scalars())
     for order in orders:
         log_status(db, order, "abandoned", actor)
-    if orders:
+    if orders and actor is not None:
         audit(db, actor, "order.close_abandoned", "order", None, after={"count": len(orders)})
     db.commit()
     return len(orders)
@@ -143,14 +146,11 @@ def orders_query(q: str = "", status: str = "", currency: str = "", date_from: d
         # ... or a class (or anything bought) by its name, deleted ones too (review, 2026-12-13)
         bought = select(OrderItem.order_id).join(Item, Item.id == OrderItem.item_id).where(Item.title.like(like))
         stmt = stmt.where(or_(Order.order_number.like(like), Account.email.like(like), Order.id.in_(bought)))
-    if status == "any":
-        pass
-    elif status == "unpaid":
-        stmt = stmt.where(Order.status.not_in(COMPLETED))
-    elif status:
+    # All (the default), Paid, Unpaid, Refunded, Payment failed (review, 2026-12-13)
+    if status == "unpaid":
+        stmt = stmt.where(Order.status.in_(NOT_PAID))
+    elif status in ("paid", "refunded", "failed"):
         stmt = stmt.where(Order.status == status)
-    elif not q.strip() and not account_id:  # a search or a customer's orders show every status
-        stmt = stmt.where(Order.status.in_(COMPLETED))
     if currency in CURRENCIES:
         stmt = stmt.where(Order.currency == currency)
     if date_from:

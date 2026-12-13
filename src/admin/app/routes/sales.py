@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app import items, pricing, sales
 from app.content import ValidationError
 from app.db import get_db
-from app.fmt import DISCOUNT_STATUS, SHIPMENT_STATUS
+from app.fmt import DISCOUNT_STATUS, ORDER_TABS, SHIPMENT_STATUS
 from app.forms import Field, apply, parse, parse_one
 from app.models import (
     Account, Cart, CartItem, Discount, DiscountCode, DiscountItem, Entitlement, Item, Order, OrderDiscount, Shipment,
@@ -41,6 +41,11 @@ def orders_list(request: Request, q: str = "", status: str = "", currency: str =
     from app import people
     from app.models import DimCountry, Profile
     country_id = int(country) if country.isdigit() else None
+    status = status if status in ORDER_TABS else ""
+    sales.close_stale_checkouts(db)  # past the time limit, an open checkout is abandoned
+    counts = dict(db.execute(select(Order.status, func.count()).group_by(Order.status)).all())
+    tab_counts = {"": sum(counts.values()), "unpaid": sum(counts.get(s, 0) for s in sales.NOT_PAID),
+                  **{s: counts.get(s, 0) for s in ("paid", "refunded", "failed")}}
     paged = paginate(db, sales.orders_query(q, status, currency, _date(date_from), _date(date_to), gateway=gateway,
                                             country_id=country_id), p, scalars=False)
     ids = [o.id for o, _ in paged.rows] or [0]
@@ -53,19 +58,10 @@ def orders_list(request: Request, q: str = "", status: str = "", currency: str =
     for order_id, title in db.execute(select(OrderItem.order_id, Item.title).join(Item, Item.id == OrderItem.item_id)
                                       .where(OrderItem.order_id.in_(ids))).all():
         titles.setdefault(order_id, []).append(title)
-    stale = db.execute(select(func.count()).select_from(sales.stale_checkouts(db).subquery())).scalar_one()
     return page(request, "orders_list.html", me=me, paged=paged, titles=titles, q=q, status=status,
-                currency=currency, date_from=date_from, date_to=date_to, stale=stale, hours=sales.checkout_hours(db),
+                currency=currency, date_from=date_from, date_to=date_to, tab_counts=tab_counts,
                 CURRENCIES=sales.CURRENCIES, gateway=gateway, GATEWAYS=sales.GATEWAYS, countries=countries,
                 country=country_id, country_choices=people.customer_countries(db))
-
-
-@router.post("/orders/close-abandoned")
-def orders_close_abandoned(request: Request, me: Account = Depends(require("order.update")),
-                           db: Session = Depends(get_db)):
-    closed = sales.close_stale_checkouts(db, me)
-    flash(request, f"{closed} unpaid checkout{'s' if closed != 1 else ''} closed as abandoned.")
-    return redirect("/orders?status=abandoned")
 
 
 @router.get("/orders/new", response_class=HTMLResponse)
@@ -210,12 +206,12 @@ def access_close_ended(request: Request, form: FormData = Depends(posted),
 
 def discount_fields() -> list[Field]:
     return [
-        Field("name", "Name for the team", required=True, max=160,
-              help="Customers don't see this. Use it to find the offer later."),
-        Field("public_label", "Label customers see", max=160, help="For example Monsoon sale. Leave empty to show the name."),
-        Field("description", "Description", "textarea", max=1000),
+        # no separate name for the team (review, 2026-12-13): a coupon is known by its code
         Field("code", "Coupon code (leave empty for an offer that applies by itself)", max=40,
               help="Letters and numbers, for example DIWALI25. The code is saved in capitals."),
+        Field("public_label", "Name customers see", max=160,
+              help="For example Monsoon sale. Needed for an offer with no code."),
+        Field("description", "Description", "textarea", max=1000),
         Field("status", "Status", "choice", required=True, choices=DISCOUNT_STATUS),
         Field("effect_type", "What it does", "choice", required=True,
               choices={"percent_off": "Takes a percentage off", "amount_off": "Takes an amount off",
@@ -257,6 +253,10 @@ def _discount_data(form) -> dict:
     code = (data.get("code") or "").strip().upper().replace(" ", "")
     data["code"] = code or None
     data["kind"] = "coupon" if code else "automatic"
+    if not code and not data.get("public_label"):
+        raise ValidationError("Give the offer a coupon code, or a name customers see.")
+    # the stored name (still used to find it) follows the code, or the name customers see
+    data["name"] = (code or data["public_label"])[:160]
     return data
 
 
@@ -272,7 +272,9 @@ def discounts_list(request: Request, q: str = "", status: str = "", p: str = "1"
                    me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
     stmt = select(Discount)
     if q.strip():
-        stmt = stmt.where(Discount.name.like(f"%{q.strip()}%") | Discount.public_label.like(f"%{q.strip()}%"))
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(Discount.name.like(like) | Discount.public_label.like(like)
+                          | Discount.id.in_(select(DiscountCode.discount_id).where(DiscountCode.code.like(like))))
     stmt = stmt.where(Discount.status == status) if status else stmt.where(Discount.status != "archived")
     paged = paginate(db, stmt.order_by(Discount.created_at.desc(), Discount.id.desc()), p)
     ids = [d.id for d in paged.rows] or [0]
@@ -287,9 +289,13 @@ def discounts_list(request: Request, q: str = "", status: str = "", p: str = "1"
 
 
 @router.get("/discounts/new", response_class=HTMLResponse)
-def discount_new_form(request: Request, me: Account = Depends(require("coupon.manage"))):
+def discount_new_form(request: Request, me: Account = Depends(require("coupon.manage")), db: Session = Depends(get_db)):
     return page(request, "discount_edit.html", me=me, discount=None, fields=discount_fields(),
-                values=DISCOUNT_FORM_DEFAULTS)
+                values=DISCOUNT_FORM_DEFAULTS, groups=items.sellable_groups(db))
+
+
+def _item_ids(form) -> list[int]:
+    return sorted({i for i in (int_or_none(v) for v in form.getlist("item_id")) if i})
 
 
 def _save_discount(db, me, discount: Discount | None, form) -> Discount:
@@ -311,6 +317,10 @@ def _save_discount(db, me, discount: Discount | None, form) -> Discount:
         if code:
             db.add(DiscountCode(discount_id=discount.id, code=code))
         audit(db, me, "discount.create", "discount", discount.id, after=data)
+        # the classes and other items it covers can be ticked on the new form (review, 2026-12-13)
+        for item_id in _item_ids(form):
+            if db.get(Item, item_id) is not None:
+                db.add(DiscountItem(discount_id=discount.id, item_id=item_id, mode="include"))
     else:
         changed = apply(discount, data)
         discount.kind = kind
@@ -350,7 +360,7 @@ def _discount(db, discount_id) -> Discount:
 
 
 @router.get("/discounts/{discount_id}", response_class=HTMLResponse)
-def discount_detail(request: Request, discount_id: int, q: str = "", me: Account = Depends(require(VIEW)),
+def discount_detail(request: Request, discount_id: int, me: Account = Depends(require(VIEW)),
                     db: Session = Depends(get_db)):
     discount = _discount(db, discount_id)
     orders = [tuple(r) for r in db.execute(
@@ -364,7 +374,8 @@ def discount_detail(request: Request, discount_id: int, q: str = "", me: Account
     return page(request, "discount_edit.html", me=me, discount=discount, fields=discount_fields(), values=values,
                 uses=sales.discount_uses(db, discount.id), code=code,
                 discount_items=sales.discount_items(db, discount.id), people=sales.discount_people(db, discount.id),
-                choices=items.sellable_items(db, q, limit=60), q=q, orders=orders,
+                choices=items.sellable_items(db, "", limit=1000), orders=orders,
+                groups=items.sellable_groups(db, {it.id for it in sales.discount_items(db, discount.id)}),
                 categories=sales.discount_categories(db, discount.id), category_choices=sales.category_choices(db),
                 audience=sales.discount_audience(db, discount.id), audience_rules=sales.AUDIENCE_RULES,
                 audience_choices=sales.audience_choices(db), windows=[(w, sales.describe_window(w)) for w in
@@ -384,21 +395,21 @@ def discount_save(request: Request, discount_id: int, form: FormData = Depends(p
 def discount_items_change(request: Request, discount_id: int, action: str, form: FormData = Depends(posted),
                           me: Account = Depends(require("coupon.manage")), db: Session = Depends(get_db)):
     discount = _discount(db, discount_id)
-    item_id = int_or_none(form.get("item_id"))
+    item_ids = _item_ids(form)
 
     def change():
-        item = db.get(Item, item_id) if item_id else None
-        if item is None:
-            raise ValidationError("Choose an item from the list.")
-        existing = db.get(DiscountItem, (discount.id, item.id))
-        if action == "add":
-            if existing is not None:
-                raise ValidationError("The discount already covers that.")
-            db.add(DiscountItem(discount_id=discount.id, item_id=item.id, mode="include"))
-        elif existing is not None:
-            db.delete(existing)
-        audit(db, me, f"discount.item_{'add' if action == 'add' else 'remove'}", "discount", discount.id,
-              after={"item": item.title})
+        found = [db.get(Item, i) for i in item_ids]
+        if not item_ids or None in found:
+            raise ValidationError("Tick the items to add." if action == "add" else "Choose an item from the list.")
+        for item in found:
+            existing = db.get(DiscountItem, (discount.id, item.id))
+            if action == "add":
+                if existing is None:
+                    db.add(DiscountItem(discount_id=discount.id, item_id=item.id, mode="include"))
+            elif existing is not None:
+                db.delete(existing)
+            audit(db, me, f"discount.item_{'add' if action == 'add' else 'remove'}", "discount", discount.id,
+                  after={"item": item.title})
         db.commit()
     if action not in ("add", "remove"):
         raise not_found("page")

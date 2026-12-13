@@ -21,7 +21,7 @@
 </form>
 {% if paged.rows %}
 <table class="table"><thead><tr><th>Class</th><th>From</th><th>Until</th>{% if kind == 'full' %}<th>For price</th>{% endif %}<th>In use</th></tr></thead><tbody>
-  {% for rule, it in paged.rows %}<tr><td><a href="/revenue/rules/{{ rule.id }}"><strong>{{ it.title }}</strong></a></td><td>{{ rule.valid_from|day }}</td>
+  {% for rule, it in paged.rows %}<tr><td><a href="/revenue/rules/{{ rule.id }}"><strong>{{ it.title if it else rule.name }}</strong></a>{% if not it %}<br><span class="muted small">For {{ group_sizes.get(rule.id, 0) }} classes</span>{% endif %}</td><td>{{ rule.valid_from|day }}</td>
     <td>{{ rule.valid_to|day if rule.valid_to else 'No end' }}</td>{% if kind == 'full' %}<td>{{ 'One price only' if rule.price_id else 'All prices' }}</td>{% endif %}<td>{{ 'Ended' if rule.valid_to and rule.valid_to < today else ('Yes' if rule.is_active else 'No') }}</td></tr>{% endfor %}
 </tbody></table>
 {{ ui.pager(paged) }}
@@ -38,5 +38,10 @@
   </div>
   <div class="actions"><button class="btn-primary" type="submit">Make the exception</button></div>
 </form>
+<div class="card stack">
+  <h2>An exception for several classes</h2>
+  <p class="hint">For example a guru's classes launched before a date: narrow the classes by main teacher and launch date, tick the ones it is for, and set what is different once for all of them.</p>
+  <p><a class="btn" href="/revenue/rules/group">Make an exception for several classes</a></p>
+</div>
 {% endif %}
 {% endblock %}

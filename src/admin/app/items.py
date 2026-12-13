@@ -876,14 +876,34 @@ def album_facts(db: Session, album_ids: list[int]) -> dict[int, tuple[int, int, 
 def sellable_items(db: Session, q: str = "", limit: int = 40) -> list[Item]:
     """Classes, albums, bundles (collections with a price) and products: the things an order line or
     coupon can point at."""
-    priced = select(Price.item_id).where(Price.is_active.is_(True))
-    stmt = (select(Item).outerjoin(Collection, Collection.item_id == Item.id)
-            .where(Item.deleted_at.is_(None),
-                   (Item.kind == "product") | Collection.kind.in_(("programme", "album"))
-                   | ((Collection.kind == "collection") & Item.id.in_(priced))))
+    stmt = _sellable().with_only_columns(Item)
     if q.strip():
         stmt = stmt.where(Item.title.like(f"%{q.strip()}%"))
     return list(db.execute(stmt.order_by(Item.title).limit(limit)).scalars())
+
+
+def _sellable():
+    """Removed (archived) items are left out (review, 2026-12-13): a class sold as parts stays archived
+    with the same title as its pack, and showed twice."""
+    priced = select(Price.item_id).where(Price.is_active.is_(True))
+    return (select(Item, Collection.kind).outerjoin(Collection, Collection.item_id == Item.id)
+            .where(Item.deleted_at.is_(None), Item.status != "archived",
+                   (Item.kind == "product") | Collection.kind.in_(("programme", "album"))
+                   | ((Collection.kind == "collection") & Item.id.in_(priced))))
+
+
+SELLABLE_GROUPS = (("programme", "Classes"), ("collection", "Bundles of classes"), ("album", "Music albums"),
+                   (None, "Products"))
+
+
+def sellable_groups(db: Session, leave_out: set[int] | frozenset = frozenset()) -> list[tuple[str, list[Item]]]:
+    """Every item a coupon can cover, grouped: classes, bundles, albums, products. Not cut short, so
+    nothing is missing from the list (review, 2026-12-13: Part I and Part II fell past the first 60)."""
+    found: dict[str | None, list[Item]] = {}
+    for item, kind in db.execute(_sellable().order_by(Item.title)).all():
+        if item.id not in leave_out:
+            found.setdefault(kind, []).append(item)
+    return [(name, found[kind]) for kind, name in SELLABLE_GROUPS if found.get(kind)]
 
 
 def product_of(db: Session, item_id: int) -> Product | None:

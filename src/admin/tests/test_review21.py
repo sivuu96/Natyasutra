@@ -71,12 +71,13 @@ def test_bought_is_the_other_side_of_never_bought_and_lists_show_their_totals(db
     assert shown("bought") | shown("never") == names
     assert "Bought something" in client.get("/customers").text
     assert '<h1>Customers <span class="count">3</span></h1>' in client.get("/customers").text
-    assert '<h1>Orders <span class="count">2</span></h1>' in client.get("/orders").text  # paid and refunded
+    assert '<h1>Orders <span class="count">3</span></h1>' in client.get("/orders").text  # All, the default (2026-12-13)
+    assert '<h1>Orders <span class="count">1</span></h1>' in client.get("/orders?status=paid").text
 
 
 def test_orders_have_five_statuses_and_closing_one_makes_it_not_paid(db, refs, admin, client):
     assert list(ORDER_STATUS) == ["initiated", "paid", "refunded", "failed", "abandoned"]
-    assert ORDER_STATUS["initiated"] == "Waiting for payment" and ORDER_STATUS["abandoned"] == "Not paid"
+    assert ORDER_STATUS["initiated"] == ORDER_STATUS["abandoned"] == "Unpaid"  # one unpaid kind (2026-12-13)
     cls = make_class(db, admin, "Odissi")
     customer = make_account(db, "late@example.com", "customer")
     waiting = _sale(db, customer, cls, "W-1", status="initiated")
@@ -87,7 +88,7 @@ def test_orders_have_five_statuses_and_closing_one_makes_it_not_paid(db, refs, a
     with pytest.raises(ValidationError):
         sales.cancel(db, closed, admin)  # already not paid
     page = client.get(f"/orders/{waiting.id}").text
-    assert "Close as not paid" in page and "Waiting for payment" in page
+    assert "Close as not paid" in page and "Unpaid" in page
     sales.cancel(db, waiting, admin)
     assert db.get(Order, waiting.id).status == "abandoned"
     log = db.execute(select(OrderStatusLog).where(OrderStatusLog.order_id == waiting.id)).scalar_one()
@@ -97,4 +98,4 @@ def test_orders_have_five_statuses_and_closing_one_makes_it_not_paid(db, refs, a
     assert "At the payment page" in client.get(f"/orders/{paid.id}").text
     listing = client.get("/orders").text
     assert "Started, not paid" not in listing and "Cancelled" not in listing
-    assert "Any not paid (waiting, failed or not paid)" in listing
+    assert "Any not paid" not in listing

@@ -15,7 +15,9 @@ Amounts are rounded to the paisa (or cent), half up. Rounding differences stay w
 Where the percentages come from (layers, 2026-12-11; rev_rate), as they stood on the
 day of the sale, most specific first:
   1. A class exception (a rule of kind 'exception'): only what differs for that class, such as its
-     marketing, or who is paid what share (co-teachers, a special agreement).
+     marketing, or who is paid what share (co-teachers, a special agreement). A group exception does the
+     same for several classes at once (for example a guru's classes launched before a date, ticked by
+     hand; 054). A class's own exception comes before a group's.
   2. The guru's own share (rev_rate with a contributor): for the class's main teacher.
   3. The site rates (rev_rate with no contributor): gateway, GST, marketing, TDS, and the standard
      guru share (40%). The platform's share is what is left after the payee shares.
@@ -42,8 +44,9 @@ Payouts:
     what is owed.
   - A person's shares count from their shares_from day, if one is set (Guru Dr Pali Chandra: from 1 April
     2022, as agreed). Shares before it are kept as history and are not owed.
-  - The person who requests a payout can't approve it (the database refuses that too). Paying needs
-    approval first. Cancelling a payout frees its lines to be paid again.
+  - A payment is recorded once it is made, with the day it was paid, which can be in the past: no request
+    or approval step (review, 2026-12-13: "we don't request, we pay"; 055). Cancelling a recorded
+    payment (a mistake) frees its lines to be paid again; the old site's payments can't be cancelled.
 """
 
 from __future__ import annotations
@@ -59,7 +62,7 @@ from sqlalchemy.orm import Session
 from app.content import ValidationError
 from app.models import (
     Account, BankAccount, Collection, Contributor, DeductionHead, DimRole, Item, ItemContributor, Order, OrderItem,
-    Payout, PayoutLine, Rate, RevenueEntry, RevenueLine, SplitRule, SplitRuleLine,
+    Payout, PayoutLine, Rate, RevenueEntry, RevenueLine, SplitRule, SplitRuleItem, SplitRuleLine,
 )
 from app.web import audit
 
@@ -264,16 +267,34 @@ def main_teacher_id(db: Session, item_id: int) -> int | None:
 def find_rule(db: Session, item_id: int, price_id: int | None, on: date) -> SplitRule | None:
     """The rule covering a sale: a class exception first, then an old site rule (one for the sale's price
     before one for any price)."""
-    stmt = select(SplitRule).where(
-        SplitRule.item_id == item_id, SplitRule.is_active.is_(True), SplitRule.valid_from <= on,
+    in_force = select(SplitRule).where(
+        SplitRule.is_active.is_(True), SplitRule.valid_from <= on,
         or_(SplitRule.valid_to.is_(None), SplitRule.valid_to >= on),
         or_(SplitRule.price_id.is_(None), SplitRule.price_id == price_id))
-    for kind in ("exception", "full"):
-        rule = db.execute(stmt.where(SplitRule.kind == kind).order_by(
+    in_group = SplitRule.id.in_(select(SplitRuleItem.rule_id).where(SplitRuleItem.item_id == item_id))
+    for kind, covers in (("exception", SplitRule.item_id == item_id), ("exception", in_group),
+                         ("full", SplitRule.item_id == item_id)):
+        rule = db.execute(in_force.where(SplitRule.kind == kind, covers).order_by(
             SplitRule.price_id.is_(None), SplitRule.valid_from.desc(), SplitRule.id.desc())).scalars().first()
         if rule is not None:
             return rule
     return None
+
+
+def rule_items(db: Session, rule: SplitRule) -> list[Item]:
+    """The classes a rule covers: its own class, or a group exception's classes (A to Z)."""
+    if rule.item_id is not None:
+        item = db.get(Item, rule.item_id)
+        return [item] if item else []
+    return list(db.execute(select(Item).join(SplitRuleItem, SplitRuleItem.item_id == Item.id)
+                           .where(SplitRuleItem.rule_id == rule.id).order_by(Item.title)).scalars())
+
+
+def rule_title(db: Session, rule: SplitRule) -> str:
+    if rule.item_id is None:
+        return rule.name or "Group exception"
+    item = db.get(Item, rule.item_id)
+    return item.title if item else "A class"
 
 
 def layered_parts(db: Session, item_id: int, on: date, exception: SplitRule | None = None) -> list[Part] | None:
@@ -420,6 +441,94 @@ def create_rule(db: Session, actor: Account, item_id: int | None, price_id: int 
     return rule
 
 
+def group_choices(db: Session, guru_id: int | None = None, launched_from: date | None = None,
+                  launched_before: date | None = None) -> list[tuple[Item, Contributor | None]]:
+    """Classes for a group exception, with their main teacher: live and draft classes (not removed or
+    deleted), narrowed by main teacher and launch date (the class's Published date). A class with no
+    launch date yet is left out when a date is given."""
+    teacher = (select(ItemContributor.item_id, func.min(ItemContributor.contributor_id).label("cid"))
+               .join(DimRole, DimRole.id == ItemContributor.role_id).where(DimRole.code == "primary")
+               .group_by(ItemContributor.item_id).subquery())
+    stmt = (select(Item, Contributor).join(Collection, Collection.item_id == Item.id)
+            .outerjoin(teacher, teacher.c.item_id == Item.id)
+            .outerjoin(Contributor, Contributor.id == teacher.c.cid)
+            .where(Collection.kind == "programme", Item.deleted_at.is_(None), Item.status != "archived"))
+    if guru_id:
+        stmt = stmt.where(teacher.c.cid == guru_id)
+    if launched_from:
+        stmt = stmt.where(Item.published_from >= datetime.combine(launched_from, datetime.min.time()))
+    if launched_before:
+        stmt = stmt.where(Item.published_from < datetime.combine(launched_before, datetime.min.time()))
+    return [tuple(r) for r in db.execute(stmt.order_by(Item.published_from.is_(None), Item.published_from,
+                                                       Item.title)).all()]
+
+
+def main_teachers(db: Session) -> list[Contributor]:
+    """Everyone who is the main teacher of a class, A to Z."""
+    return list(db.execute(select(Contributor).where(Contributor.id.in_(
+        select(ItemContributor.contributor_id).join(DimRole, DimRole.id == ItemContributor.role_id)
+        .join(Collection, Collection.item_id == ItemContributor.item_id)
+        .where(DimRole.code == "primary", Collection.kind == "programme")))
+        .order_by(Contributor.display_name)).scalars())
+
+
+def _class_ids(db: Session, item_ids: list[int]) -> list[int]:
+    ids = sorted(set(item_ids))
+    found = set(db.execute(select(Collection.item_id).where(Collection.item_id.in_(ids or [0]),
+                                                            Collection.kind == "programme")).scalars())
+    if not ids:
+        raise ValidationError("Tick the classes this exception is for.")
+    if found != set(ids):
+        raise ValidationError("Some of the ticked classes were not found. Reload the page and try again.")
+    return ids
+
+
+def create_group_rule(db: Session, actor: Account, name: str, item_ids: list[int], valid_from: date | None,
+                      valid_to: date | None) -> SplitRule:
+    """One exception for several classes (review, 2026-12-13), for example a guru's classes launched before
+    a date. Changing it changes it for all of them."""
+    name = (name or "").strip()
+    if not name:
+        raise ValidationError("Give the exception a name, for example “Guru's classes before April 2024”.")
+    ids = _class_ids(db, item_ids)
+    if valid_from is None:
+        raise ValidationError("Enter the date it starts.")
+    if valid_from < today():
+        raise ValidationError("An exception starts today or later. Sales before then keep what they were worked out with.")
+    if valid_to and valid_to < valid_from:
+        raise ValidationError("The end date must be on or after the start date.")
+    rule = SplitRule(item_id=None, name=name[:160], kind="exception", valid_from=valid_from, valid_to=valid_to,
+                     is_active=True, created_by=actor.id, created_at=datetime.utcnow())
+    db.add(rule)
+    db.flush()
+    for item_id in ids:
+        db.add(SplitRuleItem(rule_id=rule.id, item_id=item_id))
+    audit(db, actor, "split_rule.create", "split_rule", rule.id,
+          after={"name": rule.name, "classes": ids, "kind": "exception", "from": valid_from, "to": valid_to})
+    db.commit()
+    return rule
+
+
+def set_group_items(db: Session, actor: Account, rule: SplitRule, item_ids: list[int], name: str | None = None) -> None:
+    """Which classes a group exception covers, and its name. A class taken out is split by the rates (or its
+    own exception) from its next sale; sales already worked out keep what they used."""
+    if rule.kind != "exception" or rule.item_id is not None:
+        raise ValidationError("Only a group exception has a list of classes.")
+    ids = _class_ids(db, item_ids)
+    before = [i.id for i in rule_items(db, rule)]
+    for link in db.execute(select(SplitRuleItem).where(SplitRuleItem.rule_id == rule.id)).scalars().all():
+        if link.item_id not in ids:
+            db.delete(link)
+    for item_id in ids:
+        if item_id not in before:
+            db.add(SplitRuleItem(rule_id=rule.id, item_id=item_id))
+    if (name or "").strip():
+        rule.name = name.strip()[:160]
+    audit(db, actor, "split_rule.classes", "split_rule", rule.id, before={"classes": before},
+          after={"classes": ids, "name": rule.name})
+    db.commit()
+
+
 def copy_rule(db: Session, actor: Account, rule: SplitRule, valid_from: date | None) -> SplitRule:
     """Close this exception the day before valid_from and start a copy of it on valid_from."""
     if rule.kind != "exception":
@@ -428,11 +537,14 @@ def copy_rule(db: Session, actor: Account, rule: SplitRule, valid_from: date | N
         raise ValidationError("The new version must start after this one starts.")
     if valid_from < today():
         raise ValidationError("A change starts today or later. Sales before then keep what they were worked out with.")
-    new = SplitRule(item_id=rule.item_id, price_id=rule.price_id, kind="exception", valid_from=valid_from,
-                    valid_to=rule.valid_to, is_active=True, created_by=actor.id, created_at=datetime.utcnow())
+    new = SplitRule(item_id=rule.item_id, name=rule.name, price_id=rule.price_id, kind="exception",
+                    valid_from=valid_from, valid_to=rule.valid_to, is_active=True, created_by=actor.id,
+                    created_at=datetime.utcnow())
     rule.valid_to = valid_from - timedelta(days=1)
     db.add(new)
     db.flush()
+    for link in db.execute(select(SplitRuleItem).where(SplitRuleItem.rule_id == rule.id)).scalars().all():
+        db.add(SplitRuleItem(rule_id=new.id, item_id=link.item_id))
     for line, _, _ in rule_lines(db, rule.id):
         db.add(SplitRuleLine(rule_id=new.id, head_id=line.head_id, contributor_id=line.contributor_id,
                              percent=line.percent, is_active=True))
@@ -490,15 +602,27 @@ def set_rule_dates(db: Session, actor: Account, rule: SplitRule, valid_to: date 
 
 def exception_parts(db: Session, rule: SplitRule) -> list[Part] | None:
     """How a sale would be split under this exception, on the later of its start and today."""
-    return layered_parts(db, rule.item_id, max(rule.valid_from, today()), rule)
+    covered = rule_items(db, rule)
+    if not covered:
+        return None
+    # a group's example uses its first class (the shares listed are the same for all of them)
+    return layered_parts(db, covered[0].id, max(rule.valid_from, today()), rule)
 
 
 def check_exception(db: Session, rule: SplitRule) -> list[str]:
     lines = rule_lines(db, rule.id)
     problems = []
-    if not any(h.is_payee_line for _, h, _ in lines) and main_teacher_id(db, rule.item_id) is None:
-        problems.append("The class has no main teacher, so nobody is paid. Add who is paid what share, or set the "
-                        "main teacher on the class.")
+    if not any(h.is_payee_line for _, h, _ in lines):
+        without = [i.title for i in rule_items(db, rule) if main_teacher_id(db, i.id) is None]
+        if without and rule.item_id is not None:
+            problems.append("The class has no main teacher, so nobody is paid. Add who is paid what share, or set "
+                            "the main teacher on the class.")
+        elif without:
+            problems.append(f"{len(without)} of its classes have no main teacher, so nobody is paid for them: "
+                            f"{', '.join(without[:5])}{' and more' if len(without) > 5 else ''}. Add who is paid "
+                            "what share, or set the main teacher on those classes.")
+    if rule.item_id is None and not rule_items(db, rule):
+        problems.append("It covers no classes yet. Choose its classes.")
     if not site_rates(db, max(rule.valid_from, today())):
         problems.append("There are no site rates yet. Set them under Money > Rates.")
     return problems
@@ -624,6 +748,73 @@ def entries_query(contributor_id: int | None = None, item_id: int | None = None,
         from datetime import timedelta
         stmt = stmt.where(Order.created_at < datetime.combine(date_to + timedelta(days=1), datetime.min.time()))
     return stmt.order_by(Order.created_at.desc(), RevenueEntry.id.desc())
+
+
+# ---------- one person's sales as a whole (review, 2026-12-13) ----------
+
+# fixed colours by what a slice is, never by its size (dataviz palette, categorical order)
+WHEEL_COLOURS = {"own": "#257de0", "tds": "#f47230", "others": "#00b894", "platform": "#f2a600"}
+WHEEL_TOP_COLOURS = ("#ee7fac", "#008a17", "#6a4ce2", "#ec4647")
+
+
+def person_wheel(db: Session, contributor_id: int, date_from: date | None = None,
+                 date_to: date | None = None) -> list[dict]:
+    """How the sales of a person's classes were split, all added up, one wheel per currency: what came off
+    the top (gateway, GST, marketing), their share after TDS, the TDS kept, other gurus' and artists'
+    shares, and the platform's share. For a bundle, only the part of the sale for their class counts.
+    Reversed (refunded) sales are left out. The slices add up to the total."""
+    entries = entries_query(contributor_id, None, date_from, date_to).where(RevenueEntry.status == "calculated")
+    entry_ids = select(entries.with_only_columns(RevenueEntry.id).order_by(None).subquery().c.id)
+    rows = db.execute(select(RevenueLine, RevenueEntry.currency, DeductionHead)
+                      .join(RevenueEntry, RevenueEntry.id == RevenueLine.entry_id)
+                      .join(DeductionHead, DeductionHead.id == RevenueLine.head_id)
+                      .where(RevenueLine.entry_id.in_(entry_ids))).all()
+    # a sale's lines, per class in it (a bundle sale has lines for each of its classes)
+    slices: dict[tuple[int, int | None], list] = defaultdict(list)
+    for line, currency, head in rows:
+        slices[(line.entry_id, line.item_id)].append((line, currency, head))
+    wheels: dict[str, dict] = {}
+    for lines in slices.values():
+        if not any(line.contributor_id == contributor_id and head.is_payee_line for line, _, head in lines):
+            continue
+        currency = lines[0][1]
+        wheel = wheels.setdefault(currency, {"currency": currency, "sales": set(), "total": Decimal(0),
+                                             "top": {}, "own": Decimal(0), "tds": Decimal(0),
+                                             "others": Decimal(0), "platform": Decimal(0)})
+        wheel["sales"].add(lines[0][0].entry_id)
+        for line, _, head in lines:
+            amount = Decimal(line.amount or 0)
+            if head.stage == "from_share":
+                if line.contributor_id in (None, contributor_id):
+                    # kept back from their share: it is still part of the share's slice, shown apart
+                    wheel["tds"] += amount
+                    wheel["own"] -= amount
+                continue
+            wheel["total"] += amount
+            if head.stage == "off_the_top":
+                wheel["top"][head] = wheel["top"].get(head, Decimal(0)) + amount
+            elif head.is_payee_line and line.contributor_id == contributor_id:
+                wheel["own"] += amount
+            elif head.is_payee_line:
+                wheel["others"] += amount
+            else:
+                wheel["platform"] += amount
+    result = []
+    for currency in sorted(wheels):
+        wheel = wheels[currency]
+        tops = sorted(wheel["top"].items(), key=lambda pair: (pair[0].sort_order or 0, pair[0].id))
+        parts = [("Their share, after TDS", wheel["own"], WHEEL_COLOURS["own"]),
+                 ("TDS kept from their share", wheel["tds"], WHEEL_COLOURS["tds"]),
+                 ("Other gurus' and artists' shares", wheel["others"], WHEEL_COLOURS["others"]),
+                 ("The platform's share", wheel["platform"], WHEEL_COLOURS["platform"])]
+        parts += [(head.title, amount, WHEEL_TOP_COLOURS[n % len(WHEEL_TOP_COLOURS)])
+                  for n, (head, amount) in enumerate(tops)]
+        total = wheel["total"]
+        result.append({"currency": currency, "total": total, "sales": len(wheel["sales"]),
+                       "slices": [{"label": label, "amount": amount, "colour": colour,
+                                   "percent": (amount * 100 / total) if total else Decimal(0)}
+                                  for label, amount, colour in parts if amount > 0]})
+    return result
 
 
 # ---------- what each contributor is owed ----------
@@ -787,8 +978,19 @@ def default_bank(db: Session, contributor_id: int) -> BankAccount | None:
                       .order_by(BankAccount.is_verified.desc(), BankAccount.id.desc())).scalars().first()
 
 
-def request_payout(db: Session, actor: Account, contributor_id: int, currency: str, line_ids: list[int],
-                   remarks: str | None, year: int | None = None) -> Payout:
+def _paid_day(paid_on: date | None) -> date:
+    if paid_on is None:
+        raise ValidationError("Enter the day it was paid.")
+    if paid_on > today():
+        raise ValidationError("The day it was paid can't be in the future. Record a payment once it is made.")
+    return paid_on
+
+
+def record_payment(db: Session, actor: Account, contributor_id: int, currency: str, line_ids: list[int],
+                   remarks: str | None, year: int | None = None, paid_on: date | None = None,
+                   reference: str | None = None) -> Payout:
+    """A payment made to a guru or artist for the ticked sales, recorded as paid on the day given."""
+    paid_on = _paid_day(paid_on)
     person = db.get(Contributor, contributor_id)
     if person is not None and person.is_in_house:
         raise ValidationError("This is the platform's own production credit (in-house); it is never paid.")
@@ -805,23 +1007,24 @@ def request_payout(db: Session, actor: Account, contributor_id: int, currency: s
     bank = default_bank(db, contributor_id)
     period = fy_range(year) if year is not None else (None, None)
     payout = Payout(contributor_id=contributor_id, bank_account_id=bank.id if bank else None, kind="sales_share",
-                    period_from=period[0], period_to=period[1],
-                    amount=amount, currency=currency, status="requested", requested_by=actor.id,
+                    period_from=period[0], period_to=period[1], amount=amount, currency=currency, status="paid",
+                    requested_by=actor.id, paid_on=paid_on, payment_reference=(reference or "").strip()[:100] or None,
                     remarks=(remarks or "").strip()[:500] or None, created_at=datetime.utcnow())
     db.add(payout)
     db.flush()
     for share in chosen:
         # a cancelled payout's lines are deleted on cancel, so the unique key is free again
         db.add(PayoutLine(payout_id=payout.id, revenue_line_id=share["line"].id, amount=share["net"]))
-    audit(db, actor, "payout.request", "payout", payout.id,
+    audit(db, actor, "payout.record", "payout", payout.id,
           after={"contributor_id": contributor_id, "amount": amount, "currency": currency, "sales": len(chosen),
-                 "year": fy_label(year) if year is not None else None})
+                 "year": fy_label(year) if year is not None else None, "paid_on": paid_on})
     db.commit()
     return payout
 
 
-def request_project_fee(db: Session, actor: Account, contributor_id: int | None, project_id: int | None,
-                        amount: Decimal | None, currency: str, remarks: str | None) -> Payout:
+def record_project_fee(db: Session, actor: Account, contributor_id: int | None, project_id: int | None,
+                       amount: Decimal | None, currency: str, remarks: str | None, paid_on: date | None = None,
+                       reference: str | None = None) -> Payout:
     if not contributor_id or db.get(Contributor, contributor_id) is None:
         raise ValidationError("Choose who is being paid.")
     # the project is optional (review, 2026-12-13): "What it is for" says what the fee was for
@@ -832,43 +1035,38 @@ def request_project_fee(db: Session, actor: Account, contributor_id: int | None,
         raise ValidationError("Enter the fee, more than zero.")
     if not (remarks or "").strip():
         raise ValidationError("Say what the fee is for, for the record.")
+    paid_on = _paid_day(paid_on)
     bank = default_bank(db, contributor_id)
     payout = Payout(contributor_id=contributor_id, bank_account_id=bank.id if bank else None, kind="project_fee",
-                    project_item_id=project.item_id if project else None, amount=amount, currency=currency, status="requested",
-                    requested_by=actor.id, remarks=remarks.strip()[:500], created_at=datetime.utcnow())
+                    project_item_id=project.item_id if project else None, amount=amount, currency=currency, status="paid",
+                    requested_by=actor.id, paid_on=paid_on, payment_reference=(reference or "").strip()[:100] or None,
+                    remarks=remarks.strip()[:500], created_at=datetime.utcnow())
     db.add(payout)
     db.flush()
     db.add(PayoutLine(payout_id=payout.id, revenue_line_id=None, amount=amount))
-    audit(db, actor, "payout.request_project_fee", "payout", payout.id,
-          after={"contributor_id": contributor_id, "project": project_id, "amount": amount, "currency": currency})
+    audit(db, actor, "payout.record_project_fee", "payout", payout.id,
+          after={"contributor_id": contributor_id, "project": project_id, "amount": amount, "currency": currency,
+                 "paid_on": paid_on})
     db.commit()
     return payout
 
 
-def approve(db: Session, actor: Account, payout: Payout) -> None:
-    if payout.status != "requested":
-        raise ValidationError("Only a payout waiting for approval can be approved.")
-    if payout.requested_by == actor.id:
-        raise ValidationError("You requested this payout, so someone else must approve it.")
-    payout.status, payout.approved_by, payout.approved_at = "approved", actor.id, datetime.utcnow()
-    audit(db, actor, "payout.approve", "payout", payout.id)
-    db.commit()
-
-
 def mark_paid(db: Session, actor: Account, payout: Payout, paid_on: date | None, reference: str | None) -> None:
-    if payout.status != "approved":
-        raise ValidationError("A payout must be approved before it is paid.")
-    if not (reference or "").strip():
-        raise ValidationError("Enter the bank's payment reference.")
-    payout.status, payout.paid_on = "paid", paid_on or datetime.utcnow().date()
-    payout.payment_reference = reference.strip()[:100]
+    """A payout requested before payments were simply recorded (055): record that it was paid."""
+    if payout.status not in ("requested", "approved"):
+        raise ValidationError("This payment is recorded already.")
+    payout.status, payout.paid_on = "paid", _paid_day(paid_on)
+    payout.payment_reference = (reference or "").strip()[:100] or None
     audit(db, actor, "payout.paid", "payout", payout.id, after={"paid_on": payout.paid_on, "reference": reference})
     db.commit()
 
 
 def cancel(db: Session, actor: Account, payout: Payout, reason: str | None) -> None:
-    if payout.status not in ("requested", "approved"):
-        raise ValidationError("A paid or cancelled payout can't be cancelled.")
+    """Take back a payment recorded by mistake. Its sales can then be paid again."""
+    if payout.status == "cancelled":
+        raise ValidationError("This payment is cancelled already.")
+    if payout.legacy_id is not None:
+        raise ValidationError("This payment was made through the old site. It is kept as it was.")
     if not (reason or "").strip():
         raise ValidationError("Say why the payout is cancelled.")
     payout.status = "cancelled"
@@ -901,15 +1099,17 @@ def payouts_query(status: str = "", contributor_id: int | None = None):
 
 
 def rules_query(item_id: int | None = None, active: str = "1", kind: str = "exception"):
-    stmt = select(SplitRule, Item).join(Item, Item.id == SplitRule.item_id)
+    """(rule, its class) rows; a group exception has no class of its own (None), and shows its name."""
+    stmt = select(SplitRule, Item).outerjoin(Item, Item.id == SplitRule.item_id)
     if kind in ("exception", "full"):
         stmt = stmt.where(SplitRule.kind == kind)
     if item_id:
-        stmt = stmt.where(SplitRule.item_id == item_id)
+        stmt = stmt.where(or_(SplitRule.item_id == item_id, SplitRule.id.in_(
+            select(SplitRuleItem.rule_id).where(SplitRuleItem.item_id == item_id))))
     if active == "1":
         today_ = today()
         stmt = stmt.where(SplitRule.is_active.is_(True), or_(SplitRule.valid_to.is_(None), SplitRule.valid_to >= today_))
-    return stmt.order_by(Item.title, SplitRule.valid_from.desc())
+    return stmt.order_by(func.coalesce(Item.title, SplitRule.name), SplitRule.valid_from.desc())
 
 
 def no_rule_items(db: Session) -> list[Item]:

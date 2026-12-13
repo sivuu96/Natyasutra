@@ -167,12 +167,12 @@ def test_one_review_per_person_a_new_one_replaces_theirs(db, refs, boss, heads):
     assert db.query(RatingReview).count() == 1
     with pytest.raises(ValidationError, match="1 to 5"):
         community.save_review(db, fan, item, 6, "")
-    # bringing back a hidden one while another is shown is refused
-    community.moderate(db, boss, first.id, "hide")
-    newer = community.save_review(db, fan, item, 3, "Third try")
-    assert newer.id != first.id
-    with pytest.raises(ValidationError, match="hide that one first"):
-        community.moderate(db, boss, first.id, "restore")
+    # there is no Hide any more (review, 2026-12-13): Reject takes a shown review off the site
+    community.moderate(db, boss, first.id, "approve")
+    community.moderate(db, boss, first.id, "reject")
+    assert db.get(RatingReview, first.id).moderation_status == "rejected"
+    with pytest.raises(ValidationError, match="Unknown action"):
+        community.moderate(db, boss, first.id, "hide")
 
 
 # ---------- times in India time (2026-12-12) ----------

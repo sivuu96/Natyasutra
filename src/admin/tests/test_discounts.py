@@ -34,7 +34,7 @@ def test_a_discount_page_shows_its_code_and_items(db, world):
     code = db.execute(select(DiscountCode.code).where(DiscountCode.discount_id == discount.id)).scalar_one()
     page = client.get(f"/discounts/{discount.id}")
     assert page.status_code == 200
-    assert code in page.text and "Diwali 25 percent" in page.text
+    assert f"<h1>{code}</h1>" in page.text  # known by its code (2026-12-13)
 
 
 def test_an_item_can_be_added_to_and_removed_from_a_discount(db, world):

@@ -53,13 +53,13 @@ PERMISSIONS: dict[str, tuple[str, bool]] = {
     "refund.create": ("Refund an order", True),
     # money
     "payout.view": ("See revenue and payouts", False),
-    "payout.request": ("Request a payout", False),
-    "payout.approve": ("Approve and pay a payout. Not your own", True),
+    # payments are recorded once made, with no request or approval (review, 2026-12-13); payout.request is gone
+    "payout.approve": ("Record payments to gurus and artists", True),
     "revenue.manage": ("Change deduction heads, revenue rates, shares and class exceptions", True),
     # community
     "feedback.view": ("Read reviews and feedback", False),
     "feedback.respond": ("Approve reviews and reply to feedback", False),
-    "feedback.hide": ("Reject or hide a review, close feedback", False),
+    "feedback.hide": ("Reject a review, close feedback", False),
     # insights, site, settings
     "report.view": ("See reports", False),
     "report.export": ("Export reports", False),

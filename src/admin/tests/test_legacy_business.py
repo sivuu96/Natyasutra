@@ -36,17 +36,23 @@ def _order(db, world, number: str, status: str, hours_ago: float = 0) -> Order:
 
 # ---------- unpaid checkouts ----------
 
-def test_the_orders_list_shows_paid_and_refunded_unless_asked(db, world):
+def test_the_orders_list_has_all_paid_unpaid_refunded_and_failed_tabs(db, world):
+    """Review, 2026-12-13: All (the default), Paid, Unpaid (a checkout never completed), Refunded, Payment failed."""
     _order(db, world, "OLD-ABANDONED", "abandoned", 500)
     _order(db, world, "OLD-FAILED", "failed", 500)
+    _order(db, world, "WEB-OPEN", "initiated", 1)
     sign_in("sudheesh@invis.in")
-    default = client.get("/orders").text
-    assert world["order"].order_number in default
-    assert "OLD-ABANDONED" not in default and "OLD-FAILED" not in default
-    every = client.get("/orders?status=any").text
-    assert "OLD-ABANDONED" in every and "OLD-FAILED" in every
-    assert "OLD-ABANDONED" in client.get("/orders?status=unpaid").text
-    assert "Not paid" in client.get("/orders?status=abandoned").text
+    every = client.get("/orders").text
+    assert all(n in every for n in (world["order"].order_number, "OLD-ABANDONED", "OLD-FAILED", "WEB-OPEN"))
+    for tab in ("All", "Paid", "Unpaid", "Refunded", "Payment failed"):
+        assert f">{tab} <span class=\"count\">" in every
+    paid = client.get("/orders?status=paid").text
+    assert world["order"].order_number in paid and "OLD-ABANDONED" not in paid
+    unpaid = client.get("/orders?status=unpaid").text
+    assert "OLD-ABANDONED" in unpaid and "WEB-OPEN" in unpaid and "OLD-FAILED" not in unpaid
+    failed = client.get("/orders?status=failed").text
+    assert "OLD-FAILED" in failed and "OLD-ABANDONED" not in failed
+    assert "OLD-ABANDONED" in client.get("/orders?status=nonsense").text  # an unknown tab is All
     # an order number is found whatever its status
     assert "OLD-FAILED" in client.get("/orders?q=OLD-FAILED").text
 
@@ -75,11 +81,12 @@ def test_the_time_limit_is_a_setting(db, world):
     token = csrf_from(client.get("/settings/lists").text)
     client.post("/settings/checkout-hours", data={"csrf_token": token, "hours": "2"})
     assert sales.checkout_hours(db) == 2
-    page = client.get("/orders").text
-    assert "Close them as abandoned" in page
-    token = csrf_from(page)
-    client.post("/orders/close-abandoned", data={"csrf_token": token})
+    client.get("/orders")  # the list closes checkouts past the limit itself (2026-12-13)
+    db.expire_all()
     assert db.execute(select(Order.status).where(Order.order_number == "WEB-3H")).scalar_one() == "abandoned"
+    log = db.execute(select(OrderStatusLog).join(Order, Order.id == OrderStatusLog.order_id)
+                     .where(Order.order_number == "WEB-3H")).scalars().one()
+    assert log.actor_id is None  # done by the site, not an admin
 
 
 # ---------- what a guru is owed ----------
@@ -107,7 +114,7 @@ def test_fees_are_not_taken_from_the_share_of_sales(db, world):
     db.add(PayoutLine(payout_id=fee.id, revenue_line_id=None, amount=Decimal("10000")))
     db.commit()
     balance = _owed(db, world)
-    assert balance["paid"] == 0 and balance["waiting"] == Decimal("664.20")
+    assert balance["paid"] == Decimal("664.20") and balance["waiting"] == 0
     sign_in("sudheesh@invis.in")
     assert "Workshop fee" in client.get("/payouts?status=").text
 
@@ -149,10 +156,11 @@ def test_a_payout_for_a_financial_year_pays_that_years_sales(db, world):
     assert [y for y, _ in revenue.unpaid_years(db, world["guru"], "INR")] == [2024]
     with pytest.raises(ValidationError):
         line_ids = [s["line"].id for s in revenue.unpaid_shares(db, world["guru"], "INR")]
-        revenue.request_payout(db, world["admin"], world["guru"], "INR", line_ids, None, 2025)
+        revenue.record_payment(db, world["admin"], world["guru"], "INR", line_ids, None, 2025, date(2026, 4, 10))
     db.rollback()
     shares = revenue.unpaid_shares(db, world["guru"], "INR", 2024)
-    payout = revenue.request_payout(db, world["admin"], world["guru"], "INR", [s["line"].id for s in shares], None, 2024)
+    payout = revenue.record_payment(db, world["admin"], world["guru"], "INR", [s["line"].id for s in shares], None, 2024,
+                                    date(2025, 5, 2))
     assert (payout.period_from, payout.period_to) == (date(2024, 4, 1), date(2025, 3, 31))
     sign_in("sudheesh@invis.in")
     assert "Financial year 2024–25" not in client.get(f"/payouts/new?person={world['guru']}").text  # all paid now

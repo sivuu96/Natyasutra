@@ -162,21 +162,24 @@ def test_the_card_names_lessons_in_no_part_and_free_videos_apart(db, boss, cours
     assert "1 free YouTube video" in page
 
 
-def test_discounts_that_have_not_ended_move_to_the_pack_and_ended_ones_stay(db, boss, course, boss_client):
-    from app.models import Discount, DiscountItem
+def test_every_discount_moves_to_the_pack_ended_ones_too(db, boss, course, boss_client):
+    """Review, 2026-12-13: a clean substitution; before, ended discounts stayed on the removed class."""
+    from app.models import Discount, DiscountAudience, DiscountItem
     whole = course["whole"]
     old = Discount(name="Special Offer 2023", status="active", valid_from=datetime(2023, 5, 18),
                    valid_to=datetime(2023, 6, 30), value_percent=10)
     running = Discount(name="Festival Offer", status="active", valid_from=datetime(2026, 1, 1), value_percent=10)
     db.add_all([old, running])
     db.flush()
-    db.add_all([DiscountItem(discount_id=old.id, item_id=whole.id), DiscountItem(discount_id=running.id, item_id=whole.id)])
+    db.add_all([DiscountItem(discount_id=old.id, item_id=whole.id), DiscountItem(discount_id=running.id, item_id=whole.id),
+                DiscountAudience(discount_id=running.id, rule="has_purchased_item", item_id=whole.id)])
     db.commit()
     page = boss_client.get(f"/classes/{whole.id}?tab=more").text
-    assert "move to the pack: Festival Offer" in page and "Special Offer 2023" not in page
+    assert "move to the pack, ended ones too: Festival Offer, Special Offer 2023" in page
     bundle, _ = bundles.sell_as_parts(db, boss, whole, [course["p1"].id, course["p2"].id])
     links = dict(db.execute(select(DiscountItem.discount_id, DiscountItem.item_id)).all())
-    assert links == {old.id: whole.id, running.id: bundle.id}
+    assert links == {old.id: bundle.id, running.id: bundle.id}
+    assert db.execute(select(DiscountAudience.item_id)).scalar_one() == bundle.id
 
 
 def test_the_script_gives_part_two_the_lesson_video_the_whole_class_plays(db, refs, boss, course):

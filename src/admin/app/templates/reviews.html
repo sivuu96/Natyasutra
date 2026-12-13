@@ -4,7 +4,7 @@
 {% block content %}
 <div class="heading-row"><div><h1>Reviews</h1><p class="lead">Ratings and reviews from customers. A review shows on the site only after it is approved.</p></div></div>
 <nav class="segmented" aria-label="Show">
-  {% for k, v in [('pending', 'Waiting'), ('approved', 'Shown on the site'), ('rejected', 'Rejected'), ('hidden', 'Hidden')] %}
+  {% for k, v in [('pending', 'Waiting'), ('approved', 'Shown on the site'), ('rejected', 'Rejected')] %}
   <a href="/reviews?state={{ k }}" class="{{ 'current' if state == k }}">{{ v }}{% if counts.get(k) %} ({{ counts[k] }}){% endif %}</a>
   {% endfor %}
 </nav>
@@ -23,8 +23,7 @@
     <td class="nowrap">
       {% if state in ('pending', 'rejected') and 'feedback.respond' in perms %}{{ ui.post_button('/reviews/' ~ r.id ~ '/approve', 'Approve', 'btn-primary', '', {'back': back}) }}{% endif %}
       {% if state == 'pending' and 'feedback.hide' in perms %}{{ ui.post_button('/reviews/' ~ r.id ~ '/reject', 'Reject', 'btn-danger', '', {'back': back}) }}{% endif %}
-      {% if state == 'approved' and 'feedback.hide' in perms %}{{ ui.post_button('/reviews/' ~ r.id ~ '/hide', 'Hide', 'btn-danger', 'Hide this review from the site?', {'back': back}) }}{% endif %}
-      {% if state == 'hidden' and 'feedback.respond' in perms %}{{ ui.post_button('/reviews/' ~ r.id ~ '/restore', 'Bring back', 'btn', '', {'back': back}) }}{% endif %}
+      {% if state == 'approved' and 'feedback.hide' in perms %}{{ ui.post_button('/reviews/' ~ r.id ~ '/reject', 'Reject', 'btn-danger', 'Take this review off the site?', {'back': back}) }}{% endif %}
     </td></tr>
   {% endfor %}
 </tbody></table>

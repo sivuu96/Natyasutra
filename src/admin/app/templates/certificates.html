@@ -2,13 +2,15 @@
 {% import "_ui.html" as ui with context %}
 {% block title %}Certificates{% endblock %}
 {% block content %}
-<h1>Certificates</h1>
-<p class="lead">Certificates customers downloaded, and the name printed on each.</p>
-{{ ui.search_form(q, 'Email or name on the certificate') }}
+<h1>Certificates <span class="count">{{ "{:,}".format(paged.total) }}</span></h1>
+<p class="lead">One certificate per customer and class, with the name printed on it. A customer can download theirs again; the count says how many times.</p>
+<p class="hint">For the old site's certificates the class is known only where the customer bought one class; the others say "Not recorded".</p>
+{{ ui.search_form(q, 'Email, name on the certificate or class') }}
 {% if paged.rows %}
-<table class="table"><thead><tr><th>Date</th><th>Customer</th><th>Name printed</th><th>Order</th></tr></thead><tbody>
-  {% for c, acct, o in paged.rows %}<tr><td>{{ c.downloaded_at|at_day }}</td><td><a href="/customers/{{ acct.id }}">{{ acct.email }}</a></td><td>{{ c.name_on_certificate }}</td>
-    <td>{% if o %}<a href="/orders/{{ o.id }}">{{ o.order_number }}</a>{% else %}—{% endif %}</td></tr>{% endfor %}
+<table class="table"><thead><tr><th>Last downloaded</th><th>Customer</th><th>Name printed</th><th>Class</th><th class="num">Downloads</th></tr></thead><tbody>
+  {% for acct, it, printed, times, last in paged.rows %}<tr><td>{{ last|at_day }}</td><td><a href="/customers/{{ acct.id }}">{{ acct.email }}</a></td><td>{{ printed }}</td>
+    <td>{% if it %}<a href="{{ urls.get(it.id, '#') }}">{{ it.title }}</a>{% if it.deleted_at %} (deleted){% endif %}{% else %}<span class="muted">Not recorded</span>{% endif %}</td>
+    <td class="num">{{ times }}</td></tr>{% endfor %}
 </tbody></table>
 {{ ui.pager(paged) }}
 {% else %}{{ ui.empty('No certificates yet.') }}{% endif %}

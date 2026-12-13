@@ -44,10 +44,10 @@ def test_rule_problems_are_explained(db, world):
     assert any("60" in p and "not given to anyone" in p for p in problems)
 
 
-def test_balance_is_net_of_tds_and_waits_in_the_payout(db, world):
+def test_balance_is_net_of_tds_and_counts_the_payment(db, world):
     balance = next(b for b in revenue.balances(db) if b["contributor_id"] == world["guru"])
     assert balance["earned"] == Decimal("664.20")
-    assert balance["waiting"] == Decimal("664.20") and balance["owed"] == 0
+    assert balance["paid"] == Decimal("664.20") and balance["waiting"] == 0 and balance["owed"] == 0
 
 
 def test_two_shares_for_one_person_in_one_sale_are_both_owed(db, world):
@@ -68,17 +68,24 @@ def test_two_shares_for_one_person_in_one_sale_are_both_owed(db, world):
 
 # ---------- payouts ----------
 
-def test_requester_cannot_approve_and_paying_needs_approval(db, world):
+def test_a_payment_is_recorded_as_paid_on_its_day_with_no_approval(db, world):
+    """Review, 2026-12-13: "we don't request, we pay". A payment is recorded once made, on any past day."""
     payout = world["payout"]
-    with pytest.raises(ValidationError):
-        revenue.approve(db, world["admin"], payout)
-    with pytest.raises(ValidationError):
-        revenue.mark_paid(db, world["boss"], payout, None, "REF")
-    revenue.approve(db, world["boss"], payout)
-    revenue.mark_paid(db, world["boss"], payout, date.today(), "NEFT-1")
-    assert payout.status == "paid"
+    assert payout.status == "paid" and payout.paid_on == revenue.today() and payout.approved_by is None
+    revenue.cancel(db, world["boss"], payout, "Redo")
+    shares = revenue.unpaid_shares(db, world["guru"], "INR")
+    with pytest.raises(ValidationError):  # not in the future
+        revenue.record_payment(db, world["admin"], world["guru"], "INR", [s["line"].id for s in shares], None,
+                               paid_on=revenue.today() + timedelta(days=1))
+    db.rollback()
+    with pytest.raises(ValidationError):  # the day is needed
+        revenue.record_payment(db, world["admin"], world["guru"], "INR", [s["line"].id for s in shares], None)
+    db.rollback()
+    old = revenue.record_payment(db, world["admin"], world["guru"], "INR", [s["line"].id for s in shares], None,
+                                 paid_on=date(2025, 3, 20))
+    assert old.status == "paid" and old.paid_on == date(2025, 3, 20) and old.payment_reference is None
     balance = next(b for b in revenue.balances(db) if b["contributor_id"] == world["guru"])
-    assert balance["paid"] == Decimal("664.20")
+    assert balance["paid"] == Decimal("664.20") and balance["owed"] == 0
 
 
 def test_cancelling_a_payout_frees_its_sales(db, world):
@@ -190,7 +197,7 @@ def test_sensitive_change_after_ten_minutes_asks_to_confirm(db, world, monkeypat
     token = csrf_from(client.get(f"/payouts/{world['payout'].id}").text)
     real = time.time
     monkeypatch.setattr(time, "time", lambda: real() + 11 * 60)
-    response = client.post(f"/payouts/{world['payout'].id}/approve", data={"csrf_token": token},
+    response = client.post(f"/payouts/{world['payout'].id}/cancel", data={"csrf_token": token, "reason": "Typo"},
                            headers={"referer": f"http://testserver/payouts/{world['payout'].id}"},
                            follow_redirects=False)
     assert response.status_code == 303 and response.headers["location"].startswith("/confirm?next=")
@@ -202,10 +209,11 @@ def test_sensitive_change_after_ten_minutes_asks_to_confirm(db, world, monkeypat
     done = client.post("/confirm", data={"csrf_token": csrf_from(page), "pin": pin,
                                          "next": f"/payouts/{world['payout'].id}"}, follow_redirects=False)
     assert done.headers["location"] == f"/payouts/{world['payout'].id}"
-    again = client.post(f"/payouts/{world['payout'].id}/approve", data={"csrf_token": token}, follow_redirects=False)
+    again = client.post(f"/payouts/{world['payout'].id}/cancel", data={"csrf_token": token, "reason": "Typo"},
+                        follow_redirects=False)
     assert again.status_code == 303 and again.headers["location"] == f"/payouts/{world['payout'].id}"
     db.expire_all()
-    assert db.get(type(world["payout"]), world["payout"].id).status == "approved"
+    assert db.get(type(world["payout"]), world["payout"].id).status == "cancelled"
 
 
 def test_confirm_never_redirects_off_site(db, world, monkeypatch):

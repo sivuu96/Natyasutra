@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui with context %}
-{% block title %}Request a payout{% endblock %}
+{% block title %}Record a payment{% endblock %}
 {% block content %}
 {% call ui.back() %}<p><a href="/payouts">&larr; Payouts</a></p>{% endcall %}
-<h1>Request a payout to {{ person.display_name }}</h1>
-<p class="lead">In {{ 'dollars' if currency == 'USD' else 'rupees' }}. Gurus are paid once a year, for a financial year (April to March). Tick the sales to pay. Amounts are their share after TDS.</p>
+<h1>Record a payment to {{ person.display_name }}</h1>
+<p class="lead">In {{ 'dollars' if currency == 'USD' else 'rupees' }}. Gurus are paid once a year, for a financial year (April to March). Choose the year, tick the sales the payment covered, and enter the day it was paid. Amounts are their share after TDS. A payment made in the past (for example 2024 or 2025) is recorded the same way.</p>
 {% if balance %}<p>Earned {{ cur(balance.earned, currency, 2) }}, paid {{ cur(balance.paid, currency, 2) }}{% if balance.waiting %}, waiting {{ cur(balance.waiting, currency, 2) }}{% endif %}: <strong>owed {{ cur(balance.owed, currency, 2) }}</strong>.</p>
 {% if unpaid_total > balance.owed %}<p class="notice notice-error">The sales below that are not in a payout add up to {{ cur(unpaid_total, currency, 2) }}, {{ cur(unpaid_total - balance.owed, currency, 2) }} more than is owed: earlier payments (on the old site) paid more than the sales they were matched to. Take that into account before paying.</p>{% endif %}{% endif %}
 {% if years %}<form method="get" class="filters">
@@ -15,7 +15,7 @@
   <button class="btn" type="submit">Show</button>
 </form>{% endif %}
 {% if bank %}<p>Will be paid to {{ bank.holder_name }}, •••• {{ bank.account_last4 }}{% if bank.ifsc %} ({{ bank.ifsc }}){% endif %}{% if not bank.is_verified %} {{ ui.badge('Not checked yet', 'draft') }}{% endif %}.</p>
-{% else %}<p class="notice notice-error">{{ person.display_name }} has no bank account on file. <a href="/people/{{ person.id }}?tab=bank">Add one</a> before paying.</p>{% endif %}
+{% else %}<p class="notice">{{ person.display_name }} has no bank account on file. <a href="/people/{{ person.id }}?tab=bank">Add one</a> for later payments.</p>{% endif %}
 {% if shares %}
 <form method="post" action="/payouts/new" class="stack">
   {{ ui.csrf_input() }}<input type="hidden" name="contributor_id" value="{{ person.id }}"><input type="hidden" name="currency" value="{{ currency }}">
@@ -25,8 +25,12 @@
       <td>{% if s.order %}<a href="/orders/{{ s.order.id }}">{{ s.order.order_number }}</a> <span class="muted small">{{ s.order.created_at|at_day }}</span>{% endif %}</td>
       <td>{{ s.item.title if s.item else '' }}</td><td>{{ cur(s.share, currency, 2) }}</td><td>{{ cur(s.kept, currency, 2) }}</td><td>{{ cur(s.net, currency, 2) }}</td></tr>{% endfor %}
   </tbody></table>
+  <div class="two-up">
+    <div class="field"><label for="po">Paid on</label><input id="po" name="paid_on" type="date" required max="{{ today|iso }}" value="{{ today|iso }}"></div>
+    <div class="field"><label for="ref">Bank reference <span class="muted">(optional for old payments)</span></label><input id="ref" name="reference" maxlength="100"></div>
+  </div>
   <label for="rm">Note (optional)</label><input id="rm" name="remarks" maxlength="500">
-  <div class="actions"><button class="btn-primary" type="submit">Request payout</button></div>
+  <div class="actions"><button class="btn-primary" type="submit">Record the payment</button></div>
 </form>
 {% else %}{{ ui.empty('Nothing is owed in this currency.') }}{% endif %}
 {% endblock %}

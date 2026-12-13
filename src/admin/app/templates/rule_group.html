@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}{{ 'Classes of ' ~ rule.name if rule else 'An exception for several classes' }}{% endblock %}
+{% block content %}
+{% call ui.back() %}<p><a href="{{ '/revenue/rules/' ~ rule.id if rule else '/revenue/rules' }}">&larr; {{ rule.name if rule else 'Class exceptions' }}</a></p>{% endcall %}
+<h1>{{ 'Classes of ' ~ rule.name if rule else 'An exception for several classes' }}</h1>
+<p class="lead">One exception for a set of classes, for example a guru's classes launched before a date. Narrow the list, then tick the classes it is for. Changing the exception later changes it for all of them. A class's own exception still comes first.</p>
+<form method="get" class="filters">
+  {% if rule %}<input type="hidden" name="rule" value="{{ rule.id }}">{% endif %}
+  <div><label for="g-guru">Main teacher</label><select id="g-guru" name="guru"><option value="">Anyone</option>
+    {% for c in gurus %}<option value="{{ c.id }}" {% if guru == c.id|string %}selected{% endif %}>{{ c.display_name }}</option>{% endfor %}</select></div>
+  <div><label for="g-from">Launched on or after</label><input id="g-from" name="launched_from" type="date" value="{{ launched_from }}"></div>
+  <div><label for="g-before">Launched before</label><input id="g-before" name="launched_before" type="date" value="{{ launched_before }}"></div>
+  <button class="btn" type="submit">Show classes</button>
+</form>
+<p class="hint">Launched is the class's Published date. Classes not launched yet are left out when a date is given.</p>
+<form method="post" action="/revenue/rules/group" class="card stack">
+  {{ ui.csrf_input() }}
+  {% if rule %}<input type="hidden" name="rule_id" value="{{ rule.id }}">{% endif %}
+  <div class="field"><label for="g-name">Name of the exception</label>
+    <input id="g-name" name="name" maxlength="160" required value="{{ rule.name if rule else '' }}" placeholder="For example: Guru's classes before April 2024"></div>
+  <fieldset class="stack"><legend>Classes it is for</legend>
+    {{ ui.pick_list(groups, 'item_id', 'g-pick', ticked, notes, tick_all=true) }}
+  </fieldset>
+  {% if not rule %}
+  <p class="hint">It starts today or later. Sales before then keep what they were worked out with.</p>
+  <div class="two-up">
+    <div class="field"><label for="g-start">Starts</label><input id="g-start" name="valid_from" type="date" required value="{{ today|iso }}" min="{{ today|iso }}"></div>
+    <div class="field"><label for="g-end">Ends (optional)</label><input id="g-end" name="valid_to" type="date" min="{{ today|iso }}"></div>
+  </div>
+  {% else %}<p class="hint">A class taken out is split by the rates (or its own exception) from its next sale. Sales already worked out keep what they used.</p>{% endif %}
+  <div class="actions"><button class="btn-primary" type="submit">{{ 'Save the classes' if rule else 'Make the exception' }}</button></div>
+</form>
+{% endblock %}

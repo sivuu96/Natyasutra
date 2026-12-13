@@ -1,42 +1,38 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui with context %}
-{% block title %}Payout to {{ person.display_name }}{% endblock %}
+{% block title %}Payment to {{ person.display_name }}{% endblock %}
 {% block content %}
 {% call ui.back() %}<p><a href="/payouts">&larr; Payouts</a></p>{% endcall %}
-<h1>Payout to {{ person.display_name }}: {{ cur(payout.amount, payout.currency, 2) }}</h1>
+<h1>Payment to {{ person.display_name }}: {{ cur(payout.amount, payout.currency, 2) }}</h1>
 <p class="lead">{{ label(PAYOUT_STATUS, payout.status) }} · {{ label(PAYOUT_KINDS, payout.kind) }}{{ ' for ' ~ project.title if project else '' }}{% if payout.period_from %} · sales from {{ payout.period_from|day }} to {{ payout.period_to|day }}{% endif %}</p>
 {% if payout.legacy_id %}<p class="muted">Paid through the old site{% if payout.kind == 'sales_share' %}. The sales listed are the oldest ones this payment could cover; the guru's balance, not this list, is what counts{% endif %}.</p>{% endif %}
 <div class="class-layout">
 <section class="class-main">
 <dl class="facts">
-  <dt>Requested</dt><dd>{{ payout.created_at|at }} by {{ requested_by.email if requested_by else '?' }}</dd>
-  <dt>Approved</dt><dd>{{ (payout.approved_at|at ~ ' by ' ~ approved_by.email) if approved_by else 'Not yet' }}</dd>
   <dt>Paid</dt><dd>{{ (payout.paid_on|day ~ (', reference ' ~ payout.payment_reference if payout.payment_reference else '')) if payout.paid_on else 'Not yet' }}</dd>
+  <dt>Recorded</dt><dd>{{ payout.created_at|at }}{% if recorded_by and not payout.legacy_id %} by {{ recorded_by.email }}{% endif %}</dd>
   <dt>Bank</dt><dd>{% if bank %}{{ bank.holder_name }}, {{ bank.bank_name or '' }} •••• {{ bank.account_last4 }} {{ bank.ifsc or '' }}{% if not bank.is_verified %} {{ ui.badge('Not checked yet', 'draft') }}{% endif %}{% else %}None on file{% endif %}</dd>
   {% if payout.remarks %}<dt>Notes</dt><dd>{{ payout.remarks }}</dd>{% endif %}
 </dl>
 <h2>What it pays for</h2>
 <table class="table"><thead><tr><th>Sale</th><th>Item</th><th>Amount</th></tr></thead><tbody>
   {% for pl, rl, entry, oi, o, it in lines %}<tr><td>{% if o %}<a href="/orders/{{ o.id }}">{{ o.order_number }}</a>{% else %}{{ label(PAYOUT_KINDS, payout.kind) }}{% endif %}</td><td>{{ it.title if it else (project.title if project else '') }}</td><td>{{ cur(pl.amount, payout.currency, 2) }}</td></tr>
-  {% else %}<tr><td colspan="3" class="muted">No lines (a cancelled payout frees its sales).</td></tr>{% endfor %}
+  {% else %}<tr><td colspan="3" class="muted">No lines (a cancelled payment frees its sales).</td></tr>{% endfor %}
 </tbody></table>
 </section>
 <aside class="class-side stack">
-{% if payout.status == 'requested' and 'payout.approve' in perms %}
-  {% if payout.requested_by == me.id %}<p class="notice notice-error">You requested this, so someone else must approve it.</p>
-  {% else %}<div class="card">{{ ui.post_button('/payouts/' ~ payout.id ~ '/approve', 'Approve', 'btn-primary', 'Approve this payout?') }}</div>{% endif %}
-{% endif %}
-{% if payout.status == 'approved' and 'payout.approve' in perms %}
+{% if payout.status in ('requested', 'approved') and 'payout.approve' in perms %}
   <form method="post" action="/payouts/{{ payout.id }}/paid" class="card stack">{{ ui.csrf_input() }}
-    <h2>Record the payment</h2>
-    <label for="po">Paid on</label><input id="po" name="paid_on" type="date">
-    <label for="pr">Bank reference</label><input id="pr" name="reference" required maxlength="100">
-    <button class="btn-primary" type="submit">Mark as paid</button></form>
+    <h2>Record that it was paid</h2>
+    <label for="po">Paid on</label><input id="po" name="paid_on" type="date" required max="{{ today|iso }}" value="{{ today|iso }}">
+    <label for="pr">Bank reference <span class="muted">(optional)</span></label><input id="pr" name="reference" maxlength="100">
+    <button class="btn-primary" type="submit">Record the payment</button></form>
 {% endif %}
-{% if payout.status in ('requested', 'approved') and 'payout.request' in perms %}
+{% if payout.status != 'cancelled' and not payout.legacy_id and 'payout.approve' in perms %}
   <form method="post" action="/payouts/{{ payout.id }}/cancel" class="card stack">{{ ui.csrf_input() }}
-    <h2>Cancel</h2><label for="cr">Why</label><input id="cr" name="reason" required maxlength="200">
-    <button class="btn-danger" type="submit">Cancel payout</button></form>
+    <h2>Recorded by mistake?</h2><p class="hint">Cancelling takes the payment back off the record. Its sales can then be paid again.</p>
+    <label for="cr">Why</label><input id="cr" name="reason" required maxlength="200">
+    <button class="btn-danger" type="submit">Cancel this payment</button></form>
 {% endif %}
 </aside>
 </div>
