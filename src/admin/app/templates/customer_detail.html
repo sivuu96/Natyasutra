@@ -65,7 +65,7 @@
 {% if tab == 'access' %}
 <h2>What they can watch</h2>
 {% if access %}<table class="table"><thead><tr><th>Item</th><th>From</th><th>Until</th><th>State</th><th></th></tr></thead><tbody>
-  {% for e, _, it in access %}{% set st = access_state(e) %}<tr><td>{{ it.title }}</td><td>{{ e.access_start|day }}</td><td>{{ e.access_end|day if e.access_end else 'For life' }}</td>
+  {% for e, _, it in access %}{% set st = access_state(e) %}<tr><td>{% if it.deleted_at and it.kind == 'collection' %}<a href="/classes/{{ it.id }}">{{ it.title }}</a> <span class="muted">(deleted)</span>{% else %}{{ it.title }}{% endif %}</td><td>{{ e.access_start|day }}</td><td>{{ e.access_end|day if e.access_end else 'For life' }}</td>
     <td>{{ label(ENTITLEMENT_STATUS, st) }}{% if not e.order_item_id %} <span class="muted">(given by hand)</span>{% endif %}</td>
     <td>{% if 'entitlement.update' in perms %}
       <details><summary>Change</summary>

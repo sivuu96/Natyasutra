@@ -153,7 +153,7 @@ def test_a_class_can_be_removed_or_deleted_from_its_more_tab(db, refs):
     assert response.status_code == 303 and response.headers["location"] == "/classes"
     assert "Made by mistake" in client.get("/classes").text  # the flash names it once
     assert "Made by mistake" not in client.get("/classes").text
-    assert client.get(f"/classes/{gone.id}").status_code == 404
+    assert "Deleted on" in client.get(f"/classes/{gone.id}").text  # read-only, kept (review, 2026-12-13)
 
 
 def test_search_finds_a_class_by_its_teacher_and_only_counts_videos(db, refs):

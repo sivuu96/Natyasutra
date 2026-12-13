@@ -36,12 +36,18 @@ def _date(value):
 
 @router.get("/orders", response_class=HTMLResponse)
 def orders_list(request: Request, q: str = "", status: str = "", currency: str = "", date_from: str = "",
-                date_to: str = "", gateway: str = "", p: str = "1", me: Account = Depends(require(VIEW)),
-                db: Session = Depends(get_db)):
-    paged = paginate(db, sales.orders_query(q, status, currency, _date(date_from), _date(date_to), gateway=gateway),
-                     p, scalars=False)
+                date_to: str = "", gateway: str = "", country: str = "", p: str = "1",
+                me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+    from app import people
+    from app.models import DimCountry, Profile
+    country_id = int(country) if country.isdigit() else None
+    paged = paginate(db, sales.orders_query(q, status, currency, _date(date_from), _date(date_to), gateway=gateway,
+                                            country_id=country_id), p, scalars=False)
     ids = [o.id for o, _ in paged.rows] or [0]
-    paid_by = sales.paid_through(db, ids)
+    # each customer's country, from their profile (review, 2026-12-13: in place of Paid through)
+    countries = dict(db.execute(select(Profile.account_id, DimCountry.name)
+                                .join(DimCountry, DimCountry.id == Profile.country_id)
+                                .where(Profile.account_id.in_([c.id for _, c in paged.rows] or [0]))).all())
     titles: dict[int, list[str]] = {}
     from app.models import OrderItem
     for order_id, title in db.execute(select(OrderItem.order_id, Item.title).join(Item, Item.id == OrderItem.item_id)
@@ -50,7 +56,8 @@ def orders_list(request: Request, q: str = "", status: str = "", currency: str =
     stale = db.execute(select(func.count()).select_from(sales.stale_checkouts(db).subquery())).scalar_one()
     return page(request, "orders_list.html", me=me, paged=paged, titles=titles, q=q, status=status,
                 currency=currency, date_from=date_from, date_to=date_to, stale=stale, hours=sales.checkout_hours(db),
-                CURRENCIES=sales.CURRENCIES, gateway=gateway, GATEWAYS=sales.GATEWAYS, paid_by=paid_by)
+                CURRENCIES=sales.CURRENCIES, gateway=gateway, GATEWAYS=sales.GATEWAYS, countries=countries,
+                country=country_id, country_choices=people.customer_countries(db))
 
 
 @router.post("/orders/close-abandoned")

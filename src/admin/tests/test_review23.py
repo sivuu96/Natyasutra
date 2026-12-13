@@ -197,3 +197,78 @@ def test_articles_link_to_bundles_and_live_collections_and_search_lists_them_wit
     assert f'href="/collections/{bundle.id}"' in classes and "Bundle of classes" in classes
     assert f'href="/collections/{plain.id}"' in classes and "Collection of classes" in classes
     assert f'href="/classes/{cls.id}"' in classes
+
+
+def test_a_deleted_classs_sales_are_found_by_name_listed_under_deleted_and_shown_read_only(db, refs, admin, client):
+    """Review, 2026-12-13: Neela Varnam's orders seemed lost after the 64 removed classes were deleted. They
+    were kept, but the Orders search didn't look at what was bought and a deleted class couldn't be opened."""
+    buyer = make_account(db, "buyer@example.org", "customer")
+    gone = make_class(db, admin, "Neela Varnam Old")
+    order = _sale(db, buyer, gone, "NV-1")
+    gone.deleted_at = datetime(2026, 12, 12, 12, 0)
+    db.commit()
+    # the Orders list finds it by the class's name
+    found = client.get("/orders?q=Neela+Varnam").text
+    assert f'href="/orders/{order.id}"' in found
+    # the class lists have a Deleted tab with it
+    listing = client.get("/classes?status=deleted").text
+    assert "Deleted <span" in listing and f'/classes/{gone.id}' in listing
+    assert f'/classes/{gone.id}' not in client.get("/classes").text
+    # its page is read-only, with its sale and its buyer
+    details = client.get(f"/classes/{gone.id}").text
+    main = details.split("<main", 1)[1]
+    assert "Deleted on" in main and "1 order · 1 buyer" in main and "method=\"post\"" not in main
+    sales = client.get(f"/classes/{gone.id}?tab=sales").text
+    assert f'href="/orders/{order.id}"' in sales and "buyer@example.org" in sales
+    # the order and the customer's access link to it
+    assert f'<a href="/classes/{gone.id}">Neela Varnam Old</a> <span class="muted">(deleted)</span>' in client.get(
+        f"/orders/{order.id}").text
+    # a class that isn't deleted, or no class at all, is not shown this way
+    assert client.get("/classes/999999").status_code == 404
+
+
+def test_orders_and_customers_show_the_country_and_access_can_show_30_days(db, refs, admin, client):
+    """Review, 2026-12-13: a Country column and filter on Orders (no Paid through column, the day without the
+    time), Country in place of Account on Customers, and Ending in 30 days on Access."""
+    india, usa = DimCountry(alpha_2="IN", name="India"), DimCountry(alpha_2="US", name="United States")
+    db.add_all([india, usa])
+    db.commit()
+    cls = make_class(db, admin, "Mohiniyattam Basics")
+    here, there = make_account(db, "here@example.com", "customer"), make_account(db, "there@example.com", "customer")
+    for account, country in ((here, india), (there, usa)):
+        profile = db.get(Profile, account.id) or Profile(account_id=account.id)
+        profile.country_id = country.id
+        db.merge(profile)
+    db.commit()
+    mine, theirs = _sale(db, here, cls, "IN-1"), _sale(db, there, cls, "US-1")
+    page = client.get("/orders").text
+    table = page.split("<table", 1)[1]
+    assert "<th>Country</th>" in table and "Paid through</th>" not in table
+    row = table.split("IN-1", 1)[1].split("</tr>", 1)[0]
+    assert "India" in row
+    assert mine.created_at.strftime("%H:%M") not in table.split("IN-1", 1)[0].rsplit("<tr>", 1)[1]
+    only_us = client.get(f"/orders?country={usa.id}").text
+    assert "US-1" in only_us and "IN-1" not in only_us
+    customers = client.get("/customers").text
+    assert "<th>Country</th>" in customers and "<th>Account</th>" not in customers
+    assert "United States" in customers.split("there@example.com", 1)[1].split("</tr>", 1)[0]
+    access = client.get("/access?state=active&ending=30").text
+    assert 'href="/access?state=active&amp;ending=30" class="current"' in access or \
+        'href="/access?state=active&ending=30" class="current"' in access
+
+
+def test_a_picture_opens_over_the_page_not_at_its_storage_address(db, refs, admin, client):
+    from app.models import Media
+    cls = make_class(db, admin, "Pictured Class")
+    picture = Item(kind="media", slug="pic", title="Cover photo", status="published", visibility="public",
+                   created_by=admin.id)
+    db.add(picture)
+    db.flush()
+    db.add(Media(item_id=picture.id, media_type="photo", source="external", external_ref="https://example.org/cover.jpg",
+                 alt_text="Dancer on stage"))
+    from app.models import ItemMedia
+    db.add(ItemMedia(item_id=cls.id, media_id=picture.id, role="cover"))
+    db.commit()
+    page = client.get(f"/classes/{cls.id}?tab=images").text
+    link = page.split('class="picture-row"', 1)[1].split(">", 1)[0]
+    assert "data-preview" in link and 'target="_blank"' not in link and "Dancer on stage" in link

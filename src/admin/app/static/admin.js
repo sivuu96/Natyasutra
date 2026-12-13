@@ -659,3 +659,31 @@
   });
   document.querySelectorAll("form[data-once] button").forEach(function (b) { b.dataset.label = b.textContent; });
 })();
+
+// A picture's link (data-preview) shows it large over the page, not its storage address in a new tab
+// (review, 2026-12-13). Esc, the Close button or a click outside the picture closes it.
+(function () {
+  var dialog = null;
+  function open(link) {
+    if (!dialog) {
+      dialog = document.createElement("dialog");
+      dialog.className = "picture-dialog";
+      dialog.innerHTML = '<figure><img alt=""><figcaption></figcaption></figure>' +
+        '<button type="button" class="btn">Close</button>';
+      dialog.querySelector("button").addEventListener("click", function () { dialog.close(); });
+      dialog.addEventListener("click", function (e) { if (e.target === dialog) { dialog.close(); } });
+      document.body.appendChild(dialog);
+    }
+    var img = dialog.querySelector("img");
+    img.src = link.getAttribute("href");
+    img.alt = link.dataset.caption || "";
+    dialog.querySelector("figcaption").textContent = link.dataset.caption || "";
+    dialog.showModal();
+  }
+  document.addEventListener("click", function (e) {
+    var link = e.target.closest && e.target.closest("a[data-preview]");
+    if (!link || e.ctrlKey || e.metaKey || e.shiftKey) { return; }
+    e.preventDefault();
+    open(link);
+  });
+})();

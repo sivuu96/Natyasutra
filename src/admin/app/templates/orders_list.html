@@ -10,7 +10,7 @@
   {% if 'order.update' in perms %}<form method="post" action="/orders/close-abandoned">{{ ui.csrf_input() }}<button class="btn" type="submit">Close them as abandoned</button></form>{% endif %}
   <p class="hint">The time limit is in <a href="/settings/lists">Settings</a>.</p></div>{% endif %}
 <form method="get" class="filters">
-  <div><label for="q">Order number or email</label><input id="q" name="q" type="search" value="{{ q }}"></div>
+  <div><label for="q">Order number, email or what was bought</label><input id="q" name="q" type="search" value="{{ q }}"></div>
   <div><label for="status">Status</label><select id="status" name="status"><option value="">Paid and refunded</option>
     <option value="any" {% if status == 'any' %}selected{% endif %}>Any</option>
     <option value="unpaid" {% if status == 'unpaid' %}selected{% endif %}>Any not paid (waiting, failed or not paid)</option>
@@ -20,19 +20,21 @@
   <div><label for="gateway">Paid through</label><select id="gateway" name="gateway"><option value="">Any</option>
     {% for k, v in GATEWAYS.items() %}<option value="{{ k }}" {% if gateway == k %}selected{% endif %}>{{ v }}</option>{% endfor %}
     <option value="other" {% if gateway == 'other' %}selected{% endif %}>Something else</option></select></div>
+  <div><label for="country">Country</label><select id="country" name="country"><option value="">Any</option>
+    {% for cid, name, n in country_choices %}<option value="{{ cid }}" {% if country == cid %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></div>
   <div><label for="df">From</label><input id="df" name="date_from" type="date" value="{{ date_from }}"></div>
   <div><label for="dt">To</label><input id="dt" name="date_to" type="date" value="{{ date_to }}"></div>
   <button class="btn-primary" type="submit">Show</button>
 </form>
 {% if paged.rows %}
 <table class="table">
-  <thead><tr><th>Date</th><th>Order</th><th>Customer</th><th>What</th><th>Total</th><th>Paid through</th><th>Status</th></tr></thead>
+  <thead><tr><th>Date</th><th>Order</th><th>Customer</th><th>Country</th><th>What</th><th>Total</th><th>Status</th></tr></thead>
   <tbody>{% for o, c in paged.rows %}
-    <tr><td class="nowrap">{{ o.created_at|at }}</td><td><a href="/orders/{{ o.id }}"><strong>{{ o.order_number }}</strong></a></td>
+    <tr><td class="nowrap">{{ o.created_at|at_day }}</td><td><a href="/orders/{{ o.id }}"><strong>{{ o.order_number }}</strong></a></td>
       <td>{% if 'customer.view' in perms %}<a href="/customers/{{ c.id }}">{{ c.email }}</a>{% else %}{{ mask_email(c.email) }}{% endif %}</td>
+      <td>{{ countries.get(c.id, '—') }}</td>
       <td>{{ titles.get(o.id, [])|join(', ')|truncate(80) }}</td>
       <td class="nowrap">{{ cur(o.total_usd if o.currency == 'USD' else o.total_inr, o.currency, 2) }}</td>
-      <td>{{ paid_by.get(o.id, '—') }}</td>
       <td>{{ label(ORDER_STATUS, o.status) }}</td></tr>
   {% endfor %}</tbody>
 </table>

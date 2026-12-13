@@ -3,7 +3,7 @@
 {# A small look at a picture field's current picture: a link, or a stored file's small web size. #}
 {% macro picture_preview(value) -%}
 {% set shown = picture_view(value, 320, true) if value and not value.startswith('http') else value %}
-{% if shown %}<a class="picture-preview" href="{{ picture_view(value) if not value.startswith('http') else value }}" target="_blank" rel="noopener"><img src="{{ shown }}" alt="The picture now" loading="lazy"></a>
+{% if shown %}<a class="picture-preview" href="{{ picture_view(value) if not value.startswith('http') else value }}" data-preview data-caption="The picture now"><img src="{{ shown }}" alt="The picture now" loading="lazy"></a>
 {% elif value %}<p class="hint">{{ value }} (a file from the old site, not copied to storage yet)</p>{% endif %}
 {%- endmacro %}
 

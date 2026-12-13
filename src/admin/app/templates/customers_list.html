@@ -19,12 +19,12 @@
 </form>
 {% if paged.rows %}
 <table class="table">
-  <thead><tr><th>Email</th><th>Name</th><th>Phone</th><th>Joined</th><th>Paid orders</th><th>Account</th></tr></thead>
+  <thead><tr><th>Email</th><th>Name</th><th>Phone</th><th>Joined</th><th>Paid orders</th><th>Country</th></tr></thead>
   <tbody>{% for acct, prof in paged.rows %}
     <tr><td><a href="/customers/{{ acct.id }}"><strong>{{ acct.email }}</strong></a></td>
       <td>{{ prof.full_name if prof and prof.full_name else '—' }}</td>
       <td>{{ (prof.phone if prof and prof.phone else acct.phone) or '—' }}</td>
-      <td>{{ acct.created_at|at_day }}</td><td>{{ orders.get(acct.id, 0) }}</td><td>{{ label(ACCOUNT_STATUS, acct.status) }}</td></tr>
+      <td>{{ acct.created_at|at_day }}</td><td>{{ orders.get(acct.id, 0) }}</td><td>{{ country_names.get(prof.country_id, '—') if prof else '—' }}</td></tr>
   {% endfor %}</tbody>
 </table>
 {{ ui.pager(paged) }}

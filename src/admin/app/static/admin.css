@@ -369,3 +369,11 @@ fieldset.period .hint { margin-top: 0.3rem; }
 .link-row { margin: 0; flex-wrap: nowrap; }
 .link-row .link-pick { flex: 1; min-width: 0; }
 .link-row .link-pick select { width: 100%; max-width: 100%; }
+
+/* A picture shown large over the page (admin.js, data-preview) */
+.picture-dialog { border: none; border-radius: 8px; padding: 16px; max-width: 92vw; max-height: 92vh; }
+.picture-dialog::backdrop { background: rgba(0, 0, 0, 0.7); }
+.picture-dialog figure { margin: 0; }
+.picture-dialog img { display: block; max-width: 86vw; max-height: 78vh; object-fit: contain; margin: 0 auto; }
+.picture-dialog figcaption { margin-top: 8px; color: #555; font-size: 0.9rem; text-align: center; }
+.picture-dialog .btn { display: block; margin: 12px auto 0; }

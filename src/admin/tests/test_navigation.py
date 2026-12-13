@@ -320,5 +320,7 @@ def test_deleted_items_are_not_links_and_an_error_page_goes_back(db, refs, admin
         assert f'/items/{cls.id}"' not in html
     assert items.used_in(db, video.id)["as_image"] == []
     open_from(client, "/art-forms", "/")
-    response = open_from(client, f"/classes/{cls.id}", "/art-forms")  # an old bookmark or link
+    # an address with no class is the error page; a deleted class opens read-only (review, 2026-12-13)
+    response = open_from(client, "/classes/999999", "/art-forms")  # an old bookmark or link
     assert response.status_code == 404 and 'href="/art-forms">&larr; Back to Art forms' in response.text
+    assert "Deleted on" in client.get(f"/classes/{cls.id}").text

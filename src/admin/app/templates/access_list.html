@@ -5,7 +5,8 @@
 <div class="heading-row"><div><h1>Access</h1><p class="lead">Who can watch what, and until when. Change access here for scholarships, extensions and mistakes.</p></div></div>
 <nav class="segmented" aria-label="Show">
   <a href="/access?state=active" class="{{ 'current' if state == 'active' and not ending }}">Active</a>
-  <a href="/access?state=active&ending=7" class="{{ 'current' if ending }}">Ending in 7 days</a>
+  <a href="/access?state=active&ending=7" class="{{ 'current' if ending == '7' }}">Ending in 7 days</a>
+  <a href="/access?state=active&ending=30" class="{{ 'current' if ending == '30' }}">Ending in 30 days</a>
   <a href="/access?state=ended" class="{{ 'current' if state == 'ended' }}">Ended</a>
   <a href="/access?state=revoked" class="{{ 'current' if state == 'revoked' }}">Taken away</a>
   <a href="/access?state=" class="{{ 'current' if not state }}">All</a>

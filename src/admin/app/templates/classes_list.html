@@ -15,20 +15,23 @@
 </div>
 
 <nav class="segmented" aria-label="Show">
-  <a href="{{ base }}" class="{{ 'current' if not attention and status != 'archived' }}">All <span class="count count-plain">{{ totals.all }}</span></a>
+  <a href="{{ base }}" class="{{ 'current' if not attention and status not in ('archived', 'deleted') }}">All <span class="count count-plain">{{ totals.all }}</span></a>
   {% if not workshops %}<a href="{{ base }}?attention=1" class="{{ 'current' if attention }}">
     Need attention {% if needs_attention %}<span class="count">{{ needs_attention }}</span>{% endif %}</a>{% endif %}
   <a href="{{ base }}?status=archived" class="{{ 'current' if status == 'archived' and not attention }}">Removed{% if totals.removed %} <span class="count count-plain">{{ totals.removed }}</span>{% endif %}</a>
+  {% if totals.deleted %}<a href="{{ base }}?status=deleted" class="{{ 'current' if status == 'deleted' and not attention }}">Deleted <span class="count count-plain">{{ totals.deleted }}</span></a>{% endif %}
 </nav>
+{% if status == 'deleted' %}<p class="muted">Deleted classes are kept with their orders, buyers and history. Open one to see them; nothing on it can be changed.</p>{% endif %}
 {% if not status and not attention %}<p class="muted">Removed ones are not listed here. Open "Removed" to see them.</p>{% endif %}
 
 <form method="get" action="{{ base }}" class="filters">
   <input type="hidden" name="attention" value="{{ '1' if attention else '' }}">
   <div><label for="q">Search by name</label><input id="q" name="q" type="search" value="{{ q }}"></div>
+  {% if status == 'deleted' %}<input type="hidden" name="status" value="deleted">{% else %}
   <div><label for="status">Status</label>
   <select id="status" name="status"><option value="">Any</option>
     {% for code, text in STATUS_LABELS.items() %}<option value="{{ code }}" {% if status == code %}selected{% endif %}>{{ text }}</option>{% endfor %}
-  </select></div>
+  </select></div>{% endif %}
   {% if workshops %}
   <div><label for="type">Type</label>
   <select id="type" name="type"><option value="">Workshops and webinars</option>

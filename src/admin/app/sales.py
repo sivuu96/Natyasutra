@@ -124,8 +124,11 @@ def order_refunded(order: Order) -> Decimal:
 # ---------- lists ----------
 
 def orders_query(q: str = "", status: str = "", currency: str = "", date_from: date | None = None,
-                 date_to: date | None = None, account_id: int | None = None, gateway: str = ""):
+                 date_to: date | None = None, account_id: int | None = None, gateway: str = "",
+                 country_id: int | None = None):
     stmt = select(Order, Account).join(Account, Account.id == Order.account_id)
+    if country_id:  # the customer's country, from their profile (review, 2026-12-13)
+        stmt = stmt.where(Order.account_id.in_(select(Profile.account_id).where(Profile.country_id == country_id)))
     paid_by = select(Payment.order_id)
     if gateway == "free":  # the old site's free sign-ups have no payment at all
         stmt = stmt.where(or_(Order.id.in_(paid_by.where(Payment.gateway == "free")),
@@ -137,7 +140,9 @@ def orders_query(q: str = "", status: str = "", currency: str = "", date_from: d
         stmt = stmt.where(Order.id.in_(paid_by.where(Payment.gateway == gateway)))
     if q.strip():
         like = f"%{q.strip()}%"
-        stmt = stmt.where(or_(Order.order_number.like(like), Account.email.like(like)))
+        # ... or a class (or anything bought) by its name, deleted ones too (review, 2026-12-13)
+        bought = select(OrderItem.order_id).join(Item, Item.id == OrderItem.item_id).where(Item.title.like(like))
+        stmt = stmt.where(or_(Order.order_number.like(like), Account.email.like(like), Order.id.in_(bought)))
     if status == "any":
         pass
     elif status == "unpaid":

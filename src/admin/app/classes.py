@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import case, func, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.content import (STATUS_LABELS, VISIBILITY_LABELS, ValidationError, log_change, move_in, require_choice,
@@ -61,6 +61,32 @@ class Check:
 def get_class(db: Session, item_id: int) -> Item:
     """A class, workshop or webinar that isn't deleted. LookupError otherwise."""
     return get_collection(db, item_id, "programme")[0]
+
+
+def deleted_class(db: Session, item_id: int) -> dict | None:
+    """A deleted class, workshop or webinar, for its read-only page: what it was, who was credited, and how
+    many bought it and still have it. None when there is no such deleted class."""
+    from app.models import Entitlement, Order, OrderItem
+    from app import items as items_svc
+    item = db.get(Item, item_id)
+    collection = db.get(Collection, item_id) if item is not None else None
+    if item is None or item.deleted_at is None or collection is None or collection.kind != "programme":
+        return None
+    sold = db.execute(select(func.count(func.distinct(Order.id)), func.count(func.distinct(Order.account_id)))
+                      .join(OrderItem, OrderItem.order_id == Order.id)
+                      .where(OrderItem.item_id == item_id, Order.status.in_(("paid", "refunded")))).one()
+    now = datetime.utcnow()
+    still = db.execute(select(func.count(func.distinct(Entitlement.account_id))).where(
+        Entitlement.item_id == item_id, Entitlement.status == "active",
+        or_(Entitlement.access_end.is_(None), Entitlement.access_end > now))).scalar_one()
+    return {"item": item, "collection": collection,
+            "area": db.get(DimClassArea, collection.area_id) if collection.area_id else None,
+            "credits": items_svc.credits(db, item_id),
+            "categories": [c.label for c in db.execute(
+                select(DimCategory).join(ItemCategory, ItemCategory.category_id == DimCategory.id)
+                .where(ItemCategory.item_id == item_id).order_by(DimCategory.label)).scalars()],
+            "orders_count": int(sold[0] or 0), "buyers_count": int(sold[1] or 0), "still_watching": int(still or 0),
+            "format_labels": FORMAT_LABELS}
 
 
 def areas(db: Session, active_only: bool = True) -> list[DimClassArea]:
@@ -256,8 +282,10 @@ def list_classes(db: Session, q: str = "", status: str = "", attention_only: boo
     with_bundles: also the bundles (priced collections of classes) whose classes are in the section,
     marked as bundles (review, 2026-12-12: no separate Bundles page). paid_only: not the free ones, which
     are listed under Free (a section's list, review 2026-12-12)."""
+    deleted = status == "deleted"  # the Deleted tab: kept with their sales, opened read-only (review, 2026-12-13)
     stmt = (select(Item).join(Collection, Collection.item_id == Item.id)
-            .where(Item.kind == "collection", Collection.kind == "programme", Item.deleted_at.is_(None)))
+            .where(Item.kind == "collection", Collection.kind == "programme",
+                   Item.deleted_at.is_not(None) if deleted else Item.deleted_at.is_(None)))
     if area_id == 0:
         stmt = stmt.where(Collection.area_id.is_(None))
     elif area_id:
@@ -275,7 +303,9 @@ def list_classes(db: Session, q: str = "", status: str = "", attention_only: boo
         stmt = stmt.where(Collection.starts_at.is_(None), Collection.ends_at.is_(None))
     if q.strip():
         stmt = stmt.where(Item.title.like(f"%{q.strip()}%"))
-    if status in STATUS_LABELS:
+    if deleted:
+        pass
+    elif status in STATUS_LABELS:
         stmt = stmt.where(Item.status == status)
     else:  # removed classes show only when asked for
         stmt = stmt.where(Item.status != "archived")
@@ -291,7 +321,9 @@ def list_classes(db: Session, q: str = "", status: str = "", attention_only: boo
     if latest_only:  # the dance classes Latest shows on the site now (the newest few)
         from app import latest
         stmt = stmt.where(Item.id.in_(latest.on_site_ids(db) or [0]))
-    if formats and set(formats) <= set(EVENT_FORMATS):  # workshops: the next one first, then the latest past
+    if deleted:  # the most recently deleted first
+        stmt = stmt.order_by(Item.deleted_at.desc(), Item.title)
+    elif formats and set(formats) <= set(EVENT_FORMATS):  # workshops: the next one first, then the latest past
         stmt = stmt.order_by(Collection.starts_at.is_(None), Collection.starts_at.desc(), Item.id.desc())
     else:
         # newest published first (review 2026-12-12); classes not live, or live with no known date, after
@@ -302,7 +334,7 @@ def list_classes(db: Session, q: str = "", status: str = "", attention_only: boo
         stmt = stmt.limit(limit)
     items = list(db.execute(stmt).scalars())
     bundle_set: set[int] = set()
-    if with_bundles and area_id != 0 and not free_only and not latest_only and not mode and not when:
+    if with_bundles and area_id != 0 and not free_only and not latest_only and not mode and not when and not deleted:
         bundle_items = _bundles_for_list(db, area_id, q, status, category_id, teacher_id)
         bundle_set = {b.id for b in bundle_items}
         if bundle_items:
@@ -396,24 +428,27 @@ def count_attention(db: Session, area_id: int | None = None, formats: tuple[str,
 def count_by_status(db: Session, area_id: int | None = None,
                     formats: tuple[str, ...] | None = None, with_bundles: bool = False,
                     paid_only: bool = False) -> dict[str, int]:
-    """How many classes a list holds: 'all' (not removed) and 'removed', before any filter."""
-    stmt = (select(Item.status == "archived", func.count()).join(Collection, Collection.item_id == Item.id)
-            .where(Item.kind == "collection", Collection.kind == "programme", Item.deleted_at.is_(None)))
+    """How many classes a list holds: 'all' (not removed), 'removed' and 'deleted', before any filter."""
+    every = (select(Item.id).join(Collection, Collection.item_id == Item.id)
+             .where(Item.kind == "collection", Collection.kind == "programme"))
     if area_id == 0:
-        stmt = stmt.where(Collection.area_id.is_(None))
+        every = every.where(Collection.area_id.is_(None))
     elif area_id:
-        stmt = stmt.where(Collection.area_id == area_id)
+        every = every.where(Collection.area_id == area_id)
     if formats:
-        stmt = stmt.where(Collection.format.in_(formats))
+        every = every.where(Collection.format.in_(formats))
     if paid_only:
-        stmt = stmt.where(Item.id.not_in(free_items()))
+        every = every.where(Item.id.not_in(free_items()))
+    deleted_count = db.execute(select(func.count()).select_from(Item).where(
+        Item.id.in_(every), Item.deleted_at.is_not(None))).scalar_one()
+    stmt = select(Item.status == "archived", func.count()).where(Item.id.in_(every), Item.deleted_at.is_(None))
     counts = {bool(removed): n for removed, n in db.execute(stmt.group_by(Item.status == "archived")).all()}
     if with_bundles and area_id != 0:
         for removed, n in db.execute(select(Item.status == "archived", func.count())
                                      .where(Item.id.in_(bundle_ids(db, area_id) or [0]))
                                      .group_by(Item.status == "archived")).all():
             counts[bool(removed)] = counts.get(bool(removed), 0) + n
-    return {"all": counts.get(False, 0), "removed": counts.get(True, 0)}
+    return {"all": counts.get(False, 0), "removed": counts.get(True, 0), "deleted": deleted_count}
 
 
 def class_categories(db: Session) -> list[tuple[DimClassArea, list[DimCategory]]]:

@@ -245,9 +245,10 @@ def customers_list(request: Request, q: str = "", status: str = "", buying: str 
     country_id = int(country) if country.isdigit() else None
     paged = paginate(db, svc.customers_query(q, status, buying, paid_in, country_id=country_id,
                                              paid_orders=paid_orders), p, scalars=False)
+    countries = svc.customer_countries(db)
     return page(request, "customers_list.html", me=me, paged=paged, q=q, status=status, buying=buying, paid_in=paid_in,
                 BUYING=svc.BUYING, PAID_IN=svc.PAID_IN, PAID_ORDERS=svc.PAID_ORDERS, country=country,
-                paid_orders=paid_orders, countries=svc.customer_countries(db),
+                paid_orders=paid_orders, countries=countries, country_names={c: n for c, n, _ in countries},
                 orders=svc.order_counts(db, [a.id for a, _ in paged.rows]))
 
 

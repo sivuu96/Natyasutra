@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% import "_item_tabs.html" as t with context %}
+{% block title %}{{ item.title }} (deleted){% endblock %}
+{% block content %}
+{% call ui.back() %}<p><a href="{{ list_url }}">&larr; Deleted {{ 'workshops' if collection.format in ('workshop', 'webinar') else (area.item_noun_plural if area else 'classes') }}</a></p>{% endcall %}
+<h1>{{ item.title }} <span class="badge">Deleted</span></h1>
+<p class="lead">Deleted on {{ item.deleted_at|at_day }}. It is kept with its orders, buyers and history; nothing here can be changed.</p>
+
+{{ ui.tabs(base, tabs, tab, {}) }}
+
+{% if tab == 'details' %}
+<div class="two-up">
+  <div class="card"><h3>Sold</h3>
+    <p class="lead">{{ orders_count }} order{{ 's' if orders_count != 1 }} · {{ buyers_count }} buyer{{ 's' if buyers_count != 1 }}</p>
+    <p class="muted">{% if still_watching %}{{ still_watching }} {{ 'person' if still_watching == 1 else 'people' }} can still watch it until their access ends.{% else %}Nobody can watch it now: every buyer's access has ended.{% endif %}
+      <a href="{{ base }}?tab=sales">See the sales</a>.</p></div>
+  <div class="card"><h3>What it was</h3>
+    <p>{{ area.label if area else 'No section' }} · {{ format_labels[collection.format] }}</p>
+    {% if categories %}<p>{{ categories|join(', ') }}</p>{% endif %}
+  </div>
+</div>
+{% if credits %}<h2>People</h2>
+<ul class="plain-list">{% for credit, person, role in credits %}<li><a href="/people/{{ person.id }}">{{ person.display_name }}</a> <span class="muted">· {{ role.label }}</span></li>{% endfor %}</ul>{% endif %}
+{% if item.short_description %}<h2>Short description</h2><p>{{ item.short_description }}</p>{% endif %}
+{% endif %}
+{% if tab == 'sales' %}{{ t.sales_tab(item) }}{% endif %}
+{% if tab == 'history' %}{{ t.history_tab(item) }}{% endif %}
+{% endblock %}

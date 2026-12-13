@@ -96,14 +96,20 @@ def test_people_who_have_the_class_get_every_part_to_the_same_end(db, boss, cour
     old = _access(db, "old@example.org", course["whole"].id)[0]
     old.access_end = datetime.utcnow() - timedelta(days=1)         # and old's access has ended
     db.commit()
-    a_end = _access(db, "a@example.org", course["whole"].id)[0].access_end
+    a_class = _access(db, "a@example.org", course["whole"].id)[0]
+    a_start, a_end, a_line = a_class.access_start, a_class.access_end, a_class.order_item_id
     bundle, owners = bundles.sell_as_parts(db, boss, course["whole"], [course["p1"].id, course["p2"].id])
     assert owners == 2
+    # a clean substitution (review, 2026-12-13): the bundle takes the class's place, with the same start,
+    # end and order; the parts come with those too. Nothing starts on the day of the switch.
     for item in (bundle, course["p1"], course["p2"]):
-        assert _access(db, "a@example.org", item.id)[-1].access_end == a_end
-    assert _access(db, "a@example.org", course["whole"].id)[0].access_end == a_end   # they keep the class
-    assert _access(db, "b@example.org", course["p2"].id)[-1].access_end == b_part2.access_end
-    assert _access(db, "old@example.org", bundle.id) == []
+        got = _access(db, "a@example.org", item.id)
+        assert [(e.access_start, e.access_end, e.order_item_id) for e in got] == [(a_start, a_end, a_line)]
+    assert _access(db, "a@example.org", course["whole"].id) == []
+    assert max(e.access_end for e in _access(db, "b@example.org", course["p2"].id)) == b_part2.access_end
+    old_access = _access(db, "old@example.org", bundle.id)                       # ended: kept, moved
+    assert len(old_access) == 1 and old_access[0].access_end < datetime.utcnow()
+    assert _access(db, "old@example.org", course["p1"].id) == []
     # a renewal of the bundle carries on from their end
     order = sales.record_offline_sale(db, boss, {"email": "a@example.org", "item_id": bundle.id,
                                                  "price_kind": "renewal", "currency": "INR", "amount": None,

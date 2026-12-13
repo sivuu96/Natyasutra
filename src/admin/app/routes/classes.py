@@ -88,7 +88,7 @@ def _tab_totals(db: Session, area_id, formats, shown: int, attention: bool, stat
     the other counts everything it would hold."""
     totals = classes_svc.count_by_status(db, area_id, formats, with_bundles, paid_only)
     if not attention:
-        totals["removed" if status == "archived" else "all"] = shown
+        totals["removed" if status == "archived" else "deleted" if status == "deleted" else "all"] = shown
     return totals
 
 
@@ -206,7 +206,10 @@ def class_detail(request: Request, item_id: int, tab: str = "details", q: str = 
     try:
         detail = classes_svc.class_detail(db, item_id)
     except LookupError:
-        raise not_found("class")
+        deleted = classes_svc.deleted_class(db, item_id)
+        if deleted is None:
+            raise not_found("class")
+        return _deleted_class_page(request, db, me, deleted, tab)
     tab = tab if tab in CLASS_TABS else "details"
     extra = tab_context(db, detail["item"], tab, q, request.query_params)
     if tab == "videos":
@@ -234,6 +237,21 @@ def class_detail(request: Request, item_id: int, tab: str = "details", q: str = 
                 nav_here=nav_here, latest_state=latest.state(db, detail["item"]),
                 schedule_fields=SCHEDULE_FIELDS, schedule_values=values_from(detail["collection"], SCHEDULE_FIELDS),
                 **{**detail, **publish_context(db, detail["item"]), **extra})
+
+
+DELETED_TABS = ("details", "sales", "history")
+
+
+def _deleted_class_page(request: Request, db: Session, me: Account, deleted: dict, tab: str):
+    """A deleted class, read-only: what it was, its sales and its history (review, 2026-12-13: its orders
+    and buyers are kept, and must be easy to find)."""
+    item, coll, area = deleted["item"], deleted["collection"], deleted["area"]
+    tab = tab if tab in DELETED_TABS else "details"
+    list_base = ("/workshops" if coll.format in classes_svc.EVENT_FORMATS
+                 else f"/classes/section/{area.code}" if area else "/classes")
+    return page(request, "class_deleted.html", me=me, tab=tab, tabs=DELETED_TABS, base=f"/classes/{item.id}",
+                nav_here=list_base, list_url=list_base + "?status=deleted",
+                **{**deleted, **tab_context(db, item, tab, "", request.query_params)})
 
 
 def _class_action(request: Request, db: Session, item_id: int, tab: str, fn, ok: str | None = None):

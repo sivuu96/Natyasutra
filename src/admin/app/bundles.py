@@ -15,9 +15,10 @@ Rules:
 
 Selling a class as parts (sell_as_parts): a class that also exists as smaller classes, such as
 Intermediate Lessons and its Part I and Part II, becomes a bundle of those parts. The bundle takes the
-class's name, web address, prices, description, pictures, people, categories and reviews. Everyone who has the
-class now keeps it, and also gets the bundle and every part, to the same end date (a part they already
-have for longer keeps its later end), so they renew the bundle. The class itself is then no longer sold:
+class's name, web address, prices, description, pictures, people, categories and reviews. The bundle takes the
+class's place in everyone's access too, a clean substitution (review, 2026-12-13): every access to the class,
+past and present, becomes access to the bundle with the same start, end and order, and whoever has it now
+also gets every part with those same dates and order. So they renew the bundle. The class itself is then no longer sold:
 its prices end and it is removed from the site, kept with its sales and history.
 """
 
@@ -264,17 +265,24 @@ def part_choices(db: Session, whole: Item) -> list[Item]:
             and links & _video_links(db, item.id)]
 
 
-def _owners(db: Session, item_id: int, at: datetime) -> dict[int, datetime | None]:
-    """Who has the item now, with their latest end (None: for life)."""
-    ends: dict[int, datetime | None] = {}
-    for e in db.execute(select(Entitlement).where(
-            Entitlement.item_id == item_id, Entitlement.status == "active",
-            or_(Entitlement.access_end.is_(None), Entitlement.access_end > at))).scalars():
-        if e.account_id not in ends:
-            ends[e.account_id] = e.access_end
-        elif ends[e.account_id] is not None and (e.access_end is None or e.access_end > ends[e.account_id]):
-            ends[e.account_id] = e.access_end
-    return ends
+
+
+def substitute_access(db: Session, whole_id: int, bundle_id: int, part_ids: list[int], at: datetime) -> int:
+    """The bundle takes the class's place in access: every access to the class, past and present, becomes
+    access to the bundle (same start, end, order and state), and each one still running at `at` also gives
+    every part with the same dates and order. Returns how many people have it now."""
+    moved = list(db.execute(select(Entitlement).where(Entitlement.item_id == whole_id)).scalars())
+    holders = set()
+    for e in moved:
+        e.item_id = bundle_id
+        if e.status == "active" and (e.access_end is None or e.access_end > at):
+            holders.add(e.account_id)
+            for part_id in part_ids:
+                db.add(Entitlement(account_id=e.account_id, item_id=part_id, order_item_id=e.order_item_id,
+                                   access_start=e.access_start, access_end=e.access_end, status="active",
+                                   created_at=at))
+    db.flush()
+    return len(holders)
 
 
 def running_discounts(db: Session, whole: Item, at: datetime) -> list[Discount]:
@@ -359,19 +367,7 @@ def sell_as_parts(db: Session, actor: Account, whole: Item, part_ids: list[int])
                      valid_from=at, is_active=True, created_by=actor.id))
         price.is_active, price.valid_to = False, at
 
-    # everyone who has the class now: the bundle and each part, to the same end
-    owners = _owners(db, whole.id, at)
-    for account_id, end in owners.items():
-        db.add(Entitlement(account_id=account_id, item_id=bundle.id, order_item_id=None, access_start=at,
-                           access_end=end, status="active", created_at=at))
-        for part in parts:
-            have = _owners(db, part.id, at).get(account_id, "none")
-            part_end = end
-            if have != "none" and (have is None or (end is not None and have > end)):
-                part_end = have
-            db.add(Entitlement(account_id=account_id, item_id=part.id, order_item_id=None, access_start=at,
-                               access_end=part_end, status="active", created_at=at))
-        db.flush()
+    owners = substitute_access(db, whole.id, bundle.id, [p.id for p in parts], at)
 
     before_status = whole.status
     whole.status = "archived"
@@ -384,4 +380,4 @@ def sell_as_parts(db: Session, actor: Account, whole: Item, part_ids: list[int])
                                   "reviews": (None, f"{reviews} moved to the bundle")}
                | ({"discounts": (None, "moved to the bundle: " + ", ".join(d.name for d in moved))} if moved else {}))
     db.commit()
-    return bundle, len(owners)
+    return bundle, owners

@@ -15,7 +15,7 @@
       <td>{# a stored file shows once it is in storage: an upload, or an old site's file copied (it then has a width) #}
         {% set stored = media.storage_key if media.width else none %}
         {% set seen = media.external_ref or picture_view(stored) %}{% set small = media.external_ref or picture_view(stored, 320) %}
-        {% if seen %}<a class="picture-row" href="{{ seen }}" target="_blank" rel="noopener">{% if media.media_type == 'photo' and small %}<img src="{{ small }}" alt="" loading="lazy">{% endif %}{{ media_item.title }}</a>{% else %}{{ media_item.title }}{% endif %}</td>
+        {% if seen %}<a class="picture-row" href="{{ seen }}" data-preview data-caption="{{ media_item.title }}{% if media.width %} · {{ media.width }} × {{ media.height }}{% endif %}{% if media.alt_text and media.alt_text != media_item.title %} · {{ media.alt_text }}{% endif %}">{% if media.media_type == 'photo' and small %}<img src="{{ small }}" alt="" loading="lazy">{% endif %}{{ media_item.title }}</a>{% else %}{{ media_item.title }}{% endif %}</td>
       <td>{{ media.alt_text or '—' }}</td>
       <td>{% if 'programme.update' in perms %}{{ ui.post_button('/items/' ~ item.id ~ '/images/remove', 'Remove', 'btn-danger', 'Remove this image from here?', {'media_id': media_item.id, 'role': link.role}) }}{% endif %}</td>
     </tr>
