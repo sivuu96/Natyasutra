@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app import bundles, catalogue, community, content, galleries, items, latest, people, pricing, publishing
 from app import classes as classes_svc
+from app import sales
 from app.content import ValidationError
 from app.db import get_db
 from app.forms import Field, parse
@@ -98,9 +99,17 @@ def tab_context(db: Session, item: Item, tab: str, q: str = "", query=None) -> d
         if _day(query.get("date_from", "")) or _day(query.get("date_to", "")):
             preset = "custom"  # typed dates are used whatever Period says (twelfth review)
         start, end, period_label = sales_period(preset, query.get("date_from", ""), query.get("date_to", ""))
-        where = [OrderItem.item_id == item.id, Order.status.in_(("paid", "refunded"))]
+        where = [OrderItem.item_id == item.id]
         if start is not None:
             where += [Order.created_at >= start, Order.created_at < end]
+        # paid sales, with free sign-ups (orders that came to nothing) apart (review, 2026-12-13)
+        paid_count, free_count = db.execute(select(
+            func.sum(case((sales.paid_for(), 1), else_=0)), func.sum(case((sales.free_order(), 1), else_=0)))
+            .select_from(OrderItem).join(Order, Order.id == OrderItem.order_id).where(*where)).one()
+        paid_count, free_count = int(paid_count or 0), int(free_count or 0)
+        kind = query.get("kind", "")
+        kind = kind if kind in ("paid", "free") else ("free" if free_count and not paid_count else "paid")
+        where.append(sales.free_order() if kind == "free" else sales.paid_for())
         paged = paginate(db, select(OrderItem, Order, Account).join(Order, Order.id == OrderItem.order_id)
                          .join(Account, Account.id == Order.account_id).where(*where)
                          .order_by(Order.created_at.desc(), Order.id.desc()), query.get("p"), scalars=False)
@@ -115,6 +124,7 @@ def tab_context(db: Session, item: Item, tab: str, q: str = "", query=None) -> d
         ctx.update(sales=[tuple(r) for r in paged.rows], sales_paged=paged, sales_periods=SALES_PERIODS,
                    sales_preset=preset, sales_period_label=period_label,
                    sales_from=query.get("date_from", ""), sales_to=query.get("date_to", ""),
+                   sales_kind=kind, sales_counts={"paid": paid_count, "free": free_count},
                    sales_totals={"count": totals[0] or 0, "india": int(totals[1] or 0), "inr": totals[2] or 0,
                                  "abroad": int(totals[3] or 0), "usd": totals[4] or 0})
     elif tab == "reviews":
@@ -202,9 +212,10 @@ def item_publish(request: Request, item_id: int, form: FormData = Depends(posted
 
 
 @router.get("/items/{item_id}")
-def item_open(item_id: int, me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
-    """Any item by its number: goes to its own page."""
-    return redirect(items.item_url(db, _item_or_404(db, item_id)))
+def item_open(request: Request, item_id: int, me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+    """Any item by its number: goes to its own page, keeping what was asked for (?tab=sales&kind=free)."""
+    query = request.url.query
+    return redirect(items.item_url(db, _item_or_404(db, item_id)) + (f"?{query}" if query else ""))
 
 
 @router.post("/items/{item_id}/images/add")

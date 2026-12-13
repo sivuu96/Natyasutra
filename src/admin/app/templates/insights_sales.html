@@ -6,7 +6,7 @@
 {% block content %}
 {% set base = '/insights/sales?' ~ (dates_qs ~ '&' if dates_qs) %}
 <div class="heading-row">
-  <div><h1>Sales summary</h1><p class="lead">{{ period.label }}, compared with {{ previous.label }}. Paid and refunded orders count as sales. Rupees and dollars are kept apart.</p></div>
+  <div><h1>Sales summary</h1><p class="lead">{{ period.label }}, compared with {{ previous.label }}. Paid and refunded orders count as sales; free sign-ups (orders that came to nothing) are counted apart. Rupees and dollars are kept apart.</p></div>
   {% if 'report.export' in perms %}<a class="btn" href="/insights/sales.csv?period={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}">Download as a spreadsheet (CSV)</a>{% endif %}
 </div>
 {{ period_picker('/insights/sales', preset, date_from, date_to, PRESETS,
@@ -20,7 +20,9 @@
   <div class="metric"><span class="metric-label">Sales in dollars</span><span class="metric-value">{{ now.usd|usd }}</span>{{ delta(changes.usd, 'usd') }}
     <span class="metric-note">before refunds of {{ now.refund_usd|usd }} made in this period</span></div>
   <div class="metric"><span class="metric-label">Items sold</span><span class="metric-value">{{ now['items'] }}</span>{{ delta(changes['items']) }}
-    <span class="metric-note">{{ now.free }} free orders · {{ now.refunded_orders }} refunded in this period</span></div>
+    <span class="metric-note">{{ now.refunded_orders }} order{{ 's' if now.refunded_orders != 1 }} refunded in this period</span></div>
+  <div class="metric"><span class="metric-label">Free sign-ups</span><span class="metric-value">{{ now.free }}</span>{{ delta(changes.free) }}
+    <span class="metric-note">by {{ now.free_people }} {{ 'person' if now.free_people == 1 else 'people' }}; not counted as sales</span></div>
   <div class="metric"><span class="metric-label">Discounts given</span><span class="metric-value">{{ discounts.inr|inr }}</span>{{ delta(discount_change, 'inr') }}
     <span class="metric-note">{% if discounts.usd %}and {{ discounts.usd|usd }} · {% endif %}on {{ discounts.discount_orders }} order{{ 's' if discounts.discount_orders != 1 }}</span></div>
 </div>
@@ -55,6 +57,14 @@
     <td class="num">{{ r.inr|inr }}</td><td class="num">{{ r.usd|usd }}</td><td>{% if r.rating %}{{ '%.1f'|format(r.rating[1]) }} ({{ r.rating[0] }}){% else %}—{% endif %}</td></tr>{% endfor %}
 </tbody></table>
 {% else %}<p class="muted">No item sold in this period matches.</p>{% endif %}
+{% endif %}
+
+{% if free_shown %}
+<h2 id="free-signups">Free sign-ups <span class="count count-plain">{{ free_shown|length }}</span></h2>
+<p class="hint">Orders that came to nothing, like a free workshop. They give access but are not sales, so they are not in the figures above.</p>
+<table class="table"><thead><tr><th>Item</th><th>Area</th><th class="num">Sign-ups</th><th class="num">People</th></tr></thead><tbody>
+  {% for r in free_shown %}<tr><td>{% if r.item.deleted_at %}{{ r.item.title }} <span class="muted">(deleted)</span>{% else %}<a href="/items/{{ r.item.id }}?tab=sales&kind=free">{{ r.item.title }}</a>{% endif %}</td><td>{{ r.area }}</td><td class="num">{{ "{:,}".format(r.signups) }}</td><td class="num">{{ "{:,}".format(r.people) }}</td></tr>{% endfor %}
+</tbody></table>
 {% endif %}
 
 {% elif tab == 'places' %}

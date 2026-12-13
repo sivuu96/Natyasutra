@@ -47,6 +47,27 @@ UNPAID = ("initiated", "failed", "abandoned")
 OPEN_CHECKOUT = ("initiated",)
 NOT_PAID = ("initiated", "abandoned")  # the Unpaid tab: a checkout never completed, or still open
 COMPLETED = ("paid", "refunded")
+
+
+def came_to_nothing():
+    """An order with nothing to pay: total 0 in rupees and in dollars (a free workshop sign-up, a free place
+    recorded here, the old site's free sign-ups, a 100%-off coupon)."""
+    return and_(Order.total_inr == 0, func.coalesce(Order.total_usd, 0) == 0)
+
+
+def free_order():
+    """A completed order that came to nothing: Free, kept apart from Paid (review, 2026-12-13). Worked out
+    from the totals, so no stored status changes."""
+    return and_(Order.status.in_(COMPLETED), came_to_nothing())
+
+
+def paid_for():
+    """A completed order that took money: a sale. Paid or refunded, and not free."""
+    return and_(Order.status.in_(COMPLETED), ~came_to_nothing())
+
+
+def is_free(order: Order) -> bool:
+    return order.status in COMPLETED and not Decimal(order.total_inr or 0) and not Decimal(order.total_usd or 0)
 CURRENCIES = {"INR": "Rupees (₹)", "USD": "Dollars ($)"}
 CHECKOUT_HOURS = "checkout_close_hours"
 DEFAULT_CHECKOUT_HOURS = 24
@@ -146,10 +167,14 @@ def orders_query(q: str = "", status: str = "", currency: str = "", date_from: d
         # ... or a class (or anything bought) by its name, deleted ones too (review, 2026-12-13)
         bought = select(OrderItem.order_id).join(Item, Item.id == OrderItem.item_id).where(Item.title.like(like))
         stmt = stmt.where(or_(Order.order_number.like(like), Account.email.like(like), Order.id.in_(bought)))
-    # All (the default), Paid, Unpaid, Refunded, Payment failed (review, 2026-12-13)
+    # All (the default), Paid, Free, Unpaid, Refunded, Payment failed (reviews, 2026-12-13)
     if status == "unpaid":
         stmt = stmt.where(Order.status.in_(NOT_PAID))
-    elif status in ("paid", "refunded", "failed"):
+    elif status == "paid":
+        stmt = stmt.where(Order.status == "paid", ~came_to_nothing())
+    elif status == "free":
+        stmt = stmt.where(free_order())
+    elif status in ("refunded", "failed"):
         stmt = stmt.where(Order.status == status)
     if currency in CURRENCIES:
         stmt = stmt.where(Order.currency == currency)
@@ -356,6 +381,8 @@ def refund(db: Session, order: Order, actor: Account, amount: Decimal | None, ta
     from app import revenue
     if order.status not in ("paid", "refunded"):
         raise ValidationError("Only a paid order can be refunded.")
+    if is_free(order):
+        raise ValidationError("A free order has nothing to refund. To end its access, take the access away.")
     reason, reference = (reason or "").strip(), (reference or "").strip()
     if not reason:
         raise ValidationError("Please say why the order is refunded.")

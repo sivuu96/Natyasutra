@@ -4,7 +4,7 @@
 {% block content %}
 {% call ui.back() %}<p><a href="/orders">&larr; Orders</a></p>{% endcall %}
 <h1>Order {{ order.order_number }}</h1>
-<p class="lead">{{ label(ORDER_STATUS, order.status) }} · {{ order.created_at|at }} ·
+<p class="lead">{{ order_status(order) }} · {{ order.created_at|at }} ·
   {% if 'customer.view' in perms %}<a href="/customers/{{ customer.id }}">{{ customer.email }}</a>{% else %}{{ mask_email(customer.email) }}{% endif %}{% if profile and profile.full_name %} ({{ profile.full_name }}){% endif %}</p>
 <div class="class-layout">
 <section class="class-main">

@@ -68,13 +68,14 @@ def deleted_class(db: Session, item_id: int) -> dict | None:
     many bought it and still have it. None when there is no such deleted class."""
     from app.models import Entitlement, Order, OrderItem
     from app import items as items_svc
+    from app import sales
     item = db.get(Item, item_id)
     collection = db.get(Collection, item_id) if item is not None else None
     if item is None or item.deleted_at is None or collection is None or collection.kind != "programme":
         return None
     sold = db.execute(select(func.count(func.distinct(Order.id)), func.count(func.distinct(Order.account_id)))
                       .join(OrderItem, OrderItem.order_id == Order.id)
-                      .where(OrderItem.item_id == item_id, Order.status.in_(("paid", "refunded")))).one()
+                      .where(OrderItem.item_id == item_id, sales.paid_for())).one()
     now = datetime.utcnow()
     still = db.execute(select(func.count(func.distinct(Entitlement.account_id))).where(
         Entitlement.item_id == item_id, Entitlement.status == "active",

@@ -635,11 +635,13 @@ def customer_profile_fields(db: Session) -> list[Field]:
 # The customer list's filters (twelfth review, 2026-12-12): what they bought and where they paid from,
 # since everyone loaded from the old site is "Not verified yet" until they sign in to the new one.
 BUYING = {"access_now": "Has access now", "ending": "Access ends in the next 30 days",
-          "lapsed": "Had access, ended, not renewed", "bought": "Bought something", "never": "Never bought",
+          "lapsed": "Had access, ended, not renewed", "bought": "Bought something",
+          "free_only": "Free sign-ups only, never paid", "never": "Never bought or signed up",
           "unfinished": "Started paying, never finished"}
 PAID_IN = {"inr": "Rupees (India)", "usd": "Dollars (abroad)"}
 # How many paid orders (paid or later refunded, as the list's Paid orders column counts them): review
-# 2026-12-13. "Bought something" and "Never bought" under Buying cover one or more, and none.
+# 2026-12-13. Free sign-ups (orders that came to nothing) are not paid orders: "Free sign-ups only" finds
+# people who joined free and never paid (review, 2026-12-13, third round). "Bought something" and "Never bought" under Buying cover one or more, and none.
 PAID_ORDERS = {"1": "More than 1", "5": "More than 5", "10": "More than 10"}
 
 
@@ -656,7 +658,9 @@ def _buying_where(buying: str, now: datetime):
     from app.models import Entitlement, Order
     open_access = select(Entitlement.account_id).where(
         Entitlement.status == "active", or_(Entitlement.access_end.is_(None), Entitlement.access_end > now))
-    paid = select(Order.account_id).where(Order.status.in_(("paid", "refunded")))
+    from app.sales import free_order, paid_for
+    paid = select(Order.account_id).where(paid_for())
+    free = select(Order.account_id).where(free_order())
     if buying == "access_now":
         return Account.id.in_(open_access)
     if buying == "ending":
@@ -667,8 +671,10 @@ def _buying_where(buying: str, now: datetime):
         return and_(Account.id.in_(select(Entitlement.account_id)), Account.id.not_in(open_access))
     if buying == "bought":  # the other side of "never" (review, 2026-12-12)
         return Account.id.in_(paid)
+    if buying == "free_only":
+        return and_(Account.id.in_(free), Account.id.not_in(paid))
     if buying == "never":
-        return Account.id.not_in(paid)
+        return and_(Account.id.not_in(paid), Account.id.not_in(free))
     if buying == "unfinished":
         return and_(Account.id.in_(select(Order.account_id).where(Order.status.not_in(("paid", "refunded")))),
                     Account.id.not_in(paid))
@@ -678,6 +684,7 @@ def _buying_where(buying: str, now: datetime):
 def customers_query(q: str = "", status: str = "", buying: str = "", paid_in: str = "", now: datetime | None = None,
                     country_id: int | None = None, paid_orders: str = ""):
     from app.models import Order
+    from app.sales import paid_for
     customer_ids = select(AccountRole.account_id).where(AccountRole.role == "customer", AccountRole.revoked_at.is_(None))
     stmt = (select(Account, Profile).outerjoin(Profile, Profile.account_id == Account.id)
             .where(Account.id.in_(customer_ids)))
@@ -692,19 +699,21 @@ def customers_query(q: str = "", status: str = "", buying: str = "", paid_in: st
         stmt = stmt.where(where)
     if paid_in in PAID_IN:
         currency = Order.currency == "USD" if paid_in == "usd" else Order.currency != "USD"
-        stmt = stmt.where(Account.id.in_(select(Order.account_id).where(Order.status == "paid", currency)))
+        stmt = stmt.where(Account.id.in_(select(Order.account_id).where(paid_for(), currency)))
     if country_id:
         stmt = stmt.where(Profile.country_id == country_id)
     if paid_orders in PAID_ORDERS:
         stmt = stmt.where(Account.id.in_(
-            select(Order.account_id).where(Order.status.in_(("paid", "refunded"))).group_by(Order.account_id)
+            select(Order.account_id).where(paid_for()).group_by(Order.account_id)
             .having(func.count() > int(paid_orders))))
     return stmt.order_by(Account.created_at.desc(), Account.id.desc())
 
 
 def order_counts(db: Session, ids: list[int]) -> dict[int, int]:
+    """Paid orders per customer (paid or later refunded; free sign-ups not counted)."""
+    from app.sales import paid_for
     return dict(db.execute(select(Order.account_id, func.count()).where(
-        Order.account_id.in_(ids or [0]), Order.status.in_(("paid", "refunded"))).group_by(Order.account_id)).all())
+        Order.account_id.in_(ids or [0]), paid_for()).group_by(Order.account_id)).all())
 
 
 def get_customer(db: Session, account_id: int) -> Account:

@@ -64,7 +64,7 @@
 {% if month %}
 <h2>Sales this month <a class="small" href="/insights/sales">See the full summary</a></h2>
 <div class="metrics">
-  <div class="metric"><span class="metric-label">Orders</span><span class="metric-value">{{ month.now.orders }}</span>{{ delta({'diff': month.now.orders - month.before.orders, 'up': month.now.orders > month.before.orders, 'down': month.now.orders < month.before.orders}) }}<span class="metric-note">same days last month: {{ month.before.orders }}</span></div>
+  <div class="metric"><span class="metric-label">Orders</span><span class="metric-value">{{ month.now.orders }}</span>{{ delta({'diff': month.now.orders - month.before.orders, 'up': month.now.orders > month.before.orders, 'down': month.now.orders < month.before.orders}) }}<span class="metric-note">paid; same days last month: {{ month.before.orders }}{% if month.now.free %} · and {{ month.now.free }} free sign-up{{ 's' if month.now.free != 1 }}{% endif %}</span></div>
   <div class="metric"><span class="metric-label">Rupees</span><span class="metric-value">{{ month.now.inr|inr }}</span><span class="metric-note">last month: {{ month.before.inr|inr }}</span></div>
   <div class="metric"><span class="metric-label">Dollars</span><span class="metric-value">{{ month.now.usd|usd }}</span><span class="metric-note">last month: {{ month.before.usd|usd }}</span></div>
   {% set rf = month.refunds %}

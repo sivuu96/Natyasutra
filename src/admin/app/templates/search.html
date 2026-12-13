@@ -15,6 +15,6 @@
 {% if media %}<p class="muted">Videos, tracks and images with "{{ q }}" in their title: {{ media }}. <a href="/media?q={{ q|urlencode }}">See them</a>.</p>{% endif %}
 {% if found.people %}<h2>Artists</h2><ul class="plain-list">{% for p in found.people %}<li><a href="/people/{{ p.id }}">{{ p.display_name }}</a></li>{% endfor %}</ul>{% endif %}
 {% if found.customers %}<h2>Customers</h2><ul class="plain-list">{% for a, prof in found.customers %}<li><a href="/customers/{{ a.id }}">{{ a.email }}</a>{% if prof and prof.full_name %} · {{ prof.full_name }}{% endif %}</li>{% endfor %}</ul>{% endif %}
-{% if found.orders %}<h2>Orders</h2><ul class="plain-list">{% for o in found.orders %}<li><a href="/orders/{{ o.id }}">{{ o.order_number }}</a> · {{ label(ORDER_STATUS, o.status) }}</li>{% endfor %}</ul>{% endif %}
+{% if found.orders %}<h2>Orders</h2><ul class="plain-list">{% for o in found.orders %}<li><a href="/orders/{{ o.id }}">{{ o.order_number }}</a> · {{ order_status(o) }}</li>{% endfor %}</ul>{% endif %}
 {% endif %}
 {% endblock %}

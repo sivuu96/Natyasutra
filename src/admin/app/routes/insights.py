@@ -50,11 +50,12 @@ def sales_summary(request: Request, period: str = "this_month", date_from: str =
         area = q = ""
     else:
         q = q.strip()
-        known = {a["key"] for a in summary["areas"]}
+        known = {a["key"] for a in summary["areas"]} | {r["area_key"] for r in summary["free_items"]}
         area = area if area in known else ""
-        shown = [r for r in summary["items"] if (not area or r["area_key"] == area)
-                 and (not q or q.casefold() in r["item"].title.casefold())]
-        extra = {"shown_items": shown}
+        wanted = lambda r: ((not area or r["area_key"] == area)  # noqa: E731
+                            and (not q or q.casefold() in r["item"].title.casefold()))
+        extra = {"shown_items": [r for r in summary["items"] if wanted(r)],
+                 "free_shown": [r for r in summary["free_items"] if wanted(r)]}
     chosen = None
     if tab == "gurus" and person.isdigit():
         chosen = db.get(Contributor, int(person))

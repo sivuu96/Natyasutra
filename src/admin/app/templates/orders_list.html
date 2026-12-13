@@ -9,7 +9,7 @@
 <nav class="tabs" aria-label="Which orders">
   {% for k, v in ORDER_TABS.items() %}<a {% if status == k %}class="current" aria-current="page" {% endif %}href="/orders{{ '?status=' ~ k if k }}">{{ v }} <span class="count">{{ "{:,}".format(tab_counts.get(k, 0)) }}</span></a>{% endfor %}
 </nav>
-<p class="hint">Unpaid means a checkout that was never completed. Payment failed means the gateway turned the payment down.</p>
+<p class="hint">Free means a completed order that came to nothing, like a free workshop sign-up. Unpaid means a checkout that was never completed. Payment failed means the gateway turned the payment down.</p>
 <form method="get" class="filters">
   {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
   <div><label for="q">Order number, email or what was bought</label><input id="q" name="q" type="search" value="{{ q }}"></div>
@@ -33,7 +33,7 @@
       <td>{{ countries.get(c.id, '—') }}</td>
       <td>{{ titles.get(o.id, [])|join(', ')|truncate(80) }}</td>
       <td class="nowrap">{{ cur(o.total_usd if o.currency == 'USD' else o.total_inr, o.currency, 2) }}</td>
-      <td>{{ label(ORDER_STATUS, o.status) }}</td></tr>
+      <td>{{ order_status(o) }}</td></tr>
   {% endfor %}</tbody>
 </table>
 {{ ui.pager(paged) }}

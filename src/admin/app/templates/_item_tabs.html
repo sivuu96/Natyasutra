@@ -244,12 +244,23 @@
 <h2>Sales</h2>
 <form method="get" action="{{ request.url.path }}" class="filters">
   <input type="hidden" name="tab" value="sales">
+  {% if sales_kind == 'free' %}<input type="hidden" name="kind" value="free">{% endif %}
   <div><label for="sales-period">Period</label><select id="sales-period" name="period">
     {% for k, v in sales_periods.items() %}<option value="{{ k }}" {% if sales_preset == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
   <div><label for="sales-from">From</label><input id="sales-from" name="date_from" type="date" value="{{ sales_from }}"></div>
   <div><label for="sales-to">To</label><input id="sales-to" name="date_to" type="date" value="{{ sales_to }}"></div>
   <button class="btn-primary" type="submit">Show</button>
 </form>
+{% if sales_counts.free %}
+{% set sales_qs = (('&period=' ~ sales_preset) if sales_preset != 'all' else '') ~ ('&date_from=' ~ sales_from if sales_from else '') ~ ('&date_to=' ~ sales_to if sales_to else '') %}
+<nav class="segmented" aria-label="Paid or free">
+  <a {% if sales_kind == 'paid' %}class="current" aria-current="page" {% endif %}href="{{ request.url.path }}?tab=sales&kind=paid{{ sales_qs }}">Paid sales <span class="count count-plain">{{ "{:,}".format(sales_counts.paid) }}</span></a>
+  <a {% if sales_kind == 'free' %}class="current" aria-current="page" {% endif %}href="{{ request.url.path }}?tab=sales&kind=free{{ sales_qs }}">Free sign-ups <span class="count count-plain">{{ "{:,}".format(sales_counts.free) }}</span></a>
+</nav>
+{% endif %}
+{% if sales_kind == 'free' %}
+<p class="lead">{{ sales_period_label }}: {{ "{:,}".format(sales_totals.count) }} free sign-up{{ 's' if sales_totals.count != 1 }}. They came to nothing, so they are not counted as sales.</p>
+{% else %}
 <p class="lead">{{ sales_period_label }}: {{ sales_totals.count }} sold, before refunds.</p>
 <div class="two-up">
   <div class="card"><h3>India <span class="muted small">(paid in rupees)</span></h3>
@@ -257,19 +268,21 @@
   <div class="card"><h3>Abroad <span class="muted small">(paid in dollars)</span></h3>
     <p class="lead">{{ sales_totals.abroad }} sold · {{ sales_totals.usd|usd }}</p></div>
 </div>
+{% endif %}
 {% if sales %}
 <table class="table">
-  <thead><tr><th>Date</th><th>Order</th><th>Customer</th><th>New or renewal</th><th>Amount</th><th>Status</th></tr></thead>
+  <thead><tr><th>Date</th><th>Order</th><th>Customer</th><th>New or renewal</th>{% if sales_kind != 'free' %}<th>Amount</th>{% endif %}<th>Status</th></tr></thead>
   <tbody>{% for line, order, customer in sales %}
     <tr><td>{{ order.created_at|at_day }}</td>
       <td>{% if 'transaction.view' in perms %}<a href="/orders/{{ order.id }}">{{ order.order_number }}</a>{% else %}{{ order.order_number }}{% endif %}</td>
       <td>{% if 'customer.view' in perms %}<a href="/customers/{{ customer.id }}">{{ customer.email }}</a>{% else %}{{ mask_email(customer.email) }}{% endif %}</td>
       <td>{{ 'Renewal' if line.price_kind == 'renewal' else 'New' }}</td>
-      <td>{{ cur(line.line_total_usd if order.currency == 'USD' else line.line_total_inr, order.currency, 2) }}</td>
-      <td>{{ label(ORDER_STATUS, order.status) }}</td></tr>
+      {% if sales_kind != 'free' %}<td>{{ cur(line.line_total_usd if order.currency == 'USD' else line.line_total_inr, order.currency, 2) }}</td>{% endif %}
+      <td>{{ order_status(order) }}</td></tr>
   {% endfor %}</tbody>
 </table>
 {{ ui.pager(sales_paged) }}
+{% elif sales_kind == 'free' %}{{ ui.empty('No free sign-ups in this period.') }}
 {% else %}{{ ui.empty('Not sold yet.' if sales_preset == 'all' else 'No sales in this period.') }}{% endif %}
 {%- endmacro %}
 

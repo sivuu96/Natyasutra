@@ -638,6 +638,8 @@ def gross_for(line: OrderItem, order: Order) -> Decimal:
 def calculate_entry(db: Session, line: OrderItem, order: Order) -> RevenueEntry | None:
     if db.execute(select(RevenueEntry.id).where(RevenueEntry.order_item_id == line.id)).first():
         return None
+    if not Decimal(order.total_inr or 0) and not Decimal(order.total_usd or 0):
+        return None   # a free sign-up: nothing to split, and not a sale for anyone's figures
     from app import bundles
     if bundles.is_bundle_kind(db, line.item_id):
         return _bundle_entry(db, line, order)
@@ -688,10 +690,12 @@ def write_lines(db: Session, entry: RevenueEntry, parts, gross: Decimal | None =
 
 
 def sales_without_revenue(db: Session, limit: int = 200) -> list[tuple[OrderItem, Order, Item]]:
+    """Paid sales not split yet. A free sign-up (an order that came to nothing) has nothing to split."""
+    from app.sales import came_to_nothing
     has_entry = select(RevenueEntry.order_item_id)
     return [tuple(r) for r in db.execute(
         select(OrderItem, Order, Item).join(Order, Order.id == OrderItem.order_id).join(Item, Item.id == OrderItem.item_id)
-        .where(Order.status == "paid", OrderItem.id.not_in(has_entry))
+        .where(Order.status == "paid", OrderItem.id.not_in(has_entry), ~came_to_nothing())
         .order_by(Order.created_at.desc()).limit(limit)).all()]
 
 

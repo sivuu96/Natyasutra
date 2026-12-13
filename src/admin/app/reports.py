@@ -2,7 +2,8 @@
 
 Definitions (shown on the pages too):
 - A sale is an order that was paid. Orders later refunded still count as sales, and the refund is
-  shown separately, so the figures don't change after the fact.
+  shown separately, so the figures don't change after the fact. An order that came to nothing (a free
+  workshop sign-up, a free place) is a free sign-up, not a sale: counted apart (review, 2026-12-13).
 - Revenue is the order total, per currency. Rupees and dollars are never added together, because
   there is no exchange rate in the data (open question 16).
 - The Orders tile tells rupee orders from dollar orders by the order currency. The India and Abroad
@@ -26,6 +27,7 @@ from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
 from app import fmt
+from app.sales import came_to_nothing, free_order, paid_for
 from app.models import (
     Account, Collection, Contributor, Discount, DeductionHead, OrderDiscount, DimCategory, DimClassArea, DimCountry,
     DimLearningState, DimState,
@@ -106,21 +108,23 @@ def _in(period: Period):
 
 
 def headline(db: Session, period: Period) -> dict:
+    """Paid orders (sales) in the period, and free sign-ups counted apart."""
     row = db.execute(select(
         func.count(),
         func.sum(case((Order.currency == "INR", Order.total_inr), else_=0)),
         func.sum(case((Order.currency == "USD", Order.total_usd), else_=0)),
         func.sum(case((Order.currency == "INR", 1), else_=0)),
         func.sum(case((Order.currency == "USD", 1), else_=0)),
-        func.sum(case((and_(Order.total_inr == 0, func.coalesce(Order.total_usd, 0) == 0), 1), else_=0)),
-    ).where(Order.status.in_(SOLD), _in(period))).one()
+    ).where(paid_for(), _in(period))).one()
     items = db.execute(select(func.coalesce(func.sum(OrderItem.quantity), 0)).join(Order, Order.id == OrderItem.order_id)
-                       .where(Order.status.in_(SOLD), _in(period))).scalar_one()
+                       .where(paid_for(), _in(period))).scalar_one()
+    free, free_people = db.execute(select(func.count(), func.count(func.distinct(Order.account_id)))
+                                   .where(free_order(), _in(period))).one()
     refunds = refund_totals(db, period)
     return {"orders": row[0] or 0, "inr": Decimal(row[1] or 0), "usd": Decimal(row[2] or 0),
             "india": int(row[3] or 0), "abroad": int(row[4] or 0), "refund_inr": refunds["inr"],
-            "refund_usd": refunds["usd"], "refunded_orders": refunds["orders"], "free": int(row[5] or 0),
-            "items": int(items or 0)}
+            "refund_usd": refunds["usd"], "refunded_orders": refunds["orders"], "free": int(free or 0),
+            "free_people": int(free_people or 0), "items": int(items or 0)}
 
 
 def refund_totals(db: Session, period: Period) -> dict:
@@ -193,7 +197,7 @@ def by_area_and_item(db: Session, period: Period) -> tuple[list[dict], list[dict
                func.sum(func.coalesce(OrderItem.line_total_usd, 0)))
         .join(Order, Order.id == OrderItem.order_id)
         .outerjoin(Profile, Profile.account_id == Order.account_id)
-        .where(Order.status.in_(SOLD), _in(period))
+        .where(paid_for(), _in(period))
         .group_by(OrderItem.item_id, OrderItem.price_kind, Order.currency, in_india)).all()
     titles = {i.id: i for i in db.execute(select(Item).where(Item.id.in_({r[0] for r in rows} or {0}))).scalars()}
     where = item_areas(db, titles)
@@ -222,6 +226,18 @@ def by_area_and_item(db: Session, period: Period) -> tuple[list[dict], list[dict
     for row in item_rows:
         row["rating"] = ratings.get(row["item"].id)
     return area_rows, item_rows
+
+
+def free_items(db: Session, period: Period) -> list[dict]:
+    """What was signed up for free in the period (orders that came to nothing), most sign-ups first."""
+    rows = db.execute(select(OrderItem.item_id, func.sum(OrderItem.quantity), func.count(func.distinct(Order.account_id)))
+                      .join(Order, Order.id == OrderItem.order_id).where(free_order(), _in(period))
+                      .group_by(OrderItem.item_id)).all()
+    titles = {i.id: i for i in db.execute(select(Item).where(Item.id.in_({r[0] for r in rows} or {0}))).scalars()}
+    where = item_areas(db, titles)
+    result = [{"item": titles[item_id], "area": where.get(item_id, OTHER)[1], "area_key": where.get(item_id, OTHER)[0],
+               "signups": int(quantity or 0), "people": int(people or 0)} for item_id, quantity, people in rows]
+    return sorted(result, key=lambda r: (-r["signups"], r["item"].title))
 
 
 def area_totals(areas: list[dict]) -> dict:
@@ -270,7 +286,7 @@ def _city_key(city: str | None) -> str:
 
 
 def places(db: Session, period: Period) -> list[dict]:
-    """Where the buyers of the period's sales live, as a tree: country, then state (only India's buyers
+    """Where the buyers of the period's sales (paid orders) live, as a tree: country, then state (only India's buyers
     have one), then city. Each place: orders, customers, rupees, dollars, and its share of the orders.
     The place is the buyer's profile now (orders don't keep their own)."""
     rows = db.execute(
@@ -281,7 +297,7 @@ def places(db: Session, period: Period) -> list[dict]:
         .select_from(Order).outerjoin(Profile, Profile.account_id == Order.account_id)
         .outerjoin(DimCountry, DimCountry.id == Profile.country_id)
         .outerjoin(DimState, DimState.id == Profile.state_id)
-        .where(Order.status.in_(SOLD), _in(period))
+        .where(paid_for(), _in(period))
         .group_by(DimCountry.id, DimCountry.name, DimState.id, DimState.name, Profile.city)).all()
     total = sum(r[5] for r in rows) or 1
 
@@ -365,7 +381,7 @@ def sales_summary(db: Session, preset: str, date_from: date | None, date_to: dat
     now_d, before_d = discounts(db, current), discounts(db, previous)
     result = {
         "period": current, "previous": previous, "now": now_h, "before": before_h,
-        "changes": {k: change(now_h[k], before_h[k]) for k in ("orders", "inr", "usd", "items")},
+        "changes": {k: change(now_h[k], before_h[k]) for k in ("orders", "inr", "usd", "items", "free")},
         "discounts": now_d, "discount_change": change(now_d["inr"], before_d["inr"]),
     }
     if tab == "places":
@@ -374,7 +390,7 @@ def sales_summary(db: Session, preset: str, date_from: date | None, date_to: dat
         result["gurus"] = gurus(db, current)
     else:
         areas, items = by_area_and_item(db, current)
-        result.update(areas=areas, items=items, area_total=area_totals(areas))
+        result.update(areas=areas, items=items, area_total=area_totals(areas), free_items=free_items(db, current))
     return result
 
 
@@ -386,7 +402,7 @@ def export_rows(db: Session, period: Period) -> list[list]:
         select(Order.order_number, Order.created_at, Account.email, DimCountry.name, DimState.name, Order.status,
                Order.currency, Item.title, Item.id, OrderItem.price_kind, OrderItem.quantity,
                OrderItem.line_total_inr, OrderItem.line_total_usd, Order.discount_inr, Order.discount_usd,
-               Order.refunded_inr, Order.refunded_usd)
+               Order.refunded_inr, Order.refunded_usd, came_to_nothing())
         .join(Order, Order.id == OrderItem.order_id).join(Account, Account.id == Order.account_id)
         .join(Item, Item.id == OrderItem.item_id)
         .outerjoin(Profile, Profile.account_id == Order.account_id)
@@ -396,7 +412,8 @@ def export_rows(db: Session, period: Period) -> list[list]:
     where = item_areas(db, {r[8] for r in found})
     for r in found:
         usd = r[6] == "USD"
-        rows.append([r[0], fmt.india(r[1]).strftime("%Y-%m-%d %H:%M"), r[2], r[3] or "", r[4] or "", r[5], r[6],
+        status = "free" if r[17] else r[5]   # came to nothing: a free sign-up, not a sale
+        rows.append([r[0], fmt.india(r[1]).strftime("%Y-%m-%d %H:%M"), r[2], r[3] or "", r[4] or "", status, r[6],
                      r[7], where.get(r[8], OTHER)[1], "renewal" if r[9] == "renewal" else "new", r[10],
                      str(r[12] if usd else r[11]), str(r[14] if usd else r[13]), str(r[16] if usd else r[15])])
     return rows

@@ -44,8 +44,11 @@ def orders_list(request: Request, q: str = "", status: str = "", currency: str =
     status = status if status in ORDER_TABS else ""
     sales.close_stale_checkouts(db)  # past the time limit, an open checkout is abandoned
     counts = dict(db.execute(select(Order.status, func.count()).group_by(Order.status)).all())
+    free = db.execute(select(func.count()).select_from(Order).where(sales.free_order(), Order.status == "paid")).scalar_one()
     tab_counts = {"": sum(counts.values()), "unpaid": sum(counts.get(s, 0) for s in sales.NOT_PAID),
                   **{s: counts.get(s, 0) for s in ("paid", "refunded", "failed")}}
+    tab_counts["paid"] -= free
+    tab_counts["free"] = free
     paged = paginate(db, sales.orders_query(q, status, currency, _date(date_from), _date(date_to), gateway=gateway,
                                             country_id=country_id), p, scalars=False)
     ids = [o.id for o, _ in paged.rows] or [0]

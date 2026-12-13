@@ -57,7 +57,7 @@
 {% if tab == 'orders' %}
 <h2>Orders</h2>
 {% if orders %}<table class="table"><thead><tr><th>Date</th><th>Order</th><th>Status</th><th>Total</th></tr></thead><tbody>
-  {% for o, _ in orders %}<tr><td>{{ o.created_at|at_day }}</td><td><a href="/orders/{{ o.id }}">{{ o.order_number }}</a></td><td>{{ label(ORDER_STATUS, o.status) }}</td>
+  {% for o, _ in orders %}<tr><td>{{ o.created_at|at_day }}</td><td><a href="/orders/{{ o.id }}">{{ o.order_number }}</a></td><td>{{ order_status(o) }}</td>
     <td>{{ cur(o.total_usd if o.currency == 'USD' else o.total_inr, o.currency, 2) }}</td></tr>{% endfor %}
 </tbody></table>{% else %}<p class="muted">No orders.</p>{% endif %}
 {% endif %}

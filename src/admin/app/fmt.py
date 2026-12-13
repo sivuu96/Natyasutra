@@ -82,7 +82,14 @@ ORDER_STATUS = {  # five kept (db/ddl/051_order_statuses.sql), four shown (revie
     "abandoned": "Unpaid",
 }
 # the Orders list's tabs: everything, then one per status shown
-ORDER_TABS = {"": "All", "paid": "Paid", "unpaid": "Unpaid", "refunded": "Refunded", "failed": "Payment failed"}
+ORDER_TABS = {"": "All", "paid": "Paid", "free": "Free", "unpaid": "Unpaid", "refunded": "Refunded",
+              "failed": "Payment failed"}
+
+
+def order_status(order) -> str:
+    """An order's status as shown: a completed order that came to nothing reads Free (review, 2026-12-13)."""
+    from app.sales import is_free
+    return "Free" if is_free(order) else ORDER_STATUS.get(order.status, order.status)
 # an order's history keeps the steps as they were, some from before the five
 ORDER_STEP = {**ORDER_STATUS, "initiated": "Checkout started", "abandoned": "Unpaid (checkout not completed)",
               "at_gateway": "At the payment page", "cancelled": "Cancelled"}
@@ -167,7 +174,7 @@ def parse_length(text: str | None) -> int | None:
 FILTERS = {"duration": length, "inr": inr, "usd": usd, "when": when, "day": day, "at": at, "at_day": at_day, "iso": iso, "pct": pct}
 GLOBALS = {
     "cur": cur, "label": label, "mask_email": mask_email,
-    "ORDER_STATUS": ORDER_STATUS, "ORDER_TABS": ORDER_TABS, "ORDER_STEP": ORDER_STEP, "PAYOUT_KINDS": PAYOUT_KINDS, "PAYMENT_STATUS": PAYMENT_STATUS, "ENTITLEMENT_STATUS": ENTITLEMENT_STATUS,
+    "ORDER_STATUS": ORDER_STATUS, "ORDER_TABS": ORDER_TABS, "order_status": order_status, "ORDER_STEP": ORDER_STEP, "PAYOUT_KINDS": PAYOUT_KINDS, "PAYMENT_STATUS": PAYMENT_STATUS, "ENTITLEMENT_STATUS": ENTITLEMENT_STATUS,
     "ACCOUNT_STATUS": ACCOUNT_STATUS, "DISCOUNT_STATUS": DISCOUNT_STATUS, "SHIPMENT_STATUS": SHIPMENT_STATUS,
     "PAYOUT_STATUS": PAYOUT_STATUS, "REVIEW_STATUS": REVIEW_STATUS, "FEEDBACK_STATUS": FEEDBACK_STATUS,
     "CART_STATUS": CART_STATUS, "CONTRIBUTOR_TYPES": CONTRIBUTOR_TYPES, "MEDIA_TYPES": MEDIA_TYPES,
