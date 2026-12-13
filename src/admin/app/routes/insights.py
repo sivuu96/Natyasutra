@@ -4,16 +4,17 @@ from __future__ import annotations
 
 import csv
 import io
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, Response
 from sqlalchemy.orm import Session
 
-from app import reports
+from app import reports, revenue
 from app.content import ValidationError
 from app.db import get_db
 from app.forms import Field, parse_one
-from app.models import Account
+from app.models import Account, Contributor
 from app.web import audit, page, require
 
 router = APIRouter()
@@ -31,16 +32,40 @@ def _dates(date_from: str, date_to: str):
 
 @router.get("/insights/sales", response_class=HTMLResponse)
 def sales_summary(request: Request, period: str = "this_month", date_from: str = "", date_to: str = "",
+                  tab: str = "sold", area: str = "", q: str = "", person: str = "",
                   me: Account = Depends(require("report.view")), db: Session = Depends(get_db)):
+    """The overview, then three tabs that keep the chosen dates (thirteenth review, 2026-12-13): What sold
+    (by area, then the items, filtered by area or name), Where customers are (a tree of places), and Earned
+    by gurus and artists, where picking a person shows their classes sold in the same dates."""
     period = period if period in reports.PRESETS else "this_month"
     start, end = _dates(date_from, date_to)
     if start:
         period = "custom"
     elif period == "custom":
         period = "this_month"
-    summary = reports.sales_summary(db, period, start, end)
+    tab = tab if tab in reports.SUMMARY_TABS else "sold"
+    summary = reports.sales_summary(db, period, start, end, tab)
+    extra = {}
+    if tab != "sold":
+        area = q = ""
+    else:
+        q = q.strip()
+        known = {a["key"] for a in summary["areas"]}
+        area = area if area in known else ""
+        shown = [r for r in summary["items"] if (not area or r["area_key"] == area)
+                 and (not q or q.casefold() in r["item"].title.casefold())]
+        extra = {"shown_items": shown}
+    chosen = None
+    if tab == "gurus" and person.isdigit():
+        chosen = db.get(Contributor, int(person))
+    if chosen:
+        current = summary["period"]
+        extra.update(wheels=revenue.person_wheel(db, chosen.id, current.start.date(), current.last_day),
+                     person_classes=revenue.person_classes(db, chosen.id, current.start.date(), current.last_day))
+    keep = {"period": period, "date_from": date_from, "date_to": date_to}
     return page(request, "insights_sales.html", me=me, preset=period, date_from=date_from, date_to=date_to,
-                PRESETS=reports.PRESETS, **summary)
+                PRESETS=reports.PRESETS, TABS=reports.SUMMARY_TABS, tab=tab, area=area, q=q, chosen=chosen,
+                dates_qs=urlencode({k: v for k, v in keep.items() if v}), **summary, **extra)
 
 
 @router.get("/insights/sales.csv")

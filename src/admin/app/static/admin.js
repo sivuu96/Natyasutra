@@ -724,3 +724,45 @@
     update();
   });
 })();
+
+// A tree table (table[data-tree], the Sales summary's places): each row with places under it has a button
+// that opens and closes them; closing also closes everything further down. It starts with only the top
+// rows shown. Without JavaScript every row shows, fully opened.
+(function () {
+  "use strict";
+  document.querySelectorAll("table[data-tree]").forEach(function (table) {
+    var rows = Array.prototype.slice.call(table.querySelectorAll("tbody tr"));
+    var kids = {};
+    rows.forEach(function (row) {
+      var parent = row.getAttribute("data-parent");
+      if (parent) { (kids[parent] = kids[parent] || []).push(row); }
+    });
+    function button(row) { return row.querySelector(".tree-toggle"); }
+    function setOpen(row, open) {
+      var b = button(row);
+      if (b) { b.setAttribute("aria-expanded", open ? "true" : "false"); }
+      (kids[row.getAttribute("data-key")] || []).forEach(function (child) {
+        child.hidden = !open;
+        if (!open) { setOpen(child, false); }
+      });
+    }
+    rows.forEach(function (row) { if (!row.getAttribute("data-parent")) { setOpen(row, false); } });
+    table.addEventListener("click", function (event) {
+      var b = event.target.closest(".tree-toggle");
+      if (!b) { return; }
+      setOpen(b.closest("tr"), b.getAttribute("aria-expanded") !== "true");
+    });
+    var tools = table.previousElementSibling;
+    if (tools && tools.classList.contains("tree-tools")) {
+      tools.hidden = false;
+      tools.addEventListener("click", function (event) {
+        var all = event.target.getAttribute("data-tree-all");
+        if (!all) { return; }
+        rows.forEach(function (row) {
+          if (all === "open") { row.hidden = false; if (button(row)) { button(row).setAttribute("aria-expanded", "true"); } }
+        });
+        if (all === "close") { rows.forEach(function (row) { if (!row.getAttribute("data-parent")) { setOpen(row, false); } }); }
+      });
+    }
+  });
+})();

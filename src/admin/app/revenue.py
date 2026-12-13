@@ -817,6 +817,50 @@ def person_wheel(db: Session, contributor_id: int, date_from: date | None = None
     return result
 
 
+def person_classes(db: Session, contributor_id: int, date_from: date | None = None,
+                   date_to: date | None = None) -> list[dict]:
+    """Each of a person's classes sold in the dates (thirteenth review, 2026-12-13): how many sales (new and
+    renewals, and how many of them in a bundle), what those sales came to, and their share after TDS, in
+    rupees and dollars. Counted as person_wheel counts, so the columns add up to the wheel's total and
+    their share. For a bundle, only the part of the sale for the class counts."""
+    entries = entries_query(contributor_id, None, date_from, date_to).where(RevenueEntry.status == "calculated")
+    entry_ids = select(entries.with_only_columns(RevenueEntry.id).order_by(None).subquery().c.id)
+    rows = db.execute(select(RevenueLine, RevenueEntry.currency, DeductionHead, OrderItem.item_id,
+                             OrderItem.price_kind)
+                      .join(RevenueEntry, RevenueEntry.id == RevenueLine.entry_id)
+                      .join(DeductionHead, DeductionHead.id == RevenueLine.head_id)
+                      .join(OrderItem, OrderItem.id == RevenueEntry.order_item_id)
+                      .where(RevenueLine.entry_id.in_(entry_ids))).all()
+    slices: dict[tuple[int, int | None], list] = defaultdict(list)
+    for line, currency, head, sold_id, kind in rows:
+        slices[(line.entry_id, line.item_id)].append((line, currency, head, sold_id, kind))
+    classes: dict[int, dict] = {}
+    for (_, part_id), lines in slices.items():
+        if not any(line.contributor_id == contributor_id and head.is_payee_line for line, _, head, _, _ in lines):
+            continue
+        _, currency, _, sold_id, kind = lines[0]
+        cur = "usd" if currency == "USD" else "inr"
+        row = classes.setdefault(part_id or sold_id, {
+            "sales": 0, "new": 0, "renewal": 0, "in_bundle": 0, "takings_inr": Decimal(0),
+            "takings_usd": Decimal(0), "own_inr": Decimal(0), "own_usd": Decimal(0)})
+        row["sales"] += 1
+        row["new" if kind == "fresh" else "renewal"] += 1
+        if part_id and part_id != sold_id:
+            row["in_bundle"] += 1
+        for line, _, head, _, _ in lines:
+            amount = Decimal(line.amount or 0)
+            if head.stage == "from_share":
+                if line.contributor_id in (None, contributor_id):
+                    row["own_" + cur] -= amount
+                continue
+            row["takings_" + cur] += amount
+            if head.is_payee_line and line.contributor_id == contributor_id:
+                row["own_" + cur] += amount
+    items = {i.id: i for i in db.execute(select(Item).where(Item.id.in_(list(classes) or [0]))).scalars()}
+    result = [{"item": items[item_id], **row} for item_id, row in classes.items() if item_id in items]
+    return sorted(result, key=lambda r: (-r["own_inr"], -r["own_usd"], -r["sales"], r["item"].title))
+
+
 # ---------- what each contributor is owed ----------
 
 def _live_lines(*columns):

@@ -5,7 +5,11 @@ Definitions (shown on the pages too):
   shown separately, so the figures don't change after the fact.
 - Revenue is the order total, per currency. Rupees and dollars are never added together, because
   there is no exchange rate in the data (open question 16).
-- India and abroad are told apart by the order currency: rupee orders are India, dollar orders abroad.
+- The Orders tile tells rupee orders from dollar orders by the order currency. The India and Abroad
+  columns of By area go by where the buyer lives (their profile's country), which is not always the
+  currency they paid in (thirteenth review, 2026-12-13).
+- Areas follow the class sections (Dance classes, Beyond Dance, Music classes ...); a bundle counts under
+  the section most of its classes are in (bundles.section), then Music albums, Products, Other.
 - The period is by the date the order was placed. A refund is counted by the date it was made
   (txn_refund, 2026-12-09), so a refund this month on last month's order is this month's refund.
 """
@@ -18,12 +22,13 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import and_, case, func, or_, select
+from sqlalchemy import and_, case, func, literal, or_, select
 from sqlalchemy.orm import Session
 
 from app import fmt
 from app.models import (
-    Account, Collection, Contributor, Discount, DeductionHead, OrderDiscount, DimCategory, DimCountry, DimLearningState,
+    Account, Collection, Contributor, Discount, DeductionHead, OrderDiscount, DimCategory, DimClassArea, DimCountry,
+    DimLearningState, DimState,
     DimReferralSource, Entitlement, Feedback, Item, ItemCategory, ItemMedia, LearnerProfile, Media, Membership,
     Order, OrderItem, Payout, Profile, RatingReview, Refund, RevenueEntry, RevenueLine, Shipment, Visit,
 )
@@ -136,44 +141,78 @@ def latest_refunds(db: Session, limit: int = 5) -> list:
                            .order_by(Refund.created_at.desc(), Refund.id.desc()).limit(limit)).all())
 
 
-def area_of(item_kind: str, collection_kind: str | None) -> str:
-    if item_kind == "product":
-        return "Products"
-    if collection_kind == "programme":
-        return "Dance classes"
-    if collection_kind == "album":
-        return "Music"
-    return "Other"
+ALBUMS, PRODUCTS, OTHER = ("albums", "Music albums"), ("products", "Products"), ("other", "Other")
+
+
+def item_areas(db: Session, item_ids) -> dict[int, tuple[str, str]]:
+    """The area each item's sales count under, as (key, label): its class section (a bundle: the section of
+    most of its classes), Music albums, Products or Other. The key is what ?area= takes."""
+    from app import bundles
+    ids = set(item_ids)
+    if not ids:
+        return {}
+    sections = {a.id: (a.code, a.label) for a in db.execute(select(DimClassArea)).scalars()}
+    found = {}
+    for item_id, item_kind, ckind, area_id in db.execute(
+            select(Item.id, Item.kind, Collection.kind, Collection.area_id)
+            .outerjoin(Collection, Collection.item_id == Item.id).where(Item.id.in_(ids))).all():
+        if item_kind == "product":
+            found[item_id] = PRODUCTS
+        elif ckind == "album":
+            found[item_id] = ALBUMS
+        elif ckind == "collection":
+            section = bundles.section(db, item_id)
+            found[item_id] = sections.get(section.id, OTHER) if section else OTHER
+        else:
+            found[item_id] = sections.get(area_id, OTHER)
+    return found
+
+
+def area_order(db: Session) -> list[str]:
+    """Area keys in the order they are listed: the sections as in Settings, then albums, products, other."""
+    return [code for code, in db.execute(select(DimClassArea.code).order_by(DimClassArea.sort_order,
+                                                                             DimClassArea.id)).all()] \
+        + [ALBUMS[0], PRODUCTS[0], OTHER[0]]
+
+
+def _india_id(db: Session) -> int | None:
+    return db.execute(select(DimCountry.id).where(DimCountry.alpha_2 == "IN")).scalar()
 
 
 def by_area_and_item(db: Session, period: Period) -> tuple[list[dict], list[dict]]:
-    """Totals per area and per item, added up by the database (one row per item, kind and currency)."""
+    """Totals per area and per item, added up by the database (one row per item, kind, currency and whether
+    the buyer lives in India). India and Abroad count items sold, by the buyer's country."""
     areas: dict[str, dict] = {}
     items: dict[int, dict] = {}
+    india = _india_id(db)
+    in_india = func.coalesce(Profile.country_id == india, False) if india else literal(False)
     rows = db.execute(
-        select(OrderItem.item_id, Item.kind, Collection.kind, OrderItem.price_kind, Order.currency,
+        select(OrderItem.item_id, OrderItem.price_kind, Order.currency, in_india,
                func.sum(OrderItem.quantity), func.sum(OrderItem.line_total_inr),
                func.sum(func.coalesce(OrderItem.line_total_usd, 0)))
-        .join(Order, Order.id == OrderItem.order_id).join(Item, Item.id == OrderItem.item_id)
-        .outerjoin(Collection, Collection.item_id == Item.id)
+        .join(Order, Order.id == OrderItem.order_id)
+        .outerjoin(Profile, Profile.account_id == Order.account_id)
         .where(Order.status.in_(SOLD), _in(period))
-        .group_by(OrderItem.item_id, Item.kind, Collection.kind, OrderItem.price_kind, Order.currency)).all()
+        .group_by(OrderItem.item_id, OrderItem.price_kind, Order.currency, in_india)).all()
     titles = {i.id: i for i in db.execute(select(Item).where(Item.id.in_({r[0] for r in rows} or {0}))).scalars()}
-    for item_id, item_kind, ckind, price_kind, currency, quantity, inr, usd in rows:
-        area = area_of(item_kind, ckind)
+    where = item_areas(db, titles)
+    blank = lambda: {"new": 0, "renewal": 0, "items": 0, "india": 0, "abroad": 0,  # noqa: E731
+                     "inr": Decimal(0), "usd": Decimal(0)}
+    for item_id, price_kind, currency, at_home, quantity, inr, usd in rows:
+        key, label = where.get(item_id, OTHER)
         quantity = int(quantity or 0)
-        for bucket in (areas.setdefault(area, {"name": area, "new": 0, "renewal": 0, "items": 0,
-                                               "inr": Decimal(0), "usd": Decimal(0)}),
-                       items.setdefault(item_id, {"item": titles[item_id], "area": area, "new": 0, "renewal": 0,
-                                                  "items": 0, "inr": Decimal(0), "usd": Decimal(0)})):
+        for bucket in (areas.setdefault(key, {"key": key, "name": label, **blank()}),
+                       items.setdefault(item_id, {"item": titles[item_id], "area": label, "area_key": key,
+                                                  **blank()})):
             bucket["new" if price_kind == "fresh" else "renewal"] += quantity
             bucket["items"] += quantity
+            bucket["india" if at_home else "abroad"] += quantity
             if currency == "USD":
                 bucket["usd"] += Decimal(usd or 0)
             else:
                 bucket["inr"] += Decimal(inr or 0)
-    order_of_areas = ["Dance classes", "Music", "Products", "Other"]
-    area_rows = sorted(areas.values(), key=lambda a: order_of_areas.index(a["name"]))
+    order = area_order(db)
+    area_rows = sorted(areas.values(), key=lambda a: order.index(a["key"]) if a["key"] in order else len(order))
     item_rows = sorted(items.values(), key=lambda r: (-r["inr"], -r["usd"], -r["items"], r["item"].title))
     ratings = dict((r[0], (r[1], float(r[2]))) for r in db.execute(
         select(RatingReview.item_id, func.count(), func.avg(RatingReview.rating))
@@ -182,6 +221,16 @@ def by_area_and_item(db: Session, period: Period) -> tuple[list[dict], list[dict
     for row in item_rows:
         row["rating"] = ratings.get(row["item"].id)
     return area_rows, item_rows
+
+
+def area_totals(areas: list[dict]) -> dict:
+    """All areas added up, for the table's last row."""
+    total = {k: 0 for k in ("new", "renewal", "items", "india", "abroad")}
+    total.update(inr=Decimal(0), usd=Decimal(0))
+    for a in areas:
+        for k in total:
+            total[k] += a[k]
+    return total
 
 
 def discounts(db: Session, period: Period) -> dict:
@@ -214,13 +263,88 @@ def gurus(db: Session, period: Period) -> list[dict]:
     return sorted(result, key=lambda r: (-r["inr"], -r["usd"], r["person"].display_name))
 
 
-def countries(db: Session, period: Period) -> list[tuple[str, int]]:
-    return [(name or "Not given", count) for name, count in db.execute(
-        select(DimCountry.name, func.count()).select_from(Order)
-        .outerjoin(Profile, Profile.account_id == Order.account_id)
+def _city_key(city: str | None) -> str:
+    """Cities are typed in by hand: ones differing only in capitals or spaces are taken as one."""
+    return " ".join((city or "").split()).casefold()
+
+
+def places(db: Session, period: Period) -> list[dict]:
+    """Where the buyers of the period's sales live, as a tree: country, then state (only India's buyers
+    have one), then city. Each place: orders, customers, rupees, dollars, and its share of the orders.
+    The place is the buyer's profile now (orders don't keep their own)."""
+    rows = db.execute(
+        select(DimCountry.id, DimCountry.name, DimState.id, DimState.name, Profile.city, func.count(),
+               func.count(func.distinct(Order.account_id)),
+               func.sum(case((Order.currency == "INR", Order.total_inr), else_=0)),
+               func.sum(case((Order.currency == "USD", Order.total_usd), else_=0)))
+        .select_from(Order).outerjoin(Profile, Profile.account_id == Order.account_id)
         .outerjoin(DimCountry, DimCountry.id == Profile.country_id)
-        .where(Order.status.in_(SOLD), _in(period)).group_by(DimCountry.name)
-        .order_by(func.count().desc())).all()]
+        .outerjoin(DimState, DimState.id == Profile.state_id)
+        .where(Order.status.in_(SOLD), _in(period))
+        .group_by(DimCountry.id, DimCountry.name, DimState.id, DimState.name, Profile.city)).all()
+    total = sum(r[5] for r in rows) or 1
+
+    def node(key, name):
+        return {"key": key, "name": name, "orders": 0, "customers": 0, "inr": Decimal(0), "usd": Decimal(0),
+                "children": {}, "spellings": defaultdict(int)}
+
+    countries: dict = {}
+    for cid, cname, sid, sname, city, orders, customers, inr, usd in rows:
+        country = countries.setdefault(cid, node(f"c{cid}", cname or "Not given"))
+        country["has_states"] = country.get("has_states") or sid is not None
+        path = [country]
+        if sid is not None or country["has_states"] is True:
+            state_key = sid if sid is not None else "none"
+            path.append(country["children"].setdefault(
+                ("s", state_key), node(f"c{cid}-s{state_key}", sname or "State not given")))
+        city_key = _city_key(city)
+        parent = path[-1]
+        place = parent["children"].setdefault(("t", city_key), node(f"{parent['key']}-t{len(parent['children'])}",
+                                                                    "City not given"))
+        if city_key:
+            place["spellings"][" ".join(city.split())] += orders
+        path.append(place)
+        for n in path:   # each buyer has one profile, so customers add up from the cities to the country
+            n["orders"] += orders
+            n["customers"] += customers
+            n["inr"] += Decimal(inr or 0)
+            n["usd"] += Decimal(usd or 0)
+    # a country whose states were seen only after some of its cities: put those cities under "State not given"
+    for country in countries.values():
+        if country.get("has_states"):
+            loose = [k for k in country["children"] if k[0] == "t"]
+            if loose:
+                holder = country["children"].setdefault(("s", "none"), node(f"{country['key']}-snone",
+                                                                            "State not given"))
+                for k in loose:
+                    child = country["children"].pop(k)
+                    holder["children"][k] = child
+                    for f in ("orders", "customers", "inr", "usd"):
+                        holder[f] += child[f]
+
+    def name(n):
+        if n["spellings"]:   # a city: the spelling most of its orders used
+            n["name"] = max(n["spellings"].items(), key=lambda pair: (pair[1], pair[0]))[0]
+        return n
+
+    def finish(n, depth):
+        kids = sorted((name(k) for k in n["children"].values()), key=lambda k: (-k["orders"], k["name"].casefold()))
+        if len(kids) == 1 and kids[0]["name"] in ("City not given", "State not given") and not kids[0]["children"]:
+            kids = []   # nothing more to show
+        return {"key": n["key"], "name": n["name"], "depth": depth, "orders": n["orders"],
+                "customers": n["customers"], "inr": n["inr"], "usd": n["usd"],
+                "share": Decimal(n["orders"] * 100) / total, "children": [finish(k, depth + 1) for k in kids]}
+
+    return [finish(c, 0) for c in sorted(countries.values(), key=lambda c: (-c["orders"], c["name"]))]
+
+
+def flat_places(tree: list[dict], parent: str = "") -> list[dict]:
+    """The tree as table rows, each knowing its parent, for the page to open and close."""
+    rows = []
+    for n in tree:
+        rows.append({**n, "parent": parent, "open_able": bool(n["children"])})
+        rows.extend(flat_places(n["children"], n["key"]))
+    return rows
 
 
 def change(now_value, before_value) -> dict:
@@ -229,34 +353,51 @@ def change(now_value, before_value) -> dict:
     return {"diff": diff, "up": diff > 0, "down": diff < 0}
 
 
-def sales_summary(db: Session, preset: str, date_from: date | None, date_to: date | None) -> dict:
+SUMMARY_TABS = {"sold": "What sold", "places": "Where customers are", "gurus": "Earned by gurus and artists"}
+
+
+def sales_summary(db: Session, preset: str, date_from: date | None, date_to: date | None,
+                  tab: str = "sold") -> dict:
+    """The overview (every tab) and the chosen tab's own figures only."""
     current, previous = period_for(preset, date_from, date_to)
     now_h, before_h = headline(db, current), headline(db, previous)
-    areas, items = by_area_and_item(db, current)
-    return {
+    now_d, before_d = discounts(db, current), discounts(db, previous)
+    result = {
         "period": current, "previous": previous, "now": now_h, "before": before_h,
         "changes": {k: change(now_h[k], before_h[k]) for k in ("orders", "inr", "usd", "items")},
-        "areas": areas, "items": items, "discounts": discounts(db, current), "gurus": gurus(db, current),
-        "countries": countries(db, current),
+        "discounts": now_d, "discount_change": change(now_d["inr"], before_d["inr"]),
     }
+    if tab == "places":
+        result["places"] = flat_places(places(db, current))
+    elif tab == "gurus":
+        result["gurus"] = gurus(db, current)
+    else:
+        areas, items = by_area_and_item(db, current)
+        result.update(areas=areas, items=items, area_total=area_totals(areas))
+    return result
 
 
 def export_rows(db: Session, period: Period) -> list[list]:
     """One row per order line. Plain columns, not objects, so a year of sales stays quick."""
-    rows = [["Order", "Date", "Customer", "Status", "Currency", "Item", "Area", "New or renewal", "Quantity",
-             "Line total", "Order discount", "Order refunded"]]
-    for r in db.execute(
-            select(Order.order_number, Order.created_at, Account.email, Order.status, Order.currency, Item.title,
-                   Item.kind, Collection.kind, OrderItem.price_kind, OrderItem.quantity, OrderItem.line_total_inr,
-                   OrderItem.line_total_usd, Order.discount_inr, Order.discount_usd, Order.refunded_inr,
-                   Order.refunded_usd)
-            .join(Order, Order.id == OrderItem.order_id).join(Account, Account.id == Order.account_id)
-            .join(Item, Item.id == OrderItem.item_id).outerjoin(Collection, Collection.item_id == Item.id)
-            .where(Order.status.in_(SOLD), _in(period)).order_by(Order.created_at, OrderItem.id)):
-        usd = r[4] == "USD"
-        rows.append([r[0], fmt.india(r[1]).strftime("%Y-%m-%d %H:%M"), r[2], r[3], r[4], r[5], area_of(r[6], r[7]),
-                     "renewal" if r[8] == "renewal" else "new", r[9], str(r[11] if usd else r[10]),
-                     str(r[13] if usd else r[12]), str(r[15] if usd else r[14])])
+    rows = [["Order", "Date", "Customer", "Country", "State", "Status", "Currency", "Item", "Area",
+             "New or renewal", "Quantity", "Line total", "Order discount", "Order refunded"]]
+    found = list(db.execute(
+        select(Order.order_number, Order.created_at, Account.email, DimCountry.name, DimState.name, Order.status,
+               Order.currency, Item.title, Item.id, OrderItem.price_kind, OrderItem.quantity,
+               OrderItem.line_total_inr, OrderItem.line_total_usd, Order.discount_inr, Order.discount_usd,
+               Order.refunded_inr, Order.refunded_usd)
+        .join(Order, Order.id == OrderItem.order_id).join(Account, Account.id == Order.account_id)
+        .join(Item, Item.id == OrderItem.item_id)
+        .outerjoin(Profile, Profile.account_id == Order.account_id)
+        .outerjoin(DimCountry, DimCountry.id == Profile.country_id)
+        .outerjoin(DimState, DimState.id == Profile.state_id)
+        .where(Order.status.in_(SOLD), _in(period)).order_by(Order.created_at, OrderItem.id)).all())
+    where = item_areas(db, {r[8] for r in found})
+    for r in found:
+        usd = r[6] == "USD"
+        rows.append([r[0], fmt.india(r[1]).strftime("%Y-%m-%d %H:%M"), r[2], r[3] or "", r[4] or "", r[5], r[6],
+                     r[7], where.get(r[8], OTHER)[1], "renewal" if r[9] == "renewal" else "new", r[10],
+                     str(r[12] if usd else r[11]), str(r[14] if usd else r[13]), str(r[16] if usd else r[15])])
     return rows
 
 

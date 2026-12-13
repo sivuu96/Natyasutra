@@ -1,0 +1,26 @@
+{# A person's earnings wheel (revenue.person_wheel): the wheel, with the table of every amount beside it.
+   Used on their earnings page and on the Sales summary. `when` is the dates in words, if any; the call
+   block is the hint under it. #}
+{% macro wheel(w, when='') -%}
+{% set r = 70 %}{% set c = 2 * 3.14159265 * r %}
+<figure class="card wheel">
+  <figcaption><strong>{{ cur(w.total, w.currency, 2) }}</strong> from {{ "{:,}".format(w.sales) }} sale{{ 's' if w.sales != 1 }}{% if when %} ({{ when }}){% endif %}, in {{ 'dollars' if w.currency == 'USD' else 'rupees' }}: how it was split</figcaption>
+  <div class="wheel-body">
+  <svg viewBox="0 0 180 180" width="220" height="220" role="img" aria-label="How {{ cur(w.total, w.currency, 2) }} of sales was split; the table beside it gives every amount">
+    {% set ns = namespace(at=0) %}
+    {% for s in w.slices %}{% set length = c * (s.amount / w.total)|float %}
+    <circle cx="90" cy="90" r="{{ r }}" fill="none" stroke="{{ s.colour }}" stroke-width="28"
+      stroke-dasharray="{{ '%.2f'|format([length - 2, 0.5]|max) }} {{ '%.2f'|format(c) }}" stroke-dashoffset="{{ '%.2f'|format(-ns.at) }}"
+      transform="rotate(-90 90 90)"><title>{{ s.label }}: {{ cur(s.amount, w.currency, 2) }} ({{ '%.1f'|format(s.percent|float) }}%)</title></circle>
+    {% set ns.at = ns.at + length %}{% endfor %}
+    <text x="90" y="86" text-anchor="middle" class="wheel-total">{{ cur(w.total, w.currency, 0) }}</text>
+    <text x="90" y="104" text-anchor="middle" class="wheel-note">in all</text>
+  </svg>
+  <table class="table wheel-table"><thead><tr><th>Part</th><th class="num">Amount</th><th class="num">Share</th></tr></thead><tbody>
+    {% for s in w.slices %}<tr><td><span class="swatch" style="background: {{ s.colour }}"></span>{{ s.label }}</td><td class="num">{{ cur(s.amount, w.currency, 2) }}</td><td class="num">{{ '%.1f'|format(s.percent|float) }}%</td></tr>{% endfor %}
+    <tr><td><strong>Total</strong></td><td class="num"><strong>{{ cur(w.total, w.currency, 2) }}</strong></td><td class="num">100%</td></tr>
+  </tbody></table>
+  </div>
+  {{ caller() }}
+</figure>
+{%- endmacro %}

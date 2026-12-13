@@ -1,13 +1,16 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui with context %}
 {% from "_period.html" import period_picker, delta %}
+{% from "_wheel.html" import wheel %}
 {% block title %}Sales summary{% endblock %}
 {% block content %}
+{% set base = '/insights/sales?' ~ (dates_qs ~ '&' if dates_qs) %}
 <div class="heading-row">
   <div><h1>Sales summary</h1><p class="lead">{{ period.label }}, compared with {{ previous.label }}. Paid and refunded orders count as sales. Rupees and dollars are kept apart.</p></div>
   {% if 'report.export' in perms %}<a class="btn" href="/insights/sales.csv?period={{ preset }}&date_from={{ date_from }}&date_to={{ date_to }}">Download as a spreadsheet (CSV)</a>{% endif %}
 </div>
-{{ period_picker('/insights/sales', preset, date_from, date_to, PRESETS) }}
+{{ period_picker('/insights/sales', preset, date_from, date_to, PRESETS,
+                 {'tab': tab if tab != 'sold', 'area': area, 'q': q, 'person': chosen.id if chosen}) }}
 
 <div class="metrics">
   <div class="metric"><span class="metric-label">Orders</span><span class="metric-value">{{ now.orders }}</span>{{ delta(changes.orders) }}
@@ -18,36 +21,82 @@
     <span class="metric-note">before refunds of {{ now.refund_usd|usd }} made in this period</span></div>
   <div class="metric"><span class="metric-label">Items sold</span><span class="metric-value">{{ now['items'] }}</span>{{ delta(changes['items']) }}
     <span class="metric-note">{{ now.free }} free orders · {{ now.refunded_orders }} refunded in this period</span></div>
+  <div class="metric"><span class="metric-label">Discounts given</span><span class="metric-value">{{ discounts.inr|inr }}</span>{{ delta(discount_change, 'inr') }}
+    <span class="metric-note">{% if discounts.usd %}and {{ discounts.usd|usd }} · {% endif %}on {{ discounts.discount_orders }} order{{ 's' if discounts.discount_orders != 1 }}</span></div>
 </div>
 
+<nav class="tabs" aria-label="Sales summary">
+  {% for key, label in TABS.items() %}<a {% if tab == key %}class="current" aria-current="page" {% endif %}href="{{ base }}tab={{ key }}">{{ label }}</a>{% endfor %}
+</nav>
+
+{% if tab == 'sold' %}
 <h2>By area</h2>
 {% if areas %}
-<table class="table"><thead><tr><th>Area</th><th>New</th><th>Renewals</th><th>Rupees</th><th>Dollars</th></tr></thead><tbody>
-  {% for a in areas %}<tr><td>{{ a.name }}</td><td>{{ a.new }}</td><td>{{ a.renewal }}</td><td>{{ a.inr|inr }}</td><td>{{ a.usd|usd }}</td></tr>{% endfor %}
+<p class="hint">India and Abroad count the items sold, by where the buyer lives. Rupees and Dollars are what was paid in each currency (some buyers in India pay in dollars, and some abroad in rupees). Pick an area to see only its items below.</p>
+<table class="table"><thead><tr><th>Area</th><th class="num">New</th><th class="num">Renewals</th><th class="num">India</th><th class="num">Abroad</th><th class="num">Rupees</th><th class="num">Dollars</th></tr></thead><tbody>
+  {% for a in areas %}<tr{% if area == a.key %} class="picked"{% endif %}><td><a href="{{ base }}tab=sold&area={{ a.key }}#what-sold"{% if area == a.key %} aria-current="true"{% endif %}>{{ a.name }}</a></td>
+    <td class="num">{{ a.new }}</td><td class="num">{{ a.renewal }}</td><td class="num">{{ a.india }}</td><td class="num">{{ a.abroad }}</td><td class="num">{{ a.inr|inr }}</td><td class="num">{{ a.usd|usd }}</td></tr>{% endfor %}
+  {% if areas|length > 1 %}<tr class="total"><td>All areas</td><td class="num">{{ area_total.new }}</td><td class="num">{{ area_total.renewal }}</td><td class="num">{{ area_total.india }}</td><td class="num">{{ area_total.abroad }}</td><td class="num">{{ area_total.inr|inr }}</td><td class="num">{{ area_total.usd|usd }}</td></tr>{% endif %}
 </tbody></table>
 {% else %}<p class="muted">No sales in this period.</p>{% endif %}
 
 {% if items %}
-<h2>What sold</h2>
-<table class="table"><thead><tr><th>Item</th><th>Area</th><th>New</th><th>Renewals</th><th>Rupees</th><th>Dollars</th><th>Rating</th></tr></thead><tbody>
-  {% for r in items %}<tr><td>{% if r.item.deleted_at and r.item.kind == 'collection' %}<a href="/classes/{{ r.item.id }}">{{ r.item.title }}</a> <span class="muted">(deleted)</span>{% elif r.item.deleted_at %}{{ r.item.title }} <span class="muted">(deleted)</span>{% else %}<a href="/items/{{ r.item.id }}">{{ r.item.title }}</a>{% endif %}</td><td>{{ r.area }}</td><td>{{ r.new }}</td><td>{{ r.renewal }}</td>
-    <td>{{ r.inr|inr }}</td><td>{{ r.usd|usd }}</td><td>{% if r.rating %}{{ '%.1f'|format(r.rating[1]) }} ({{ r.rating[0] }}){% else %}—{% endif %}</td></tr>{% endfor %}
+<h2 id="what-sold">What sold <span class="count count-plain">{{ shown_items|length }}{% if shown_items|length != items|length %} of {{ items|length }}{% endif %}</span></h2>
+<form method="get" action="/insights/sales" class="filters">
+  {% for name, value in {'period': preset, 'date_from': date_from, 'date_to': date_to}.items() if value %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+  <div><label for="area">Area</label><select id="area" name="area"><option value="">All areas</option>
+    {% for a in areas %}<option value="{{ a.key }}" {% if area == a.key %}selected{% endif %}>{{ a.name }}</option>{% endfor %}</select></div>
+  <div><label for="q">Find an item</label><input id="q" name="q" type="search" value="{{ q }}" placeholder="Part of its name"></div>
+  <button class="btn-primary" type="submit">Show</button>
+</form>
+{% if shown_items %}
+<table class="table"><thead><tr><th>Item</th><th>Area</th><th class="num">New</th><th class="num">Renewals</th><th class="num">Rupees</th><th class="num">Dollars</th><th>Rating</th></tr></thead><tbody>
+  {% for r in shown_items %}<tr><td>{% if r.item.deleted_at and r.item.kind == 'collection' %}<a href="/classes/{{ r.item.id }}">{{ r.item.title }}</a> <span class="muted">(deleted)</span>{% elif r.item.deleted_at %}{{ r.item.title }} <span class="muted">(deleted)</span>{% else %}<a href="/items/{{ r.item.id }}">{{ r.item.title }}</a>{% endif %}</td><td>{{ r.area }}</td><td class="num">{{ r.new }}</td><td class="num">{{ r.renewal }}</td>
+    <td class="num">{{ r.inr|inr }}</td><td class="num">{{ r.usd|usd }}</td><td>{% if r.rating %}{{ '%.1f'|format(r.rating[1]) }} ({{ r.rating[0] }}){% else %}—{% endif %}</td></tr>{% endfor %}
 </tbody></table>
+{% else %}<p class="muted">No item sold in this period matches.</p>{% endif %}
 {% endif %}
 
-<div class="two-up">
-  <div>
-    <h2>Discounts</h2>
-    <p>{{ discounts.inr|inr }}{% if discounts.usd %} and {{ discounts.usd|usd }}{% endif %} given, on {{ discounts.discount_orders }} orders with a discount.</p>
-    <h2>Where customers are</h2>
-    {% if countries %}<table class="table"><tbody>{% for name, n in countries %}<tr><td>{{ name }}</td><td>{{ n }}</td></tr>{% endfor %}</tbody></table>{% else %}<p class="muted">—</p>{% endif %}
-  </div>
-  <div>
-    <h2>Earned by gurus and artists</h2>
-    <p class="hint">Their share after TDS, for sales in this period.</p>
-    {% if gurus %}<table class="table"><thead><tr><th>Person</th><th>Sales</th><th>Rupees</th><th>Dollars</th></tr></thead><tbody>
-      {% for g in gurus %}<tr><td><a href="/people/{{ g.person.id }}">{{ g.person.display_name }}</a></td><td>{{ g.sales }}</td><td>{{ g.inr|inr(2) }}</td><td>{{ g.usd|usd(2) }}</td></tr>{% endfor %}
-    </tbody></table>{% else %}<p class="muted">No split worked out for this period.</p>{% endif %}
-  </div>
-</div>
+{% elif tab == 'places' %}
+<h2>Where customers are</h2>
+{% if places %}
+<p class="hint">Where the buyers of this period's orders live, from their profile. Open a country to see its states (only buyers in India give a state), then its cities. City names typed the same apart from capitals or spaces are counted as one.</p>
+<p class="tree-tools" hidden><button type="button" class="btn" data-tree-all="open">Open all</button> <button type="button" class="btn" data-tree-all="close">Close all</button></p>
+<table class="table tree" data-tree><thead><tr><th>Place</th><th class="num">Orders</th><th class="num">Customers</th><th class="num">Rupees</th><th class="num">Dollars</th><th class="num">Share of orders</th></tr></thead><tbody>
+  {% for n in places %}<tr data-key="{{ n.key }}"{% if n.parent %} data-parent="{{ n.parent }}"{% endif %} class="depth-{{ n.depth }}">
+    <td style="padding-left: {{ 0.5 + n.depth * 1.5 }}rem">{% if n.open_able %}<button type="button" class="tree-toggle" aria-expanded="true">{{ n.name }}</button>{% else %}<span class="tree-leaf">{{ n.name }}</span>{% endif %}</td>
+    <td class="num">{{ "{:,}".format(n.orders) }}</td><td class="num">{{ "{:,}".format(n.customers) }}</td><td class="num">{{ n.inr|inr }}</td><td class="num">{{ n.usd|usd }}</td><td class="num">{{ '%.1f'|format(n.share|float) }}%</td></tr>{% endfor %}
+</tbody></table>
+{% else %}<p class="muted">No sales in this period.</p>{% endif %}
+
+{% elif tab == 'gurus' and chosen %}
+{% call ui.back() %}<p><a href="{{ base }}tab=gurus">&larr; Everyone's earnings in this period</a></p>{% endcall %}
+<div class="heading-row"><div><h2>{{ chosen.display_name }}</h2><p class="hint">What their classes sold from {{ period.label }}, and what they earned from it.</p></div>
+  {% if 'payout.view' in perms %}<a class="btn" href="/revenue/person/{{ chosen.id }}?date_from={{ period.start.date() }}&date_to={{ period.last_day }}">Their earnings page: what is owed and paid</a>{% endif %}</div>
+{% for w in wheels %}
+{% call wheel(w, period.label) %}<p class="hint">Each sale is split by the rule it used on its day. For a bundle, only the part for their class counts. Refunded sales are left out.</p>{% endcall %}
+{% else %}<p class="muted">No sales of their classes have been split in this period.</p>{% endfor %}
+{% if person_classes %}
+<h3>Their classes sold</h3>
+<table class="table"><thead><tr><th>Class</th><th class="num">New</th><th class="num">Renewals</th><th class="num">In a bundle</th><th class="num">Sales came to</th><th class="num">Their share, after TDS</th></tr></thead><tbody>
+  {% set t = namespace(new=0, renewal=0, bundle=0, ti=0, tu=0, oi=0, ou=0) %}
+  {% for r in person_classes %}{% set t.new = t.new + r.new %}{% set t.renewal = t.renewal + r.renewal %}{% set t.bundle = t.bundle + r.in_bundle %}{% set t.ti = t.ti + r.takings_inr %}{% set t.tu = t.tu + r.takings_usd %}{% set t.oi = t.oi + r.own_inr %}{% set t.ou = t.ou + r.own_usd %}
+  <tr><td>{% if r.item.deleted_at %}{{ r.item.title }} <span class="muted">(deleted)</span>{% else %}<a href="/items/{{ r.item.id }}">{{ r.item.title }}</a>{% endif %}</td>
+    <td class="num">{{ r.new }}</td><td class="num">{{ r.renewal }}</td><td class="num">{{ r.in_bundle or '—' }}</td>
+    <td class="num">{% if r.takings_inr %}{{ r.takings_inr|inr(2) }}{% endif %}{% if r.takings_inr and r.takings_usd %}<br>{% endif %}{% if r.takings_usd %}{{ r.takings_usd|usd(2) }}{% endif %}</td>
+    <td class="num">{% if r.takings_inr %}{{ r.own_inr|inr(2) }}{% endif %}{% if r.takings_inr and r.takings_usd %}<br>{% endif %}{% if r.takings_usd %}{{ r.own_usd|usd(2) }}{% endif %}</td></tr>{% endfor %}
+  {% if person_classes|length > 1 %}<tr class="total"><td>All their classes</td><td class="num">{{ t.new }}</td><td class="num">{{ t.renewal }}</td><td class="num">{{ t.bundle or '—' }}</td>
+    <td class="num">{% if t.ti %}{{ t.ti|inr(2) }}{% endif %}{% if t.ti and t.tu %}<br>{% endif %}{% if t.tu %}{{ t.tu|usd(2) }}{% endif %}</td>
+    <td class="num">{% if t.ti %}{{ t.oi|inr(2) }}{% endif %}{% if t.ti and t.tu %}<br>{% endif %}{% if t.tu %}{{ t.ou|usd(2) }}{% endif %}</td></tr>{% endif %}
+</tbody></table>
+<p class="hint">"Sales came to" is the part of each sale for that class, before anything is taken off. A class sold inside a bundle counts once for each bundle sale.</p>
+{% endif %}
+
+{% else %}
+<h2>Earned by gurus and artists</h2>
+<p class="hint">Their share after TDS, for sales in this period. Pick a person to see their classes sold in the same dates.</p>
+{% if gurus %}<table class="table"><thead><tr><th>Person</th><th class="num">Sales</th><th class="num">Rupees</th><th class="num">Dollars</th></tr></thead><tbody>
+  {% for g in gurus %}<tr><td><a href="{{ base }}tab=gurus&person={{ g.person.id }}">{{ g.person.display_name }}</a></td><td class="num">{{ g.sales }}</td><td class="num">{{ g.inr|inr(2) }}</td><td class="num">{{ g.usd|usd(2) }}</td></tr>{% endfor %}
+</tbody></table>{% else %}<p class="muted">No split worked out for this period.</p>{% endif %}
+{% endif %}
 {% endblock %}
