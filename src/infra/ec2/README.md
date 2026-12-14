@@ -792,3 +792,35 @@ Also check:
 - The old-site load was done once, in December 2026; its scripts are in git under the tag `before-squash`.
 - The instance holds no data: rebuilding it means steps 3 and 5 to 7 (the settings files need
   the passwords from the password manager), with the same database.
+
+### Putting the database back after testing
+
+To let people try anything on dev and then return the database to exactly how it was, take a
+backup before the testing and restore it afterwards. In Session Manager, as root (`sudo -i`):
+
+```bash
+bash /opt/natyasutra/src/infra/ec2/db_backup.sh
+```
+
+It stops the app for a few seconds, writes `/var/backups/natyasutra/natyasutra-<when>.sql.gz` and
+a `.fingerprint` (each table's row count and checksum), readable only by root: the backup holds
+customers' personal data, so keep it on the instance. As a second copy, take a manual RDS snapshot
+(RDS, Databases, the database, Actions, Take snapshot) and tag it `Project = natyasutra-dev`.
+
+After the testing, see what changed (this changes nothing), then put the backup back:
+
+```bash
+bash /opt/natyasutra/src/infra/ec2/db_restore.sh
+```
+
+```bash
+bash /opt/natyasutra/src/infra/ec2/db_restore.sh --apply
+```
+
+The restore stops the app, removes every table, loads the backup, applies any schema files deployed
+since (so the code and the tables still match), compares every table with the fingerprint and starts
+the app. It ends with "all N tables match the backup exactly", or names the tables a newer schema
+file changed. Everything done during the testing is gone: orders, edits, sign-ups, admins added.
+Pictures uploaded during the testing stay in S3 unused; the app never deletes or overwrites a picture,
+so the ones the backup uses are all still there. Don't deploy while a restore runs. Delete the backup
+files when they are no longer needed.
