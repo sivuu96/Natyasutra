@@ -370,6 +370,75 @@ def change(now_value, before_value) -> dict:
     return {"diff": diff, "up": diff > 0, "down": diff < 0}
 
 
+# ---------- where the period's money went (review, 2026-12-15) ----------
+
+def money_split(db: Session, period: Period) -> dict:
+    """How the period's sales were split, added up, one bar per currency the split was worked out in:
+    what came off the top (each deduction head), the gurus' and artists' shares after TDS, the TDS kept,
+    and NatyaSutra's own share (with in-house productions, whose share stays with the platform). The
+    parts add up to the bar's total. Refunded (reversed) sales are left out. Dollar sales split in
+    rupees (the old site's data) are in the rupee bar: `from_dollars` says how much, and for how
+    many dollars. Sales with no split yet are counted apart in `unsplit`."""
+    from app.revenue import WHEEL_COLOURS, WHEEL_TOP_COLOURS
+    rows = db.execute(
+        select(RevenueEntry.currency, DeductionHead, RevenueLine.contributor_id, Contributor.is_in_house,
+               func.sum(RevenueLine.amount))
+        .join(RevenueEntry, RevenueEntry.id == RevenueLine.entry_id)
+        .join(DeductionHead, DeductionHead.id == RevenueLine.head_id)
+        .outerjoin(Contributor, Contributor.id == RevenueLine.contributor_id)
+        .join(OrderItem, OrderItem.id == RevenueEntry.order_item_id).join(Order, Order.id == OrderItem.order_id)
+        .where(RevenueEntry.status == "calculated", paid_for(), _in(period))
+        .group_by(RevenueEntry.currency, DeductionHead.id, RevenueLine.contributor_id, Contributor.is_in_house)).all()
+    bars: dict[str, dict] = {}
+    for currency, head, contributor_id, in_house, amount in rows:
+        bar = bars.setdefault(currency, {"currency": currency, "top": {}, "artists": Decimal(0), "tds": Decimal(0),
+                                         "platform": Decimal(0)})
+        amount = Decimal(amount or 0)
+        if head.stage == "from_share":   # kept back from a share: shown apart, out of that share
+            bar["tds"] += amount
+            bar["platform" if in_house else "artists"] -= amount
+        elif head.stage == "off_the_top":
+            bar["top"][head] = bar["top"].get(head, Decimal(0)) + amount
+        elif head.is_payee_line and contributor_id is not None and not in_house:
+            bar["artists"] += amount
+        else:
+            bar["platform"] += amount
+    sources = {(c, o): (int(n), Decimal(g or 0), Decimal(t or 0)) for c, o, n, g, t in db.execute(
+        select(RevenueEntry.currency, Order.currency, func.count(), func.sum(RevenueEntry.gross_amount),
+               func.sum(case((Order.currency == "USD", OrderItem.line_total_usd), else_=OrderItem.line_total_inr)))
+        .join(OrderItem, OrderItem.id == RevenueEntry.order_item_id).join(Order, Order.id == OrderItem.order_id)
+        .where(RevenueEntry.status == "calculated", paid_for(), _in(period))
+        .group_by(RevenueEntry.currency, Order.currency)).all()}
+    result = []
+    for currency in sorted(bars, key=lambda c: (c != "INR", c)):
+        bar = bars[currency]
+        tops = sorted(bar["top"].items(), key=lambda pair: (pair[0].sort_order or 0, pair[0].id))
+        parts = [(head.title, amount, WHEEL_TOP_COLOURS[n % len(WHEEL_TOP_COLOURS)])
+                 for n, (head, amount) in enumerate(tops)]
+        parts += [("Gurus' and artists' shares, after TDS", bar["artists"], WHEEL_COLOURS["own"]),
+                  ("TDS kept from their shares", bar["tds"], WHEEL_COLOURS["tds"]),
+                  ("NatyaSutra's share", bar["platform"], WHEEL_COLOURS["platform"])]
+        total = sum(amount for _, amount, _ in parts)
+        other = "USD" if currency == "INR" else "INR"
+        moved = sources.get((currency, other))
+        result.append({
+            "currency": currency, "total": total,
+            "sales": sum(n for (c, _), (n, _, _) in sources.items() if c == currency),
+            "kept": bar["platform"], "kept_percent": (bar["platform"] * 100 / total) if total else Decimal(0),
+            "from_other": {"currency": other, "sales": moved[0], "split": moved[1], "paid": moved[2]} if moved else None,
+            "parts": [{"label": label, "amount": amount, "colour": colour,
+                       "percent": (amount * 100 / total) if total else Decimal(0)}
+                      for label, amount, colour in parts if amount > 0]})
+    has_entry = select(RevenueEntry.order_item_id)
+    unsplit = db.execute(select(
+        func.count(), func.sum(case((Order.currency == "USD", 0), else_=OrderItem.line_total_inr)),
+        func.sum(case((Order.currency == "USD", OrderItem.line_total_usd), else_=0)))
+        .join(Order, Order.id == OrderItem.order_id)
+        .where(Order.status == "paid", ~came_to_nothing(), _in(period), OrderItem.id.not_in(has_entry))).one()
+    return {"bars": result, "unsplit": {"count": int(unsplit[0] or 0), "inr": Decimal(unsplit[1] or 0),
+                                        "usd": Decimal(unsplit[2] or 0)}}
+
+
 SUMMARY_TABS = {"sold": "What sold", "places": "Where customers are", "gurus": "Earned by gurus and artists"}
 
 
@@ -383,6 +452,7 @@ def sales_summary(db: Session, preset: str, date_from: date | None, date_to: dat
         "period": current, "previous": previous, "now": now_h, "before": before_h,
         "changes": {k: change(now_h[k], before_h[k]) for k in ("orders", "inr", "usd", "items", "free")},
         "discounts": now_d, "discount_change": change(now_d["inr"], before_d["inr"]),
+        "money": money_split(db, current),
     }
     if tab == "places":
         result["places"] = flat_places(places(db, current))

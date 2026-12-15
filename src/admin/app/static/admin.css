@@ -409,3 +409,14 @@ fieldset.period .hint { margin-top: 0.3rem; }
 .tree-toggle[aria-expanded="false"]::before { content: "▸"; }
 .tree-toggle:hover, .tree-toggle:focus-visible { text-decoration: underline; }
 .tree-leaf { padding-left: 1.1rem; }
+
+/* Sales summary: where the period's money went (one bar per currency, the legend carries the amounts) */
+.money-split { margin: 0 0 1rem; }
+.money-split h2 { margin-top: 0; }
+.money-bar-block + .money-bar-block { margin-top: 1rem; }
+.money-headline { margin: 0 0 .5rem; }
+.money-split .hint { margin: .5rem 0 0; }
+.money-bar { display: flex; gap: 2px; height: 22px; border-radius: 4px; overflow: hidden; background: var(--line, #ddd); }
+.money-bar span { min-width: 2px; }
+.money-legend { list-style: none; padding: 0; margin: .6rem 0 0; display: flex; flex-wrap: wrap; gap: .35rem 1.25rem; font-size: .95rem; }
+.money-legend li { white-space: nowrap; }

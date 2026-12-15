@@ -27,6 +27,26 @@
     <span class="metric-note">{% if discounts.usd %}and {{ discounts.usd|usd }} · {% endif %}on {{ discounts.discount_orders }} order{{ 's' if discounts.discount_orders != 1 }}</span></div>
 </div>
 
+{% if money.bars %}
+<section class="card money-split" aria-labelledby="money-split-title">
+  <h2 id="money-split-title">Where the money went</h2>
+  {% for b in money.bars %}
+  <div class="money-bar-block">
+    <p class="money-headline"><strong>NatyaSutra's share: {{ cur(b.kept, b.currency, 0) }}</strong>
+      <span class="muted">· {{ '%.1f'|format(b.kept_percent|float) }}% of {{ cur(b.total, b.currency, 0) }} split from {{ "{:,}".format(b.sales) }} sale{{ 's' if b.sales != 1 }}{% if money.bars|length > 1 %}, in {{ 'rupees' if b.currency == 'INR' else 'dollars' }}{% endif %}</span></p>
+    <div class="money-bar" role="img" aria-label="How {{ cur(b.total, b.currency, 0) }} was split; the list below gives every amount">
+      {% for p in b.parts %}<span style="flex-grow: {{ '%.4f'|format(p.amount|float) }}; background: {{ p.colour }}" title="{{ p.label }}: {{ cur(p.amount, b.currency, 0) }} ({{ '%.1f'|format(p.percent|float) }}%)"></span>{% endfor %}
+    </div>
+    <ul class="money-legend">
+      {% for p in b.parts %}<li><span class="swatch" style="background: {{ p.colour }}"></span>{{ p.label }} <strong>{{ cur(p.amount, b.currency, 0) }}</strong> <span class="muted">{{ '%.1f'|format(p.percent|float) }}%</span></li>{% endfor %}
+    </ul>
+    {% if b.from_other %}<p class="hint">Includes {{ "{:,}".format(b.from_other.sales) }} sale{{ 's' if b.from_other.sales != 1 }} paid in {{ 'dollars' if b.from_other.currency == 'USD' else 'rupees' }} ({{ cur(b.from_other.paid, b.from_other.currency, 0) }}), which were split in {{ 'rupees' if b.currency == 'INR' else 'dollars' }} as {{ cur(b.from_other.split, b.currency, 0) }}. So this total is more than the Sales in {{ 'rupees' if b.currency == 'INR' else 'dollars' }} tile.</p>{% endif %}
+  </div>
+  {% endfor %}
+  <p class="hint">Each sale is split by the rule it used on its day. Refunded sales are left out{% if money.unsplit.count %}, and {{ money.unsplit.count }} sale{{ 's' if money.unsplit.count != 1 }} with no split yet ({% if money.unsplit.inr %}{{ money.unsplit.inr|inr }}{% endif %}{% if money.unsplit.inr and money.unsplit.usd %} and {% endif %}{% if money.unsplit.usd %}{{ money.unsplit.usd|usd }}{% endif %}) {{ 'is' if money.unsplit.count == 1 else 'are' }} not in it{% endif %}.{% if 'payout.view' in perms %} <a href="/revenue">Revenue</a> has each sale's split.{% endif %}</p>
+</section>
+{% endif %}
+
 <nav class="tabs" aria-label="Sales summary">
   {% for key, label in TABS.items() %}<a {% if tab == key %}class="current" aria-current="page" {% endif %}href="{{ base }}tab={{ key }}">{{ label }}</a>{% endfor %}
 </nav>
