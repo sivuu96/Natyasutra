@@ -138,9 +138,9 @@ Format: each record has a status (Accepted, Open), the context, the decision, an
 
 **Status:** Accepted. Chosen as option A over a content-owned registry (B) and keeping the four legacy tables (C).
 
-**Context.** Gurus, music artists, artists with no login, and producers are currently in four legacy tables: `tb_guru_basics` (20 rows), `tb_music_artist` (24), `tb_other_artist` (6) and `tb_producer` (1). Content needs to credit people on items. The auth design already has `usr_contributor_links`, which connects a login account to a contributor record.
+**Context.** Gurus, music artists, artists with no login, and producers are currently in four legacy tables: `tb_guru_basics` (20 rows), `tb_music_artist` (24), `tb_other_artist` (6) and `tb_producer` (1). Content needs to credit people on items. The auth design already has `usr_account_contributor`, which connects a login account to a contributor record.
 
-**Decision.** A single `usr_contributors` table in the usr domain holds every guru, artist and producer, with a type column. Content references it by `contributor_id` through `cnt_item_contributor`. `usr_contributor_links` connects a login account to a row.
+**Decision.** A single `usr_contributors` table in the usr domain holds every guru, artist and producer, with a type column. Content references it by `contributor_id` through `cnt_item_contributor`. `usr_account_contributor` connects a login account to a row.
 
 **Consequences.**
 - The usr design must include `usr_contributors` and its type column.

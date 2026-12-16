@@ -46,10 +46,10 @@ names the PDF does give.
 | PDF name | Here | Note |
 |---|---|---|
 | `usr_users` | `usr_accounts` and `usr_account_roles` | One row per login. Roles are rows, so one person can hold several |
-| `usr_profiles` | `usr_profiles` (customers) and `usr_contributor_profiles` | Split by who the person is |
+| `usr_profiles` | `usr_customer_profile` (customers) and `usr_contributor_profiles` | Split by who the person is. Renamed in `057` |
 | `usr_descriptions` | `usr_contributor_descriptions` | |
-| `usr_profile` | `usr_learner_profile` | Renamed because `usr_profiles` already means personal details |
-| `usr_profile_interest`, `usr_profile_journey` | same names | |
+| `usr_profile` | `usr_learner_model` | Called `usr_learner_profile` until `057`. Renamed because a customer profile already means personal details |
+| `usr_profile_interest`, `usr_profile_journey` | `usr_learner_interest_score` (renamed in `057`) and `usr_profile_journey` | The score is worked out by the system. A customer's chosen interests are in `usr_customer_interest` |
 | `cnt_programme`, `cnt_video`, `cnt_music_album`, `cnt_article` | `cnt_item` plus `cnt_collection`, `cnt_media`, `cnt_article` | One supertype so any block can show any content |
 | `cnt_programme_video`, album and gallery links | `cnt_membership` | One link table |
 | `cnt_programme_artist`, `cnt_music_album_artist` | `cnt_item_contributor` | |

@@ -15,6 +15,7 @@ from migrate import DDL_DIR, split_statements  # noqa: E402
 from app.models import Base  # noqa: E402
 
 CREATE = re.compile(r"^CREATE TABLE (\w+)\s*\((.*)\)\s*ENGINE", re.I | re.S)
+RENAME = re.compile(r"^RENAME TABLE\b(.*)$", re.I | re.S)
 ALTER_ADD = re.compile(r"^ALTER TABLE (\w+)(.*)$", re.I | re.S)
 NOT_COLUMN = ("PRIMARY", "UNIQUE", "KEY", "CONSTRAINT", "INDEX", "FOREIGN", "CHECK")
 
@@ -32,6 +33,11 @@ def ddl_columns() -> dict[str, set[str]]:
                         continue
                     columns.add(line.split()[0].strip("`"))
                 tables[created.group(1)] = columns
+                continue
+            renamed = RENAME.match(statement)
+            if renamed:
+                for old_name, new_name in re.findall(r"(\w+)\s+TO\s+(\w+)", renamed.group(1), re.I):
+                    tables[new_name] = tables.pop(old_name)
                 continue
             altered = ALTER_ADD.match(statement)
             if altered:

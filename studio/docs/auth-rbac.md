@@ -74,7 +74,7 @@ CREATE TABLE usr_account_roles (
 **Why:** roles are rows, not a column, so one person can hold several and revocation keeps history. `revoked_at` replaces deletion.
 
 ```sql
-CREATE TABLE usr_contributor_links (
+CREATE TABLE usr_account_contributor (
   account_id       BIGINT UNSIGNED NOT NULL,
   contributor_type ENUM('guru','artist','producer') NOT NULL,
   contributor_id   BIGINT UNSIGNED NOT NULL,
@@ -338,7 +338,7 @@ These are proposals. The list of permissions per policy is to be finalised with 
 | `tb_student_login_log` | `log_login_attempts` (outcome = success) | |
 | `student_login_attempt_failed` | not migrated | 20 failed password sign-ins, mostly IP addresses. The new site has no passwords. |
 | `ci_sessions` | unchanged | Kept while the CI backend is live. |
-| `tb_guru_basics`, `tb_producer` | `usr_contributor_links` | Confirm these are the four legacy tables the PDF means. |
+| `tb_guru_basics`, `tb_producer` | `usr_account_contributor` | Confirm these are the four legacy tables the PDF means. |
 
 **Password migration:** legacy hashes are unsalted MD5 and are not carried over. None are needed: customers sign in with a one-time code sent to their email, so migrated accounts work as they are.
 
@@ -366,4 +366,4 @@ Each has the default used in this draft.
 
 ## 11. Table count
 
-Auth and access tables added beyond the PDF's 113 targets: `usr_accounts`, `usr_account_roles`, `usr_contributor_links`, `usr_mfa_factors`, `usr_mfa_recovery_codes`, `usr_tokens`, `usr_permissions`, `usr_policies`, `usr_policy_permissions`, `usr_policy_assignments`, `usr_policy_assignment_filters`, `ctx_visitors`, `ctx_visits`, `eng_events`, `log_login_attempts`, `log_admin_actions`. That is 16 tables. The total moves past 113 and the PDF needs an update to match.
+Auth and access tables added beyond the PDF's 113 targets: `usr_accounts`, `usr_account_roles`, `usr_account_contributor`, `usr_mfa_factors`, `usr_mfa_recovery_codes`, `usr_tokens`, `usr_permissions`, `usr_policies`, `usr_policy_permissions`, `usr_policy_assignments`, `usr_policy_assignment_filters`, `ctx_visitors`, `ctx_visits`, `eng_events`, `log_login_attempts`, `log_admin_actions`. That is 16 tables. The total moves past 113 and the PDF needs an update to match.

@@ -123,7 +123,7 @@ class ContributorArea(Base):
 
 
 class ContributorLink(Base):
-    __tablename__ = "usr_contributor_links"
+    __tablename__ = "usr_account_contributor"
 
     account_id: Mapped[int] = mapped_column(BigId, ForeignKey("usr_accounts.id"), primary_key=True)
     contributor_id: Mapped[int] = mapped_column(BigId, ForeignKey("usr_contributors.id"), primary_key=True)
@@ -565,7 +565,7 @@ class DimMaritalStatus(Base):
 
 
 class Profile(Base):
-    __tablename__ = "usr_profiles"
+    __tablename__ = "usr_customer_profile"
 
     account_id: Mapped[int] = mapped_column(BigId, ForeignKey("usr_accounts.id"), primary_key=True)
     full_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -585,7 +585,7 @@ class Profile(Base):
 
 
 class AccountInterest(Base):
-    __tablename__ = "usr_account_interests"
+    __tablename__ = "usr_customer_interest"
 
     account_id: Mapped[int] = mapped_column(BigId, ForeignKey("usr_accounts.id"), primary_key=True)
     category_id: Mapped[int] = mapped_column(SmallId, ForeignKey("dim_category.id"), primary_key=True)
@@ -1367,7 +1367,7 @@ class Visit(Base):
 
 
 class LearnerProfile(Base):
-    __tablename__ = "usr_learner_profile"
+    __tablename__ = "usr_learner_model"
 
     id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
     account_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("usr_accounts.id"), nullable=True)

@@ -2,7 +2,7 @@
 
 - Every file splits into statements that start with CREATE, ALTER, INSERT or UPDATE (UPDATE only to
   correct seeded rows, such as a permission's description). DROP TABLE, and DELETE of seeded rows, only in a
-  file named *_drop_*.sql. The one setting a file may change is group_concat_max_len, for its own
+  file named *_drop_*.sql. RENAME TABLE only in a file named *_rename_*.sql. The one setting a file may change is group_concat_max_len, for its own
   connection (db/migrate.py runs each file on one connection).
 - Each table is created once, across all files.
 - Each foreign key points at a table created in an earlier file, or earlier in the same file.
@@ -29,6 +29,8 @@ CREATE = re.compile(r"^CREATE TABLE (\w+)", re.I)
 REFERENCES = re.compile(r"REFERENCES (\w+)")
 FK_NAME = re.compile(r"CONSTRAINT (\w+) FOREIGN KEY")
 DROP = re.compile(r"^DROP TABLE (\w+)", re.I)
+RENAME = re.compile(r"^RENAME TABLE\b", re.I)
+RENAMED = re.compile(r"(\w+)\s+TO\s+(\w+)", re.I)
 
 
 def statements_by_file():
@@ -41,7 +43,11 @@ def test_every_statement_is_a_schema_statement():
         for statement in statements:
             if re.fullmatch(r"SET SESSION group_concat_max_len = \d+", statement):
                 continue
-            allowed ="CREATE|ALTER|INSERT|UPDATE|DELETE|DROP TABLE" if "_drop_" in name else "CREATE|ALTER|INSERT|UPDATE"
+            allowed = "CREATE|ALTER|INSERT|UPDATE"
+            if "_drop_" in name:
+                allowed += "|DELETE|DROP TABLE"
+            if "_rename_" in name:
+                allowed += "|RENAME TABLE"
             assert re.match(rf"^({allowed})\b", statement, re.I), f"{name}: {statement[:60]!r}"
 
 
@@ -69,6 +75,11 @@ def test_foreign_keys_point_at_earlier_tables():
                 created.add(table)
             elif DROP.match(statement):
                 created.discard(DROP.match(statement).group(1))
+            elif RENAME.match(statement):
+                for old_name, new_name in RENAMED.findall(statement):
+                    assert old_name in created, f"{name}: renames {old_name}, which does not exist yet"
+                    created.discard(old_name)
+                    created.add(new_name)
             elif statement.upper().startswith("ALTER TABLE"):
                 for target in REFERENCES.findall(statement):
                     assert target in created, f"{name}: ALTER references {target}, which is not created yet"
@@ -261,3 +272,36 @@ def test_no_one_signs_in_with_a_password():
     for path in [*src.glob("admin/app/**/*.py"), *src.glob("admin/app/templates/**/*.html")]:
         code = path.read_text(encoding="utf-8")
         assert not re.search(r"password_hash|password_reset", code), f"{path.relative_to(src)} uses passwords"
+
+
+def test_renames_take_an_existing_table_to_a_free_name():
+    tables: set[str] = set()
+    for name, statements in statements_by_file().items():
+        for statement in statements:
+            created = CREATE.match(statement)
+            if created:
+                tables.add(created.group(1))
+            elif DROP.match(statement):
+                tables.discard(DROP.match(statement).group(1))
+            elif RENAME.match(statement):
+                for old_name, new_name in RENAMED.findall(statement):
+                    assert old_name in tables, f"{name}: {old_name} does not exist"
+                    assert new_name not in tables, f"{name}: {new_name} already exists"
+                    tables.discard(old_name)
+                    tables.add(new_name)
+
+
+def test_the_five_clearer_names_are_in_place_and_the_old_ones_are_gone():
+    renamed = {
+        "usr_contributor_links": "usr_account_contributor",
+        "usr_profiles": "usr_customer_profile",
+        "usr_learner_profile": "usr_learner_model",
+        "usr_profile_interest": "usr_learner_interest_score",
+        "usr_account_interests": "usr_customer_interest",
+    }
+    seen = {}
+    for statements in statements_by_file().values():
+        for statement in statements:
+            for old_name, new_name in (RENAMED.findall(statement) if RENAME.match(statement) else []):
+                seen[old_name] = new_name
+    assert seen == renamed

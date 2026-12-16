@@ -61,7 +61,7 @@ PAPERS = {"New Indian Express": "The New Indian Express", "Times Of India": "The
 MOVABLE = {"usr_bank_accounts", "rev_payout"}
 POINTING = ["cnt_art_form_quote", "cnt_item_contributor", "rev_rate", "rev_revenue_line", "rev_split_rule_line",
             "usr_contributor_area", "usr_contributor_categories", "usr_contributor_descriptions",
-            "usr_contributor_links", "usr_contributor_picture", "usr_contributor_profiles",
+            "usr_account_contributor", "usr_contributor_picture", "usr_contributor_profiles",
             "usr_contributor_social_links", "usr_contributor_tag", "cnt_article_link"]
 
 

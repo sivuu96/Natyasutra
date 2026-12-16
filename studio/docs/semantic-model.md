@@ -1,174 +1,232 @@
-# Semantic model: recommendation
+# Semantic model: review and recommendation
 
-Status: **proposal, not built.** No migration or code has been written for this. The table counts are estimates from reading the DDL files, before they were squashed. They have not been checked against a live database, and the exact count should come from the mapping in section 5 once someone agrees to it.
+Status: **decided, partly built.** This is the second version. The first version proposed rebuilding the schema
+around a few generic tables (`party`, `term`, `place`, `attachment`, `offer` and others). This version tested each of
+those ideas against the schema on `v1` (the `000_*` baseline files plus `048` to `056`) and the code that uses it.
+**Most of the generic merges do not survive.** The five renames in 4.2 are approved and written as
+`057_rename_tables.sql` (not yet applied to MySQL). The archive tables stay as they are (4.1). The rest is listed in
+section 4.
 
-File numbers in sections 4 and 5 are the pre-squash numbers. Files 001 to 047 were squashed into the `000_*` baseline files in `src/db/ddl/` (see `db/tools/make_baseline.py`). The originals are under the git tag `before-squash`. The latest numbered migration on `v1` is `056`.
+## 1. Corrections to the first version
 
-## 1. The idea
+| First version said | What the schema and code show |
+|---|---|
+| "About 105 tables today" | **122** tables: 114 product tables plus 8 `cms_archive_*` |
+| About 80 tables after the change | Not derived from a count. Only the eight archive tables could leave without losing a guarantee, and they were kept (4.1), so the schema stays at 122 (section 5) |
+| "19 `dim_` tables become two" | They do not share a shape. Only six are plain code and label lists (section 3.1) |
+| Every table is mapped | About 16 tables were not mentioned at all, among them `cnt_attribute`, `dim_attribute_key`, `cnt_content_section`, `cnt_page`, `cnt_item_stats`, `cnt_art_form_quote`, `cnt_article_link`, `rev_rate`, `rev_split_rule_item`, `usr_contributor_tag`, `usr_contributor_picture` and `dim_publication` |
+| Interests and areas are "the same kind of fact" | They are not: one is what a customer chose, the other is a score the system worked out (section 3.7) |
+| The coupon drop (`032`) is part of the work | Already done upstream. The baseline has no coupon tables |
 
-Every fact in the system is one of seven kinds:
+The counts come from the DDL files in `src/db/ddl/`. They have not been checked against a live database.
 
-| Kind | Meaning | Examples |
+## 2. What the schema already does well
+
+The goal was a model that is elegant, easy to understand and extensible. Much of that is already in place, and a
+rebuild would risk it:
+
+- **Lists are rows.** A new language, level, track type or contributor role is an insert. Every `dim_` list has the
+  same `code`, `label`, `sort_order`, `is_active` columns where it is a plain list.
+- **Facts about an item are open-ended where they should be.** `cnt_attribute` with `dim_attribute_key` is already a
+  typed key-and-value store, so a new item fact needs no migration.
+- **Rules are data.** Permissions and policies, split rules and rates (`rev_rate`), discounts, and page blocks
+  (`cms_block`, `cms_block_slot`) are rows, not code.
+- **One supertype for content.** `cnt_item` plus `cnt_collection`, `cnt_media`, `cnt_article` and `cnt_membership`
+  means any block can show any content. That is the same idea as the first version's `item`.
+- **Prefixes tell the reader the area.** `usr_`, `cnt_`, `txn_`, `rev_`, `eng_`, `ctx_`, `cms_`, `dim_`, `log_`.
+
+So the schema is not tangled. The real problems are a few confusing names, eight dead tables, and some columns that
+should leave once the legacy load is closed.
+
+## 3. The first version's proposals, tested
+
+Each row says what was proposed, what the schema shows, and the verdict.
+
+### 3.1 One `term` table for the dimensions: **reject**
+
+- Of the 19 `dim_` tables, six are plain lists: `dim_article_type`, `dim_contributor_role`, `dim_language`,
+  `dim_marital_status`, `dim_section_type` and `dim_track_type`. Each is referenced by one or two tables.
+- The rest carry real columns that a shared table would push into an untyped `meta` column:
+  `dim_category` and `dim_level` have parent, SEO title, SEO description and share image; `dim_class_area` has
+  `item_noun`, `item_noun_plural` and `audio_download_after_days`; `dim_learning_state` has `state_no`, user goal
+  and platform goal; `dim_referral_source` has a foreign key to `dim_experience`; `dim_countries` has ISO codes and
+  a dial code.
+- Merging only the six plain lists saves five tables and costs the database's own check that a language id is a
+  language. That is a poor trade for a handful of one-column lookups.
+- `dim_category` is referenced by 9 tables, `dim_countries` by 5, `dim_states` and `dim_level` by 3. Those foreign
+  keys are the model's strongest guarantee. Keep them typed.
+
+### 3.2 `party` replacing accounts and contributors: **reject for now**
+
+- A contributor (an artist or guru) does not need a login. Many come from the old site with no account.
+  `usr_contributor_links` joins a login to a contributor, with `verified_at`. That is the correct shape, and
+  ADR-007 chose it on purpose.
+- `usr_` has 24 tables and the admin code is built on accounts and contributors as two things. A merged `party`
+  would touch sign-in, permissions, content credits, revenue and bank accounts for no new capability.
+- Revisit only if a third kind of person appears that needs both a login and a public profile in the same way.
+
+### 3.3 `place` replacing countries and states: **reject**
+
+Countries have ISO codes and a dial code, states have only a name and a country. One hierarchy table would carry
+nullable columns for both, to rewire 8 foreign keys. No new capability.
+
+### 3.4 `contact_point` and a `login` split: **reject**
+
+Email and phone live on a handful of profile tables. A separate contact table, and splitting accounts into
+`party` and `login`, would change sign-in, which is working and covered by tests. The one real gain, several
+emails per person, has no requirement behind it. Add it when someone asks.
+
+### 3.5 Refunds as payments: **reject**
+
+`txn_payment` is an attempt at the gateway (gateway ids, gateway status, `legacy_gateway_status`). `txn_refund` is
+a decision (reason, reference, `took_access`, who did it). They have almost no columns in common. One table would
+be mostly empty columns, with a `kind` flag deciding which are meaningful.
+
+### 3.6 Ratings and feedback as one `review`: **reject**
+
+`eng_rating_review` is a star rating and review on an item, with moderation, and `049` made it one per person.
+`eng_feedback` is a contact and suggestion form with name, email, address, an uploaded image and a reply. They are
+different things that happened to share the word "feedback".
+
+### 3.7 `party_term` for interests and areas: **reject (this one contradicts the model's own rule)**
+
+`usr_account_interests` is what a customer chose. `usr_profile_interest` is a score the system worked out, with a
+decay factor, which can be rebuilt from events. Putting both in one table mixes a fact with a derived value. The
+first version said derived values must never be treated as truth, and then merged them anyway.
+
+### 3.8 Polymorphic `attachment`: **reject**
+
+`cnt_item_media` and `usr_contributor_picture` are typed links with real foreign keys. A table keyed by an owner
+type and an id cannot have foreign keys, so a deleted item would leave dangling rows that only a nightly job finds.
+
+### 3.9 `offer_rule` replacing audience, window and limits: **reject**
+
+Audience rules, time windows and usage limits have different columns. One table with a `kind` column holding them
+is the entity-attribute-value pattern, and it removes the check constraints that protect them (`discounts.md`
+explains why each exists). The discount tables were designed recently and have tests. Leave them.
+
+### 3.10 One `history` table for everything: **reject**
+
+- `log_content_changes` has a typed `action` enum, a foreign key to `cnt_item`, a `changed_fields` list and
+  millisecond timestamps. `log_admin_actions` has a free-text action and a target type and id with no foreign key.
+  `log_order_status` records from-status and to-status.
+- Merging two of them saves one table and loses a foreign key, an enum and millisecond time. The same
+  item-history query already works on the existing index `ix_ccl_item`.
+- The overlap is smaller than it looks: one place in the code writes content changes, and admin actions go through
+  `audit()`. Keep three, and keep each one's purpose written above it.
+
+### 3.11 One `legacy_map` table: **reject, but schedule the removal**
+
+The `legacy_id` and `legacy_table` columns appear in 8 baseline files (about 66 column lines). The loader uses them
+to be safely rerunnable, and some carry unique keys (for example `uq_discount_legacy_coupon`). Moving them to one
+table would lose that. The right fix is to **drop them after the legacy load is closed** (item 4.3).
+
+## 4. What to do
+
+These are the changes that hold up. They are ordered cheapest first. Each is an additive migration or a documented
+decision, and none needs a rebuild.
+
+### 4.1 The eight `cms_archive_*` tables: **keep, decided**
+
+- Nothing in the application reads them. The only reference outside the baseline is `make_baseline.py`.
+- They are easy to tell apart from the other tables: all eight start with `cms_archive_`, and they sort together
+  (`cms_archive_admin`, `_banner`, `_common_settings`, `_editor_images`, `_faq`, `_menu`, `_payment`,
+  `_whatsnew_home`). So no new prefix is needed and nothing is moved or dropped.
+- One caution: `cms_` otherwise means the page composer, so a reader may take them for composer tables. Say in
+  `schema-overview.md` that they are copies of old-site tables that nothing reads. Applied schema files are never
+  edited, so the note does not go in `000_10_archive.sql`. If they ever
+  cause confusion, rename them to start with `arc_`. That is a one-line `RENAME TABLE` file, done the same way as
+  `057`.
+- The size therefore stays at 122 tables, 114 of them in use (section 5).
+
+### 4.2 Rename tables whose names mislead: **approved, written as `057`**
+
+This is the largest gain for "easy to understand", and the cheapest. `RENAME TABLE` is quick in MySQL and foreign
+keys follow it. Each table is mentioned in only two to five files outside the DDL.
+
+| Now | Suggested | Why |
 |---|---|---|
-| **party** | A person or organisation | customer, teacher, artist, admin |
-| **thing** | Something sold or shown | class, video, album, article, product, offer |
-| **term** | A value in a named list | dance form, track type, language, contributor role, theme |
-| **link** | Who or what relates to what, in what role | item credited to a party, item in a category, party's area |
-| **money fact** | An order, a payment or refund, a split of revenue | order line, payment, payout |
-| **event** | Something happened. Never edited | page view, sign-in, rating, certificate download |
-| **rule** | A condition stored as data | discount audience, time window, split rule |
+| `usr_contributor_links` | `usr_account_contributor` | It joins a login to an artist. Its name suggests links such as websites, which is `usr_contributor_social_links` |
+| `usr_profiles` | `usr_customer_profile` | Customer personal details. Collides in meaning with `usr_learner_profile` and `usr_contributor_profiles` |
+| `usr_learner_profile` | `usr_learner_model` | What the system infers about a learner. It is not something a person fills in |
+| `usr_profile_interest` | `usr_learner_interest_score` | A score, not a stated interest |
+| `usr_account_interests` | `usr_customer_interest` | A stated interest or topic. The pair then reads as stated against inferred |
 
-The test for a new feature: adding a category, a role, a list value or a rule should be a row. Only a new kind of thing should need a new table.
+The schema overview already notes the `usr_profile` and `usr_profiles` collision, so this has been a known problem.
+Renames must be done together with the ORM models (`admin/app/models.py`) and the test `test_models_match_ddl`.
 
-## 2. Core concepts
+**Done in this change:** `src/db/ddl/057_rename_tables.sql` (one `RENAME TABLE` statement, so all five happen or none),
+the four ORM table names in `admin/app/models.py` (`usr_profile_interest` has no model), the one raw-SQL reference in
+`db/fixes/fourteenth_review.py`, and the table names in `schema-overview.md`, `adr-log.md` and `auth-rbac.md`. The tests
+accept `RENAME TABLE` only in a file named `*_rename_*`, and check that a rename takes an existing table to a free
+name. All 378 admin and schema tests pass. The migration itself has not run on MySQL. The CI job
+`Admin on real MySQL 8.4` is the first real check.
 
-| Concept | What it is | Replaces (today) |
+**Left for later:** `usr_profile_journey` still has the old `usr_profile_` prefix although it belongs to the learner
+model, and `usr_learner_interest_score.profile_id` still points at `usr_learner_model`. They were not in the approved
+list, so they were not touched. Rename them in a later `*_rename_*` file if you want the whole group to read the same.
+
+### 4.3 Close the legacy trace
+
+After the legacy load is signed off, one migration drops the `legacy_id` and `legacy_table` columns and their keys.
+This is a removal, not a redesign. Until then keep them, because the loader needs them. Record the sign-off date in
+`open-questions.md` so the removal does not wait forever.
+
+### 4.4 Rules that keep the model from growing back
+
+These cost nothing and keep the model understandable as it grows:
+
+1. **A list is a `dim_` table with `code`, `label`, `sort_order`, `is_active`.** Anything with more columns than that
+   gets its own typed table and says why in a comment.
+2. **A link between two things is a table with a foreign key to each.** No owner-type-and-id columns.
+3. **A fact that can be rebuilt from events is stored separately from a fact that was chosen,** and the name says
+   which (item 4.2).
+4. **Money and history rows are only inserted.** The app user's database grants should say so (`natya_app`: insert
+   only on `log_` and money tables). This is a grant change, not a schema change.
+5. **A rule that varies by kind of rule gets a table per kind,** not a `kind` column on a shared table.
+
+### 4.5 Add what is genuinely missing
+
+The first version looked at tidying and missed gaps that matter more:
+
+- **Stock** (`open-questions.md` entry 17) and **contributor statements** (entry 28) have no table and no design.
+  Tax is stored per order line, but there is no tax-rate table (entry 10).
+- **Documents out of step with the schema.** ADR-008 still says the entitlements table design is open, and entry 15
+  still says there is no refund table, but `txn_entitlement` and `txn_refund` both exist. Update both so the next
+  reader is not misled.
+- The grants in item 4.4(4) are not applied yet, so the "append only" rule is a convention, not enforced.
+
+## 5. Size, honestly
+
+| | Tables |
+|---|---|
+| Today (`v1`, with `056`) | 122 |
+| Of which the eight archive tables, kept (item 4.1) | 8 |
+| First version's target ("about 80") | An estimate, not a count. Reaching it would mean merging tables whose columns differ, and each merge in section 3 loses a foreign key, a constraint or an enum |
+| This version's result | 122, with 114 in use. The same guarantees, clearer names, and the legacy columns gone later |
+
+The first version tried to reduce the count. The count is not the problem. A schema of 114 tables in use, in nine clear
+areas is readable, and the remedy for readability is names and comments, not fewer tables.
+
+## 6. Decisions
+
+| # | Question | Answer |
 |---|---|---|
-| `party` | Anyone with a name | `usr_contributors`, the identity parts of `usr_accounts` |
-| `login` | A way to sign in to a party: email, PIN, sessions | `usr_accounts`, `usr_login_pins`, `usr_customer_session` |
-| `party_role` | Customer, contributor, admin, superadmin, held by a party | `usr_account_roles` |
-| `contact_point` | An email, phone, WhatsApp or social link, one row each | email and phone columns on the profile tables, `usr_contributor_social_links` |
-| `place` | Country, state, city, in one hierarchy | `dim_countries`, `dim_states` |
-| `term` and `term_scheme` | Every category, in named lists | 17 `dim_` tables, `cnt_tag`, `cms_zone`, `cms_cta_style`, `rev_deduction_head` |
-| `item` | Something that can be sold or shown, with typed details | `cnt_item` and its detail tables |
-| `item_term` | An item's category, tag, theme or area, with a role | `cnt_item_category`, `cnt_item_tag` |
-| `item_credit` | A party credited on an item, with a role | `cnt_item_contributor` |
-| `party_term` | A party's areas, dance forms and stated interests, with a role | `usr_contributor_area`, `usr_contributor_categories`, `usr_account_interests` |
-| `attachment` | A picture or file on an item or party, with a role | `cnt_item_media`, and the picture columns on the profiles |
-| `offer` | A discount or promotion, with its codes, targets and rules as separate rows | the eight `txn_discount_*` tables |
-| `order_line`, `payment` | What was bought, and money in or out. A refund is a payment with a negative kind | `txn_order_item`, `txn_payment`, `txn_refund` |
-| `access_grant` | Access a customer has, and for how long | `txn_entitlement` |
-| `split_rule`, `revenue_entry`, `payout` | The rules that split a sale, and the results | the `rev_` tables (keep their shape) |
-| `event` and `review` | Activity, and what people said or rated | `eng_events`, `eng_rating_review`, `eng_feedback` |
-| `history` | Append-only record of changes | `log_admin_actions`, `log_content_changes`, `log_order_status` |
-| `layout`, `block`, `slot`, `variant` | The page composer's parts | the `cms_` tables |
-| `cfg_setting` | Single values the business sets | `cfg_setting` (code, int_value) |
+| 1 | Archive tables: drop, move, or keep? | **Keep.** Their `cms_archive_` prefix is distinctive enough (4.1) |
+| 2 | The five renames | **Approved**, and done in `057` (4.2) |
+| 3 | Who signs off that the legacy load is finished? | **Admin** (recorded from the reply "Admin"). Confirm which person or role this is, and add the date to `open-questions.md` when it happens |
+| 4 | Enforce the append-only rule with database grants on `natya_app`? | **Yes**, recorded from the reply "Admin, sure". Not built. It is a grant change and needs the DBA to apply it. A correction then becomes a new row, not an edit |
 
-## 3. Rationalisation
+Items 3 and 4 were recorded from a short reply that could be read two ways. If either was meant differently, change
+this table.
 
-- **Dimensions become terms.** About 19 tables become two: `term` and `term_scheme`. Scheme-specific fields (for example `value_type` or `allows_multiple`) go in a `meta` column. A new list is an insert, not a migration.
-- **The eight discount tables become six.** `offer`, `offer_code`, `offer_target` (items or terms, included or excluded), `offer_rule` (audience, time window and limits, where the rule kind says which), `offer_party` (a hand-picked list of customers) and `offer_use` (redemptions). The discount design is in `discounts.md`. The change is about shape, not behaviour.
-- **Refunds become payments.** One table holds money in and out, with a kind. Refund rules (took access, reason, actor) move into the payment row or into `history`.
-- **Ratings and feedback become reviews.** One table with a kind, and one link to items.
-- **Profiles lose their contact columns.** Email and phone move to `contact_point`, so a party can hold more than one.
-- **Interests and areas become party terms.** A customer's stated interests and a teacher's areas are the same kind of fact.
-- **Archives leave the product schema.** The eight `cms_archive_*` tables move to a `legacy_archive` schema that no product code reads.
-- **Legacy trace moves to one table.** `legacy_id` and `legacy_table` columns (39 tables) become one `legacy_map` table.
+## 7. What is left
 
-## 4. Mapping of the unmapped tables
-
-These were not covered in the earlier list. They are placed here so the mapping is complete.
-
-| Table | File | What it holds | Proposed home |
-|---|---|---|---|
-| `cnt_latest` | 021 | "Latest" placement of an item, with an India-time expiry | `rule`: a placement row, `placement_kind = 'latest'`, on `item` |
-| `cnt_site_page` | 023 | SEO and page metadata for a site path | `attachment`-like `page` concept, or a `cms` page table. Needs a decision (section 8) |
-| `cfg_setting` | 026 | Business settings (code, int_value) | `cfg_setting`, kept as is |
-| `usr_customer_session` | 030 | Customer sign-in sessions (token hash, end reason, ended by) | `login` session row |
-| `txn_refund` | 029 | Refund of an order (amount, currency, reason, took access, actor) | `payment` with a negative kind |
-| `usr_contributor_area` | 025 | A contributor's area, main category and guru level | `party_term` for the area, and a `party_term` attribute for guru level |
-
-## 5. Full table mapping (estimate)
-
-Tables are grouped by file. "Keep" means the table stays with the same shape. "Merge" means it becomes a term, a link, or part of another concept.
-
-| File | Table | Decision |
-|---|---|---|
-| 001 | `usr_accounts` | Split into `party` and `login` |
-| 001 | `usr_account_roles` | `party_role` |
-| 001 | `usr_login_pins` | `login` (PIN) |
-| 001 | `log_login_attempts` | `history` (sign-in attempts) |
-| 001 | `usr_contributors` | `party` |
-| 001 | `usr_contributor_links` | `contact_point` |
-| 001 | `log_admin_actions` | `history` |
-| 002 | 8 `dim_` lists | `term` and `term_scheme` |
-| 002 | `cnt_item` | Keep as `item` |
-| 002 | `cnt_collection`, `cnt_media`, `cnt_article` | Keep, as typed things |
-| 002 | `cnt_membership` | Keep, as a link between items |
-| 002 | `cnt_item_contributor` | `item_credit` |
-| 002 | `cnt_item_category`, `cnt_item_tag` | `item_term` |
-| 002 | `cnt_item_media` | `attachment` |
-| 002 | `cnt_price` and similar | Keep (money) |
-| 002 | `log_content_changes` | `history` |
-| 004 | `dim_countries`, `dim_states` | `place` |
-| 004 | `dim_marital_status` | `term` |
-| 004 | `usr_profiles` | Keep the personal fields. Contacts move to `contact_point` |
-| 004 | `usr_account_interests` | `party_term` |
-| 004 | `usr_contributor_profiles`, `usr_contributor_descriptions` | Keep the profile fields, description becomes a `term`-keyed text |
-| 004 | `usr_contributor_social_links` | `contact_point` |
-| 004 | `usr_contributor_categories` | `party_term` |
-| 004 | `usr_bank_accounts` | Keep (encrypted fields) |
-| 005 | `usr_permissions`, `usr_policies`, `usr_policy_permissions`, `usr_policy_assignments`, `usr_policy_assignment_filters` | Keep. Permission and policy are already rule-shaped |
-| 007 | `prd_product` | Keep as `item` with `kind = 'product'` |
-| 007 | `txn_cart`, `txn_cart_item` | Keep |
-| 007 | `txn_order` | Keep |
-| 007 | `txn_order_item` | `order_line` |
-| 007 | `txn_payment` | `payment` |
-| 007 | `log_order_status` | `history` |
-| 007 | `txn_entitlement` | `access_grant` |
-| 007 | `txn_delivery_address` | Keep |
-| 007 | `txn_shipment` | Keep |
-| 008 | `rev_deduction_head` | `term` (stage in `meta`) |
-| 008 | `rev_split_rule`, `rev_split_rule_line` | Keep (rules) |
-| 008 | `rev_revenue_entry`, `rev_revenue_line` | Keep |
-| 008 | `rev_payout`, `rev_payout_line` | Keep |
-| 009 | `eng_events` | `event` |
-| 009 | `eng_rating_review`, `eng_feedback` | `review` |
-| 009 | `eng_feedback_item` | `review` detail or `term` link |
-| 009 | `eng_certificate_download` | `event` |
-| 010 | `cms_zone` | `term` |
-| 010 | `cms_layout`, `cms_block`, `cms_block_slot`, `cms_block_variant` | Keep, composer |
-| 010 | `cms_cta_style` | `term` |
-| 012 | 8 `cms_archive_*` | Move to `legacy_archive` schema |
-| 013 | 5 lookup lists | `term` |
-| 013 | `ctx_visitors`, `ctx_visits` | Keep |
-| 013 | `ctx_intent_state`, `ctx_intent_dimension`, `ctx_conversation_exchange`, `ctx_conversation_signal` | Keep |
-| 013 | `usr_learner_profile`, `usr_profile_interest`, `usr_profile_journey` | Keep. Interests become `party_term` |
-| 021 to 032 | Unmapped (section 4) | As section 4 |
-| 031 | 10 `txn_discount_*` tables | `offer` and its five child tables |
-
-Estimate: about 105 tables today, about 80 after the change, with the eight archive tables moved out. This is a count of the product schema only. It is not verified.
-
-## 6. What the shape costs
-
-- **Terms lose typed foreign keys.** A link to `term` cannot by itself say the term belongs to the right scheme. Mitigate with a check in the app, a trigger where MySQL allows it, and a nightly validator that reports wrong links.
-- **`meta` is loosely typed.** The app validates each scheme's keys against a known list. Schemes that need strict types can keep a typed table.
-- **Attachments and history are polymorphic.** An `owner_kind` plus an id cannot have a database foreign key. It is checked in the app and by the nightly validator.
-
-These are the usual costs of an extensible model. The alternative is a new table for every new category.
-
-## 7. Principles this shape follows
-
-- **One shape for every link.** Item, party, offer and attachment relate to things the same way.
-- **Facts are not edited.** Money, events and history are appended. A correction is a new row.
-- **Derived values are not truth.** Counts, statistics and interest scores can be stored for speed but must be rebuildable from events.
-- **The app user can only insert into `history` and money tables.** This follows from the append-only rule and is a grant change for `natya_app`.
-- **Legacy trace lives in one table.**
-
-## 8. Migration path
-
-Dev holds data, and each applied migration is permanent. So the change is additive, and nothing is dropped until it is proven unused:
-
-1. Add `term` and `term_scheme`, and copy each `dim_` table into them.
-2. Point new code at `term`. Leave the old tables in place.
-3. Repeat one domain at a time: offers, then money, then reviews, then the identity split (`party`, `login`, `contact_point`).
-4. Drop an old table only after nothing reads it and a row count confirms the copy.
-5. Move the archive tables to their own schema last, after the legacy load is finished.
-
-Each step is a new migration file after `056`. None edits an applied file. A step that drops a table is allowed only in the file that drops it, and the test checks that the replacement exists first. The coupon tables were already removed in the baseline, so the discount replacement needs no drop migration.
-
-## 9. Decisions needed
-
-1. **Terms without typed keys.** Accept the trade-off in section 6 for all lists, or keep typed tables for the few with the most foreign keys (language and contributor role)?
-2. **Archive timing.** Move the archive out of the product schema now, or after the legacy load is finished?
-3. **History.** One generic `history` table for everything, or separate tables for orders, content and admin? One table is simpler to query. Separate tables are simpler to grant and to keep small.
-4. **`cnt_site_page`.** Is this a content item, or its own `page` concept for SEO and routing? It is the one unmapped table with no clear home.
-5. **`usr_contributor_area` guru level.** Is guru level a term, or a fixed enum? It is currently an enum.
-
-## 10. Status and checks
-
-- No files have been changed for this proposal.
-- `studio/docs/schema-overview.md` was changed upstream after the first version of this proposal. Check its counts against the baseline before using them.
-- The coupon removal planned as `032_drop_coupons.sql` was not committed. The baseline `000_06_shop.sql` already lacks the coupon tables, so that file would have failed on a database built from the baseline.
-- The counts in section 5 come from reading the DDL. A live schema pull (`information_schema` plus a row count per table) is needed to confirm them and to find empty tables.
-- Nothing here has been applied to MySQL. The first real check is the CI job `Admin on real MySQL 8.4` when the migrations are pushed.
+1. Apply `057` on real MySQL through the CI job `Admin on real MySQL 8.4`. Nothing here has been applied to MySQL.
+2. Write the grant change for `natya_app` (decision 4) as a script in `src/infra/ec2/`, since grants are not schema
+   files.
+3. Close the legacy trace (4.3) after the sign-off in decision 3, as one `*_drop_*` migration.
+4. Fix the documents that are out of step with the schema (end of 4.5), and refresh `schema-overview.md` for the
+   baseline and for `048` to `057`. It still lists the old file layout.
+5. Optional: rename `usr_profile_journey` to match the group (4.2), and add the archive note to `schema-overview.md`
+   (4.1).
