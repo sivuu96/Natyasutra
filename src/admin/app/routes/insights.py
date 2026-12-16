@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Request
@@ -71,6 +72,19 @@ def sales_summary(request: Request, period: str = "this_month", date_from: str =
                 dates_qs=urlencode({k: v for k, v in keep.items() if v}), **summary, **extra)
 
 
+FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+NUMBER = re.compile(r"[+-]?\d+(\.\d+)?")
+
+
+def spreadsheet_safe(value):
+    """A cell a spreadsheet won't run as a formula (CSV injection, review 2026-12-16): text that customers
+    typed (a name, a city) and that starts with =, +, -, @, a tab or a return gets a ' in front, so Excel
+    and Google Sheets show it as text. Numbers, a refund's -500.00 too, are left as they are."""
+    if isinstance(value, str) and value.startswith(FORMULA_START) and not NUMBER.fullmatch(value):
+        return "'" + value
+    return value
+
+
 @router.get("/insights/sales.csv")
 def sales_export(request: Request, period: str = "this_month", date_from: str = "", date_to: str = "",
                  me: Account = Depends(require("report.export")), db: Session = Depends(get_db)):
@@ -78,7 +92,7 @@ def sales_export(request: Request, period: str = "this_month", date_from: str = 
     current, _ = reports.period_for("custom" if start else period if period in reports.PRESETS else "this_month",
                                     start, end)
     buffer = io.StringIO()
-    csv.writer(buffer).writerows(reports.export_rows(db, current))
+    csv.writer(buffer).writerows([spreadsheet_safe(cell) for cell in row] for row in reports.export_rows(db, current))
     audit(db, me, "report.export", "report", "sales", after={"from": current.start, "to": current.last_day})
     db.commit()
     name = f"natyasutra-sales-{current.start:%Y%m%d}-{current.last_day:%Y%m%d}.csv"

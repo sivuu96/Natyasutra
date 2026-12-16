@@ -11,7 +11,7 @@
   <a href="/access?state=revoked" class="{{ 'current' if state == 'revoked' }}">Taken away</a>
   <a href="/access?state=" class="{{ 'current' if not state }}">All</a>
 </nav>
-<form method="get" class="filters">
+<form autocomplete="off" method="get" class="filters">
   <input type="hidden" name="state" value="{{ state }}"><input type="hidden" name="ending" value="{{ ending }}">
   <div><label for="q">Customer email or title</label><input id="q" name="q" type="search" value="{{ q }}"></div>
   <button class="btn" type="submit">Show</button>
@@ -24,10 +24,10 @@
       <td>{{ it.title }}</td><td>{{ e.access_start|day }}</td><td>{{ e.access_end|day if e.access_end else 'For life' }}</td>
       <td>{{ label(ENTITLEMENT_STATUS, st) }}{% if not e.order_item_id %} <span class="muted">(given by hand)</span>{% endif %}</td>
       <td>{% if 'entitlement.update' in perms %}<details><summary>Change</summary>
-        <form method="post" action="/access/{{ e.id }}/change" class="stack">{{ ui.csrf_input() }}
+        <form autocomplete="off" method="post" action="/access/{{ e.id }}/change" class="stack">{{ ui.csrf_input() }}
           <label>New end date (empty for life)<input type="date" name="end" value="{{ e.access_end|iso if e.access_end else '' }}"></label>
           <label>Why<input name="reason" required maxlength="200"></label><button class="btn" type="submit">Save</button></form>
-        {% if st == 'active' %}<form method="post" action="/access/{{ e.id }}/take" class="stack">{{ ui.csrf_input() }}
+        {% if st == 'active' %}<form autocomplete="off" method="post" action="/access/{{ e.id }}/take" class="stack">{{ ui.csrf_input() }}
           <label>Why it is taken away<input name="reason" required maxlength="200"></label><button class="btn-danger" type="submit">Take away</button></form>{% endif %}
       </details>{% endif %}</td></tr>
   {% endfor %}</tbody>
@@ -37,7 +37,7 @@
 
 {% if 'entitlement.update' in perms %}
 <div class="two-up">
-<form method="post" action="/access/give" class="card stack">
+<form autocomplete="off" method="post" action="/access/give" class="card stack">
   {{ ui.csrf_input() }}
   <h2>Give access without a sale</h2>
   <label for="ge">Customer's email</label><input id="ge" name="email" type="email" required>

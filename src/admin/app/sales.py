@@ -776,6 +776,12 @@ def update_shipment(db: Session, actor: Account, shipment: Shipment, data: dict)
         data["delivered_on"] = now().date()
     if data.get("delivered_on") and data.get("shipped_on") and data["delivered_on"] < data["shipped_on"]:
         raise ValidationError("It can't be delivered before it was sent.")
+    from app.publishing import india_now
+    today = india_now().date()  # what already happened can't be later than today (review, 2026-12-16)
+    if (data.get("shipped_on") or today) > today:
+        raise ValidationError("The day it was sent can't be in the future.")
+    if (data.get("delivered_on") or today) > today:
+        raise ValidationError("The day it was delivered can't be in the future.")
     before = {k: getattr(shipment, k) for k in data}
     for key, value in data.items():
         setattr(shipment, key, value)

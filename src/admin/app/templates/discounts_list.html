@@ -6,7 +6,7 @@
   <div><h1>Discounts</h1><p class="lead">Offers that take money off: codes customers type, and offers that apply by themselves.</p></div>
   {% if 'coupon.manage' in perms %}<a class="btn-primary" href="/discounts/new">Add a discount</a>{% endif %}
 </div>
-<form method="get" class="filters">
+<form autocomplete="off" method="get" class="filters">
   <div><label for="q">Code or name</label><input id="q" name="q" type="search" value="{{ q }}"></div>
   <div><label for="status">Status</label><select id="status" name="status"><option value="">All but removed</option>
     {% for k, v in DISCOUNT_STATUS.items() %}<option value="{{ k }}" {% if status == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>

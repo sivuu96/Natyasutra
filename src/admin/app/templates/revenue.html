@@ -38,7 +38,7 @@
 
 {% if chosen and tab == 'summary' %}
 <h2>Sales of their classes, all added up</h2>
-<form method="get" class="filters">
+<form autocomplete="off" method="get" class="filters">
   <div><label for="wf">From</label><input id="wf" name="date_from" type="date" value="{{ date_from }}"></div>
   <div><label for="wt">To</label><input id="wt" name="date_to" type="date" value="{{ date_to }}"></div>
   <button class="btn" type="submit">Show</button>
@@ -50,7 +50,7 @@
 {% else %}<p class="muted">No sales of their classes have been split{{ ' in these dates' if date_from or date_to }}.</p>{% endfor %}
 {% else %}
 <h2>Sales and their split</h2>
-<form method="get" class="filters">
+<form autocomplete="off" method="get" class="filters">
   {% if chosen %}<input type="hidden" name="tab" value="sales">{% endif %}
   {% if not chosen %}<div><label for="person">Person</label><select id="person" name="person"><option value="">Everyone</option>
     {% for p in people %}<option value="{{ p.id }}" {% if person == p.id|string %}selected{% endif %}>{{ p.display_name }}</option>{% endfor %}</select></div>{% endif %}

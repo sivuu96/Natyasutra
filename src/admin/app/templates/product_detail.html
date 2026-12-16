@@ -12,7 +12,7 @@
 <div class="class-layout">
 <section class="class-main">
 {% if tab == 'details' %}
-<form method="post" action="/products/{{ item.id }}/details" class="stack card">
+<form autocomplete="off" method="post" action="/products/{{ item.id }}/details" class="stack card">
   {{ t.basics_form(item, '', description) }}
   <h3>Product facts</h3>
   <div class="two-up">{{ ui.fields(fields, values) }}</div>

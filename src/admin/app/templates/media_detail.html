@@ -8,7 +8,7 @@
   {% if media.external_ref %} · <a href="{{ media.external_ref }}" target="_blank" rel="noopener">Open the link</a>{% endif %}</p>
 <div class="class-layout">
 <section class="class-main">
-<form method="post" action="/media/{{ item.id }}" class="stack card">
+<form autocomplete="off" method="post" action="/media/{{ item.id }}" class="stack card">
   {{ ui.csrf_input() }}
   <label for="title">Title</label><input id="title" name="title" value="{{ item.title }}" maxlength="255" required>
   <p class="hint">A video that is Not live can't be watched, even in a class that is live. Publish it with the card on the right.</p>
@@ -43,7 +43,7 @@
   <p class="muted">It can't be deleted: it has {% if used.sold %}{{ used.sold }} order{{ 's' if used.sold != 1 }}{% endif %}{% if used.sold and used.discounts %} and {% endif %}{% if used.discounts %}{{ used.discounts }} discount{{ 's' if used.discounts != 1 }}{% endif %}. Unpublish it instead.</p>
   {% else %}
   <p class="muted">Deletes it from the admin and the site. Its history is kept.</p>
-  <form method="post" action="/media/{{ item.id }}/delete"
+  <form autocomplete="off" method="post" action="/media/{{ item.id }}/delete"
         onsubmit="return confirm({{ ('Delete ' ~ item.title ~ '?')|tojson|forceescape }});">
     {{ ui.csrf_input() }}<button class="btn-danger" type="submit">Delete this {{ label(MEDIA_TYPES, media.media_type)|lower }}</button></form>
   {% endif %}

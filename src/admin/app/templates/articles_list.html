@@ -8,7 +8,7 @@
     <p class="lead">{% if media %}Coverage of NatyaSutra in newspapers, magazines and on channels. Each shows on the site as a card that links to the piece and its clipping.{% else %}News from NatyaSutra itself: new classes, tributes, awards. Each is a page on the site.{% endif %} The site's own long reading is under <a href="/pages">Pages</a>.</p></div>
   {% if 'programme.update' in perms %}<a class="btn-primary" href="/articles/{{ section.path }}/new">Add a {{ section.noun }}</a>{% endif %}
 </div>
-<form method="get" action="/articles/{{ section.path }}" class="filters">
+<form autocomplete="off" method="get" action="/articles/{{ section.path }}" class="filters">
   <div><label for="q">Search by {{ 'headline' if media else 'title' }}</label><input id="q" name="q" type="search" value="{{ q }}"></div>
   <div><label for="status">Status</label>
     <select id="status" name="status"><option value="">Any</option>

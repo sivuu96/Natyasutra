@@ -396,7 +396,7 @@ class Latest(Base):
     __tablename__ = "cnt_latest"
 
     item_id: Mapped[int] = mapped_column(BigId, ForeignKey("cnt_item.id"), primary_key=True)
-    show_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    show_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # no longer used (2026-12-16)
     added_by: Mapped[int | None] = mapped_column(BigId, ForeignKey("usr_accounts.id"), nullable=True)
     added_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 

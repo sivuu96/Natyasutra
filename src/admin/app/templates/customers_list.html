@@ -3,7 +3,7 @@
 {% block title %}Customers{% endblock %}
 {% block content %}
 <div class="heading-row"><div><h1>Customers <span class="count">{{ "{:,}".format(paged.total) }}</span></h1><p class="lead">Everyone with a customer account: their details, orders, access, reviews and feedback.</p></div></div>
-<form method="get" class="filters">
+<form autocomplete="off" method="get" class="filters">
   <div><label for="q">Search by email, name or phone</label><input id="q" name="q" type="search" value="{{ q }}"></div>
   <div><label for="buying">Buying</label><select id="buying" name="buying"><option value="">Anyone</option>
     {% for k, v in BUYING.items() %}<option value="{{ k }}" {% if buying == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
@@ -32,7 +32,7 @@
 {% if 'customer.update' in perms %}
 <h2>Add a customer</h2>
 <p class="muted">For example, to record a sale made at a workshop. They can sign in on the site with this email.</p>
-<form method="post" action="/customers/new" class="card filters">
+<form autocomplete="off" method="post" action="/customers/new" class="card filters">
   {{ ui.csrf_input() }}
   <div><label for="ce">Email</label><input id="ce" name="email" type="email" required></div>
   <div><label for="cn">Full name</label><input id="cn" name="full_name" maxlength="255"></div>

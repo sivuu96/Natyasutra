@@ -8,7 +8,7 @@
 {% if discount %}<p class="lead">{{ label(DISCOUNT_STATUS, discount.status) }} · used {{ uses }} times{% if code %}{% if discount.public_label %} · {{ discount.public_label }}{% endif %}{% else %} · no code, applies by itself{% endif %}</p>{% endif %}
 <div class="class-layout">
 <section class="class-main">
-<form method="post" action="{{ '/discounts/' ~ discount.id if discount else '/discounts/new' }}" class="stack card">
+<form autocomplete="off" method="post" action="{{ '/discounts/' ~ discount.id if discount else '/discounts/new' }}" class="stack card">
   {{ ui.csrf_input() }}
   <div class="two-up">{{ ui.fields(fields, values) }}</div>
   {% if not discount %}
@@ -33,7 +33,7 @@
     {% if discount.item_scope == 'all_items' %}<p class="muted">Every item.</p>{% elif discount_items %}<ul class="plain-list">{% for it in discount_items %}<li>{{ it.title }} {% if 'coupon.manage' in perms %}{{ ui.post_button('/discounts/' ~ discount.id ~ '/items/remove', 'Remove', 'btn-danger', '', {'item_id': it.id}) }}{% endif %}</li>{% endfor %}</ul>
     {% else %}<p class="muted">No items yet, so it covers nothing.</p>{% endif %}
     {% if 'coupon.manage' in perms and discount.item_scope != 'all_items' %}
-    <form method="post" action="/discounts/{{ discount.id }}/items/add" class="stack">{{ ui.csrf_input() }}
+    <form autocomplete="off" method="post" action="/discounts/{{ discount.id }}/items/add" class="stack">{{ ui.csrf_input() }}
       <h3>Add classes or other items</h3>
       {{ ui.pick_list(groups, 'item_id', 'pick-add') }}
       <button class="btn" type="submit">Add the ticked items</button></form>
@@ -45,7 +45,7 @@
     {% else %}<p class="muted">No categories. It covers only the items above.</p>{% endif %}
     <p class="hint">A covered category adds every item in it, for example every Kathak class. A left-out category removes its items, unless an item is listed above on its own.</p>
     {% if 'coupon.manage' in perms %}
-    <form method="post" action="/discounts/{{ discount.id }}/categories/add" class="stack">{{ ui.csrf_input() }}
+    <form autocomplete="off" method="post" action="/discounts/{{ discount.id }}/categories/add" class="stack">{{ ui.csrf_input() }}
       <label for="dc-cat">Category</label>
       <select id="dc-cat" name="category_id" required><option value="">Choose</option>
         {% for domain, cats in category_choices|groupby('domain') %}<optgroup label="{{ domain|capitalize }}">{% for c in cats %}<option value="{{ c.id }}">{{ c.label }}</option>{% endfor %}</optgroup>{% endfor %}
@@ -61,7 +61,7 @@
     <p class="muted">A customer must meet every rule.</p>
     {% else %}<p class="muted">No rules, so any customer can use it.</p>{% endif %}
     {% if 'coupon.manage' in perms %}
-    <form method="post" action="/discounts/{{ discount.id }}/audience/add" class="stack">{{ ui.csrf_input() }}
+    <form autocomplete="off" method="post" action="/discounts/{{ discount.id }}/audience/add" class="stack">{{ ui.csrf_input() }}
       <label for="da-rule">Rule</label>
       <select id="da-rule" name="rule" required><option value="">Choose</option>{% for code, text in audience_rules.items() %}<option value="{{ code }}">{{ text }}</option>{% endfor %}</select>
       <p class="hint">Then fill in only what the rule needs.</p>
@@ -84,7 +84,7 @@
     <p class="muted">It works only at these times, in India time, between its start and end dates.</p>
     {% else %}<p class="muted">Any time between its start and end dates.</p>{% endif %}
     {% if 'coupon.manage' in perms %}
-    <form method="post" action="/discounts/{{ discount.id }}/windows/add" class="stack">{{ ui.csrf_input() }}
+    <form autocomplete="off" method="post" action="/discounts/{{ discount.id }}/windows/add" class="stack">{{ ui.csrf_input() }}
       <fieldset><legend>Days</legend><div class="inline-row">{% for bit, name in weekdays %}<label class="check"><input type="checkbox" name="day" value="{{ bit }}" checked> {{ name }}</label>{% endfor %}</div></fieldset>
       <div class="two-up">
         <div><label for="dw-start">From</label><input id="dw-start" name="start" type="time" value="00:00" required></div>
@@ -100,7 +100,7 @@
     <p class="muted">Only these customers can use it.</p>
     {% else %}<p class="muted">Anyone who meets the conditions.</p>{% endif %}
     {% if 'coupon.manage' in perms %}
-    <form method="post" action="/discounts/{{ discount.id }}/people" class="stack">{{ ui.csrf_input() }}
+    <form autocomplete="off" method="post" action="/discounts/{{ discount.id }}/people" class="stack">{{ ui.csrf_input() }}
       <label for="pe">Add a customer's email</label><input id="pe" name="email" type="email" required><button class="btn" type="submit">Add customer</button></form>
     {% endif %}
   </div>

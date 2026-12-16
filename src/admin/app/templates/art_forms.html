@@ -10,7 +10,7 @@
   </div>
 </div>
 {% if 'programme.update' in perms and not hidden %}
-<form method="post" action="/art-forms/new" class="filters">
+<form autocomplete="off" method="post" action="/art-forms/new" class="filters">
   {{ ui.csrf_input() }}
   <div><label for="name">New art form</label><input id="name" name="name" maxlength="120" required placeholder="Manipuri"></div>
   <button class="btn-primary" type="submit">Add the art form</button>

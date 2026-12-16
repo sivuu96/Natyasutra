@@ -9,7 +9,7 @@
   <a href="/activity?view=content" class="{{ 'current' if view == 'content' }}">Content changes</a>
   <a href="/activity?view=signins" class="{{ 'current' if view == 'signins' }}">Sign-ins</a>
 </nav>
-<form method="get" class="filters">
+<form autocomplete="off" method="get" class="filters">
   <input type="hidden" name="view" value="{{ view }}">
   {% if view != 'signins' %}
   <div><label for="who">Who</label><select id="who" name="who"><option value="">Anyone</option>{% for a in admins %}<option value="{{ a.account.id }}" {% if who == a.account.id|string %}selected{% endif %}>{{ a.account.email }}</option>{% endfor %}</select></div>

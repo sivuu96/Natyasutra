@@ -6,7 +6,7 @@
 <h1>{{ block.name }}</h1>
 <p class="lead">{{ block.slug }} · {{ 'In use' if block.is_active else 'Not in use' }}</p>
 {% set editable = 'composer.manage' in perms %}
-<form method="post" action="/site/blocks/{{ block.id }}" class="stack card">
+<form autocomplete="off" method="post" action="/site/blocks/{{ block.id }}" class="stack card">
   {{ ui.csrf_input() }}
   {{ ui.fields(fields, values) }}
   {% if editable %}<div class="actions"><button class="btn-primary" type="submit">Save block</button> {{ ui.save_back() }}</div>{% endif %}
@@ -15,7 +15,7 @@
 <table class="table"><thead><tr><th>Slot</th><th>Kind</th><th>Content</th><th>Settings</th></tr></thead><tbody>
   {% for s in slots %}<tr><td><strong>{{ s.label or s.slug }}</strong><br><span class="muted small">{{ s.slug }}</span></td><td>{{ s.slot_type }}</td>
     <td class="small">{{ s.content_type or '' }}{% if s.ranking_signal %} · ranked by {{ s.ranking_signal }}{% endif %}</td>
-    <td>{% if editable %}<form method="post" action="/site/blocks/{{ block.id }}/slots/{{ s.id }}" class="inline-row">{{ ui.csrf_input() }}
+    <td>{% if editable %}<form autocomplete="off" method="post" action="/site/blocks/{{ block.id }}/slots/{{ s.id }}" class="inline-row">{{ ui.csrf_input() }}
         <input name="label" value="{{ s.label or '' }}" maxlength="120" aria-label="Label">
         <input name="max_length" value="{{ s.max_length or '' }}" inputmode="numeric" aria-label="Most characters" placeholder="Most characters">
         <label class="check"><input type="checkbox" name="is_required" value="1" {% if s.is_required %}checked{% endif %}> Must be filled</label>

@@ -25,7 +25,7 @@
     <td><a class="btn" href="/payouts/new?person={{ b.contributor_id }}&currency={{ b.currency }}">Record a payment</a></td></tr>{% endfor %}</tbody></table>
   {% else %}<p class="muted">Nothing is owed.</p>{% endif %}
 </div>
-<form method="post" action="/payouts/project-fee" class="card stack">
+<form autocomplete="off" method="post" action="/payouts/project-fee" class="card stack">
   {{ ui.csrf_input() }}
   <h2>Record a project fee paid</h2>
   <label for="pp">Who</label><select id="pp" name="contributor_id" required><option value="">Choose</option>{% for p in people %}<option value="{{ p.id }}">{{ p.display_name }}</option>{% endfor %}</select>

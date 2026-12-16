@@ -6,7 +6,7 @@
 {% if members %}
 <div class="media-grid" {% if can_edit %}data-reorder{% endif %}>
   {% for m, member, media in members %}
-  <form method="post" action="/gallery-sections/{{ item.id }}/members/{{ member.id }}" class="media-card card stack" id="m{{ member.id }}">
+  <form autocomplete="off" method="post" action="/gallery-sections/{{ item.id }}/members/{{ member.id }}" class="media-card card stack" id="m{{ member.id }}">
     {{ ui.csrf_input() }}
     <div class="media-pic">
       {% if photo %}
@@ -47,7 +47,7 @@
 
 {% if can_edit %}
 <h2 id="add">Add a {{ ctype.member_noun }}</h2>
-<form method="post" action="/gallery-sections/{{ item.id }}/add" class="card stack">
+<form autocomplete="off" method="post" action="/gallery-sections/{{ item.id }}/add" class="card stack">
   {{ ui.csrf_input() }}
   <label for="new-url">{{ 'Photo' if photo else 'YouTube or Instagram link' }}</label>
   <input id="new-url" name="url" type="url" maxlength="500" required value="{{ typed.url or '' }}" {% if photo and uploads_on() %}data-upload{% endif %}

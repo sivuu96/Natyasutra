@@ -13,7 +13,7 @@
 
 {% if tab == 'details' %}
 {% if media %}<p class="muted">Shown on the site as a card that links out: the thumbnail (Images tab), the headline, the newspaper and the date, with links to the piece online and to the clipping.</p>{% endif %}
-<form method="post" action="{{ '/articles/' ~ item.id if item else '/articles/' ~ section.path ~ '/new' }}" class="stack card">
+<form autocomplete="off" method="post" action="{{ '/articles/' ~ item.id if item else '/articles/' ~ section.path ~ '/new' }}" class="stack card">
   {{ ui.csrf_input() }}
   <label for="title">{{ 'Headline, as it appeared' if media else 'Title' }}</label>
   <input id="title" name="title" maxlength="255" required value="{{ item.title if item else d.get('title', '') }}">
@@ -25,7 +25,7 @@
       <label for="new_publication" class="small">Not in the list? Type its name to add it</label>
       <input id="new_publication" name="new_publication" maxlength="160" value="{{ d.get('new_publication', '') }}"></div>
     <div class="field"><label for="published_on">Date it appeared</label>
-      <input id="published_on" name="published_on" type="date" required value="{{ article.published_on|iso if article and article.published_on else d.get('published_on', '') }}"></div>
+      <input id="published_on" name="published_on" type="date" required max="{{ india_today()|iso }}" value="{{ article.published_on|iso if article and article.published_on else d.get('published_on', '') }}"></div>
   </div>
   <label for="source_url">Link to the piece online (starts with https://)</label>
   <input id="source_url" name="source_url" type="url" maxlength="500" value="{{ (article.source_url or '') if article else d.get('source_url', '') }}">
@@ -64,7 +64,7 @@
 <div class="card stack">
 <h3>Link it to</h3>
 {% for kind, label in LINK_KINDS.items() %}
-<form method="post" action="/articles/{{ item.id }}/links/add" class="filters link-row">
+<form autocomplete="off" method="post" action="/articles/{{ item.id }}/links/add" class="filters link-row">
   {{ ui.csrf_input() }}<input type="hidden" name="kind" value="{{ kind }}">
   <div class="link-pick"><label for="link-{{ kind }}">{{ 'An artist' if kind == 'artist' else ('An art form' if kind == 'art_form' else 'A class') }}</label>
     <select id="link-{{ kind }}" name="target_{{ kind }}" required><option value="">Choose</option>
@@ -98,7 +98,7 @@
 {% else %}{{ ui.empty('No videos on this article yet.') }}{% endif %}
 {% if 'programme.update' in perms %}
 <h2>Add a video</h2>
-<form method="post" action="/articles/{{ item.id }}/videos/add" class="card stack">
+<form autocomplete="off" method="post" action="/articles/{{ item.id }}/videos/add" class="card stack">
   {{ ui.csrf_input() }}
   <div class="two-up">
     <div class="stack"><label for="av-title">Title</label><input id="av-title" name="title" maxlength="255" required></div>

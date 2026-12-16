@@ -16,7 +16,7 @@
 </tbody></table>
 {% else %}<p class="muted">No policies, so {{ 'everything' if is_super else 'everything except sensitive permissions' }}.</p>{% endif %}
 {% if not is_super %}
-<form method="post" action="/admins/{{ account.id }}/policies" class="card stack">
+<form autocomplete="off" method="post" action="/admins/{{ account.id }}/policies" class="card stack">
   {{ ui.csrf_input() }}
   <h3>Give a policy</h3>
   <div class="two-up">

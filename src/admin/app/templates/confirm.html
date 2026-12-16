@@ -5,12 +5,12 @@
 <section class="card narrow">
   <h1>Confirm it's you</h1>
   <p class="lead">Changing prices, refunds, payouts, bank details and admin access needs a fresh code. It lasts 10 minutes.</p>
-  <form method="post" action="/confirm/send" class="stack">
+  <form autocomplete="off" method="post" action="/confirm/send" class="stack">
     {{ ui.csrf_input() }}<input type="hidden" name="next" value="{{ next }}">
     <button class="{{ 'btn' if sent else 'btn-primary' }}" type="submit">{{ 'Send a new code' if sent else 'Email me a code' }}</button>
   </form>
   {% if sent %}
-  <form method="post" action="/confirm" class="stack" data-once>
+  <form autocomplete="off" method="post" action="/confirm" class="stack" data-once>
     {{ ui.csrf_input() }}<input type="hidden" name="next" value="{{ next }}">
     <label for="pin">6-digit code</label>
     <input id="pin" name="pin" class="code-input" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required autofocus>

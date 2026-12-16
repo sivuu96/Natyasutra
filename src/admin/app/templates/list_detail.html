@@ -19,7 +19,7 @@
 </table>
 </section>
 <aside class="class-side">
-<form method="post" action="/settings/lists/{{ spec.name }}" class="card stack">
+<form autocomplete="off" method="post" action="/settings/lists/{{ spec.name }}" class="card stack">
   {{ ui.csrf_input() }}
   <h2>{{ 'Change' if editing else 'Add a value' }}</h2>
   {% if editing %}<input type="hidden" name="id" value="{{ editing.id }}">{% endif %}

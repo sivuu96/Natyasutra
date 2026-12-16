@@ -11,7 +11,7 @@
 {% if tab == 'profile' %}
 <div class="class-layout">
 <section class="class-main">
-<form method="post" action="/customers/{{ account.id }}/profile" class="stack card">
+<form autocomplete="off" method="post" action="/customers/{{ account.id }}/profile" class="stack card">
   {{ ui.csrf_input() }}
   <div class="two-up">{{ ui.fields(fields, values) }}</div>
   {% if 'customer.update' in perms %}<div class="actions"><button class="btn-primary" type="submit">Save</button> {{ ui.save_back() }}</div>{% endif %}
@@ -27,7 +27,7 @@
   <div class="card stack">
     <h2>Account</h2>
     {% if 'customer.update' in perms %}
-    <form method="post" action="/customers/{{ account.id }}/status" class="stack">
+    <form autocomplete="off" method="post" action="/customers/{{ account.id }}/status" class="stack">
       {{ ui.csrf_input() }}
       <label for="act">Change</label>
       <select id="act" name="action" required><option value="">Choose</option>
@@ -38,7 +38,7 @@
     </form>
     {% endif %}
     {% if 'customer.email' in perms %}
-    <form method="post" action="/customers/{{ account.id }}/email" class="stack">
+    <form autocomplete="off" method="post" action="/customers/{{ account.id }}/email" class="stack">
       {{ ui.csrf_input() }}
       <label for="ne">Change the email to</label><input id="ne" name="email" type="email" required>
       <label for="nw">Why</label><input id="nw" name="reason" maxlength="200" required>
@@ -69,15 +69,15 @@
     <td>{{ label(ENTITLEMENT_STATUS, st) }}{% if not e.order_item_id %} <span class="muted">(given by hand)</span>{% endif %}</td>
     <td>{% if 'entitlement.update' in perms %}
       <details><summary>Change</summary>
-        <form method="post" action="/access/{{ e.id }}/change" class="stack">{{ ui.csrf_input() }}<input type="hidden" name="back" value="{{ base }}?tab=access">
+        <form autocomplete="off" method="post" action="/access/{{ e.id }}/change" class="stack">{{ ui.csrf_input() }}<input type="hidden" name="back" value="{{ base }}?tab=access">
           <label>New end date (empty for life)<input type="date" name="end" value="{{ e.access_end|iso if e.access_end else '' }}"></label>
           <label>Why<input name="reason" required maxlength="200"></label><button class="btn" type="submit">Save</button></form>
-        {% if st == 'active' %}<form method="post" action="/access/{{ e.id }}/take" class="stack">{{ ui.csrf_input() }}<input type="hidden" name="back" value="{{ base }}?tab=access">
+        {% if st == 'active' %}<form autocomplete="off" method="post" action="/access/{{ e.id }}/take" class="stack">{{ ui.csrf_input() }}<input type="hidden" name="back" value="{{ base }}?tab=access">
           <label>Why it is taken away<input name="reason" required maxlength="200"></label><button class="btn-danger" type="submit">Take away access</button></form>{% endif %}
       </details>{% endif %}</td></tr>{% endfor %}
 </tbody></table>{% else %}<p class="muted">Nothing yet.</p>{% endif %}
 {% if 'entitlement.update' in perms %}
-<form method="post" action="/access/give" class="card stack">
+<form autocomplete="off" method="post" action="/access/give" class="card stack">
   {{ ui.csrf_input() }}<input type="hidden" name="email" value="{{ account.email }}">
   <h3>Give access without a sale</h3>
   <div class="two-up">

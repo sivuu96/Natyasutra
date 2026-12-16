@@ -6,7 +6,7 @@
   <div><h1>Products</h1><p class="lead">Books, planners and merchandise. Parcels are sent from Sales &gt; Shipments.</p></div>
   {% if 'programme.update' in perms %}<a class="btn-primary" href="/products/new">Add a product</a>{% endif %}
 </div>
-<form method="get" class="filters">
+<form autocomplete="off" method="get" class="filters">
   <div><label for="q">Search by name or stock code</label><input id="q" name="q" type="search" value="{{ q }}"></div>
   <div><label for="status">Status</label>
     <select id="status" name="status"><option value="">Any</option>

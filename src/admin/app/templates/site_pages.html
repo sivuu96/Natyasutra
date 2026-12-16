@@ -20,7 +20,7 @@
 {% if 'programme.update' in perms %}
 <details class="card" id="add">
   <summary>Add a page</summary>
-  <form method="post" action="/site/pages/new" class="stack">
+  <form autocomplete="off" method="post" action="/site/pages/new" class="stack">
     {{ ui.csrf_input() }}
     <label for="name">Name</label><input id="name" name="name" maxlength="120" required placeholder="Gita Govinda">
     <label for="path">Address on the site</label><input id="path" name="path" maxlength="190" required placeholder="/gita-govinda">

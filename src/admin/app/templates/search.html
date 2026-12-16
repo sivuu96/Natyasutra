@@ -3,7 +3,7 @@
 {% block title %}Search{% endblock %}
 {% block content %}
 <h1>Search</h1>
-<form method="get" action="/search" class="filters" role="search">
+<form autocomplete="off" method="get" action="/search" class="filters" role="search">
   <div><label for="sq">Classes, music, products, people, customers or order numbers</label><input id="sq" name="q" type="search" value="{{ q }}" autofocus></div>
   <button class="btn-primary" type="submit">Search</button>
 </form>

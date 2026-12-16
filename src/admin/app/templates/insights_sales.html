@@ -64,7 +64,7 @@
 
 {% if items %}
 <h2 id="what-sold">What sold <span class="count count-plain">{{ shown_items|length }}{% if shown_items|length != items|length %} of {{ items|length }}{% endif %}</span></h2>
-<form method="get" action="/insights/sales" class="filters">
+<form autocomplete="off" method="get" action="/insights/sales" class="filters">
   {% for name, value in {'period': preset, 'date_from': date_from, 'date_to': date_to}.items() if value %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
   <div><label for="area">Area</label><select id="area" name="area"><option value="">All areas</option>
     {% for a in areas %}<option value="{{ a.key }}" {% if area == a.key %}selected{% endif %}>{{ a.name }}</option>{% endfor %}</select></div>

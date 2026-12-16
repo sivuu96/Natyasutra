@@ -6,7 +6,7 @@
   <div><h1>Pages</h1><p class="lead">The site's own long reading, such as the Gita Govinda pages: a page can have pages under it, each with its own web address. News and press are under Articles.</p></div>
   {% if 'programme.update' in perms %}<a class="btn-primary" href="/pages/new">Add a page</a>{% endif %}
 </div>
-<form method="get" action="/pages" class="filters">
+<form autocomplete="off" method="get" action="/pages" class="filters">
   <div><label for="q">Search by title</label><input id="q" name="q" type="search" value="{{ q }}"></div>
   <div><label for="status">Status</label>
     <select id="status" name="status"><option value="">Any</option>

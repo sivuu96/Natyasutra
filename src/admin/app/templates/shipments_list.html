@@ -15,11 +15,11 @@
     <tr><td><a href="/orders/{{ o.id }}">{{ o.order_number }}</a><br><span class="muted small">{{ o.created_at|at_day }}</span></td>
       <td>{{ c.email }}</td>
       <td>{% if 'order.update' in perms %}
-        <form method="post" action="/shipments/{{ s.id }}" class="inline-row">{{ ui.csrf_input() }}<input type="hidden" name="back" value="{{ request.url.path }}?status={{ status }}">
+        <form autocomplete="off" method="post" action="/shipments/{{ s.id }}" class="inline-row">{{ ui.csrf_input() }}<input type="hidden" name="back" value="{{ request.url.path }}?status={{ status }}">
           <select name="status" aria-label="Status">{% for k, v in SHIPMENT_STATUS.items() %}<option value="{{ k }}" {% if s.status == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
           <input name="tracking_number" value="{{ s.tracking_number or '' }}" placeholder="Tracking number" aria-label="Tracking number" maxlength="100">
-          <input name="shipped_on" type="date" value="{{ s.shipped_on|iso if s.shipped_on else '' }}" aria-label="Sent on">
-          <input name="delivered_on" type="date" value="{{ s.delivered_on|iso if s.delivered_on else '' }}" aria-label="Delivered on">
+          <input name="shipped_on" type="date" max="{{ india_today()|iso }}" value="{{ s.shipped_on|iso if s.shipped_on else '' }}" aria-label="Sent on">
+          <input name="delivered_on" type="date" max="{{ india_today()|iso }}" value="{{ s.delivered_on|iso if s.delivered_on else '' }}" aria-label="Delivered on">
           <button class="btn" type="submit">Save</button></form>
         {% else %}{{ label(SHIPMENT_STATUS, s.status) }} {{ s.tracking_number or '' }}{% endif %}</td></tr>
   {% endfor %}</tbody>

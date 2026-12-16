@@ -13,7 +13,7 @@
 </nav>
 
 {% if tab == 'details' %}
-<form method="post" action="/programmes/{{ level.id }}" class="stack card">
+<form autocomplete="off" method="post" action="/programmes/{{ level.id }}" class="stack card">
   {{ ui.csrf_input() }}
   <label for="label">Name</label>
   <input id="label" name="label" value="{{ level.label }}" maxlength="120" required>

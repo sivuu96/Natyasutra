@@ -24,7 +24,7 @@
 {% if status == 'deleted' %}<p class="muted">Deleted classes are kept with their orders, buyers and history. Open one to see them; nothing on it can be changed.</p>{% endif %}
 {% if not status and not attention %}<p class="muted">Removed ones are not listed here. Open "Removed" to see them.</p>{% endif %}
 
-<form method="get" action="{{ base }}" class="filters">
+<form autocomplete="off" method="get" action="{{ base }}" class="filters">
   <input type="hidden" name="attention" value="{{ '1' if attention else '' }}">
   <div><label for="q">Search by name</label><input id="q" name="q" type="search" value="{{ q }}"></div>
   {% if status == 'deleted' %}<input type="hidden" name="status" value="deleted">{% else %}

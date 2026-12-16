@@ -358,7 +358,7 @@ def item_latest(request: Request, item_id: int, form: FormData = Depends(posted)
     if not back.startswith("/") or back.startswith("//"):
         back = items.item_url(db, item)
     show = form.get("show") == "1"
-    return run(request, db, back, lambda: latest.set_shown(db, me, item, show, form.get("until")),
+    return run(request, db, back, lambda: latest.set_shown(db, me, item, show),
                lambda changed: ("Saved: it shows in Latest when it is live." if show else "Taken out of Latest.")
                if changed else "Nothing was changed.")
 

@@ -14,7 +14,7 @@
   {% for a in kinds %}{{ tab_link(a.code, artist_kind(a, true)) }}{% endfor %}
   {{ tab_link(PRODUCER, 'Producers') }}
 </nav>
-<form method="get" action="/people" class="filters">
+<form autocomplete="off" method="get" action="/people" class="filters">
   {% if kind %}<input type="hidden" name="kind" value="{{ kind }}">{% endif %}
   <div><label for="q">Search by name</label><input id="q" name="q" type="search" value="{{ q }}"></div>
   {% if area %}<div><label for="form">Main {{ area.category_label|lower }}</label><select id="form" name="form"><option value="">Any</option>

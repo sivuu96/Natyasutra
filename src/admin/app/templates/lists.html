@@ -3,7 +3,7 @@
 {% block title %}Lists<section class="card" id="latest">
   <h2>Latest</h2>
   <p>How many the site's Latest shows: the newest dance classes ticked "Show in Latest" that are live. Older ones leave Latest on their own and stay ticked.</p>
-  <form method="post" action="/settings/latest-max" class="filters">
+  <form autocomplete="off" method="post" action="/settings/latest-max" class="filters">
     {{ ui.csrf_input() }}
     <div><label for="latest-max">Show at most</label><input id="latest-max" name="max" type="number" min="1" max="50" value="{{ latest_max }}" required></div>
     <button class="btn-primary" type="submit">Save</button>
@@ -12,7 +12,7 @@
 <section class="card" id="signin">
   <h2>Customer sign-in</h2>
   <p>Whether a customer of the site can be signed in on one machine only. When it is on, signing in on another machine signs the first one out, so nobody is locked out by a lost or old machine. Staff can see where a customer is signed in, and sign them out, on the customer's Sign-ins tab. Admin staff are not limited.</p>
-  <form method="post" action="/settings/one-device" class="filters">
+  <form autocomplete="off" method="post" action="/settings/one-device" class="filters">
     {{ ui.csrf_input() }}
     <label class="check"><input type="checkbox" name="on" value="1" {% if one_device %}checked{% endif %}> One machine at a time</label>
     <button class="btn-primary" type="submit">Save</button>
@@ -30,7 +30,7 @@
 <section class="card" id="checkout">
   <h2>Unpaid checkouts</h2>
   <p>A customer who goes to the payment page and does not pay leaves an unpaid checkout. After this many hours it counts as abandoned: the Orders page offers to close it, and it leaves the main list. Paid and refunded orders are never touched.</p>
-  <form method="post" action="/settings/checkout-hours" class="filters">
+  <form autocomplete="off" method="post" action="/settings/checkout-hours" class="filters">
     {{ ui.csrf_input() }}
     <div><label for="hours">Close after (hours)</label><input id="hours" name="hours" type="number" min="1" max="720" value="{{ checkout_hours }}" required></div>
     <button class="btn-primary" type="submit">Save</button>
@@ -39,7 +39,7 @@
 <section class="card" id="signin">
   <h2>Customer sign-in</h2>
   <p>Whether a customer of the site can be signed in on one machine only. When it is on, signing in on another machine signs the first one out, so nobody is locked out by a lost or old machine. Staff can see where a customer is signed in, and sign them out, on the customer's Sign-ins tab. Admin staff are not limited.</p>
-  <form method="post" action="/settings/one-device" class="filters">
+  <form autocomplete="off" method="post" action="/settings/one-device" class="filters">
     {{ ui.csrf_input() }}
     <label class="check"><input type="checkbox" name="on" value="1" {% if one_device %}checked{% endif %}> One machine at a time</label>
     <button class="btn-primary" type="submit">Save</button>

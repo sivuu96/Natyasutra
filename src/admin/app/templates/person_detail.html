@@ -16,7 +16,7 @@
 {% if tab == 'profile' %}
 {% if person.contributor_type != PRODUCER %}
 {% set have = {} %}{% for k in kinds %}{% set _ = have.update({k.area.code: k}) %}{% endfor %}
-<form method="post" action="/people/{{ person.id }}/kinds" class="stack card" id="kinds">
+<form autocomplete="off" method="post" action="/people/{{ person.id }}/kinds" class="stack card" id="kinds">
   {{ ui.csrf_input() }}
   <h2>What kind of artist</h2>
   <p class="hint">Tick every kind they are. For each, choose only their main art form: the one they are known for.</p>
@@ -41,7 +41,7 @@
   {% if editable %}<div class="actions"><button class="btn-primary" type="submit">Save</button></div>{% endif %}
 </form>
 {% endif %}
-<form method="post" action="/people/{{ person.id }}/profile" class="stack card">
+<form autocomplete="off" method="post" action="/people/{{ person.id }}/profile" class="stack card">
   {{ ui.csrf_input() }}
   <div class="two-up">{{ ui.fields(fields, values) }}</div>
   <h3>Profile</h3>
@@ -62,7 +62,7 @@
     To take their page off the site, use Unpublish above.</p>
   {% else %}
   <p class="muted">Deletes them from the admin and the site{% if credited %}, and takes them off the {{ credited|length }} thing{{ 's' if credited|length != 1 }} they are credited on{% endif %}. Their history is kept.</p>
-  <form method="post" action="/people/{{ person.id }}/delete"
+  <form autocomplete="off" method="post" action="/people/{{ person.id }}/delete"
         onsubmit="return confirm({{ ('Delete ' ~ person.display_name ~ '? This cannot be undone here.')|tojson|forceescape }});">
     {{ ui.csrf_input() }}<button class="btn-danger" type="submit">Delete this artist</button></form>
   {% endif %}
@@ -74,7 +74,7 @@
 
 {% if tab == 'biography' %}
 <h2>Biography</h2>
-<form method="post" action="/people/{{ person.id }}/biography" class="stack card">
+<form autocomplete="off" method="post" action="/people/{{ person.id }}/biography" class="stack card">
   {{ ui.csrf_input() }}
   <label for="bio">Biography <span class="muted">(shown on their page)</span></label>
   <textarea id="bio" name="biography" rows="16" data-rich>{{ biography }}</textarea>
@@ -97,7 +97,7 @@
 </table>
 {% else %}<p class="muted">No pictures yet.</p>{% endif %}
 {% if editable %}
-<form method="post" action="/people/{{ person.id }}/pictures/add" class="stack card narrow-form">
+<form autocomplete="off" method="post" action="/people/{{ person.id }}/pictures/add" class="stack card narrow-form">
   {{ ui.csrf_input() }}
   <h3>Add a picture</h3>
   <label for="pp">Picture <span class="muted">(link{% if uploads_on() %}, or upload one{% endif %})</span></label>
@@ -113,7 +113,7 @@
     <td>{% if editable %}{{ ui.post_button('/people/' ~ person.id ~ '/links/' ~ l.id ~ '/remove', 'Remove', 'btn-danger') }}{% endif %}</td></tr>{% endfor %}
 </tbody></table>{% else %}<p class="muted">No links yet.</p>{% endif %}
 {% if editable %}
-<form method="post" action="/people/{{ person.id }}/links/add" class="card filters">
+<form autocomplete="off" method="post" action="/people/{{ person.id }}/links/add" class="card filters">
   {{ ui.csrf_input() }}
   <div><label for="st">Where</label><select id="st" name="social_type">{% for k, v in SOCIAL_TYPES.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
   <div><label for="su">Link</label><input id="su" name="url" type="url" required placeholder="https://"></div>
@@ -137,7 +137,7 @@
 <section class="card">
   <h2>Share of sales</h2>
   <p>{% if person.shares_from %}Their shares count as earned from <strong>{{ person.shares_from|day }}</strong>. Shares from sales before then are kept as history and are not owed.{% else %}Their shares of every sale count as earned.{% endif %}</p>
-  {% if 'revenue.manage' in perms %}<form method="post" action="/people/{{ person.id }}/shares-from" class="filters">
+  {% if 'revenue.manage' in perms %}<form autocomplete="off" method="post" action="/people/{{ person.id }}/shares-from" class="filters">
     {{ ui.csrf_input() }}
     <div><label for="sf">Shares count from</label><input id="sf" name="shares_from" type="date" value="{{ person.shares_from or '' }}"></div>
     <button class="btn" type="submit">Save</button>
@@ -152,7 +152,7 @@
     {% for r, h, _ in share.rows %}<tr><td>{{ r.percent|pct if r.percent is not none else 'Back to the standard share' }}</td><td>{{ r.valid_from|day }}</td><td>{{ r.note or '' }}</td>
       <td>{% if 'revenue.manage' in perms and r.id not in share.locked %}{{ ui.post_button('/revenue/rates/' ~ r.id ~ '/delete', 'Take back', 'btn-danger', 'Take back this change?') }}{% endif %}</td></tr>{% endfor %}
   </tbody></table>{% endif %}
-  {% if 'revenue.manage' in perms %}<form method="post" action="/revenue/rates/set" class="filters">
+  {% if 'revenue.manage' in perms %}<form autocomplete="off" method="post" action="/revenue/rates/set" class="filters">
     {{ ui.csrf_input() }}
     <input type="hidden" name="head_id" value="{{ share.head.id }}"><input type="hidden" name="contributor_id" value="{{ person.id }}">
     <div><label for="os">Their own share (%)</label><input id="os" name="percent" inputmode="decimal"></div>
@@ -180,7 +180,7 @@
       {% endif %}</td></tr>{% endfor %}
 </tbody></table>{% else %}<p class="muted">No bank accounts yet.</p>{% endif %}
 {% if 'bank_details.update' in perms and bank_ready %}
-<form method="post" action="/people/{{ person.id }}/bank/add" class="stack card" autocomplete="off">
+<form autocomplete="off" method="post" action="/people/{{ person.id }}/bank/add" class="stack card">
   {{ ui.csrf_input() }}
   <h3>Add a bank account</h3>
   <div class="two-up">
@@ -188,8 +188,8 @@
     <div class="field"><label for="bi">IFSC code</label><input id="bi" name="ifsc" maxlength="11" placeholder="SBIN0001234"></div>
     <div class="field"><label for="bb">Bank</label><input id="bb" name="bank_name" maxlength="255"></div>
     <div class="field"><label for="bbr">Branch</label><input id="bbr" name="branch_name" maxlength="255"></div>
-    <div class="field"><label for="bn">Account number</label><input id="bn" name="account_number" inputmode="numeric" required autocomplete="off"></div>
-    <div class="field"><label for="bn2">Account number again</label><input id="bn2" name="account_number_again" inputmode="numeric" required autocomplete="off"></div>
+    <div class="field"><label for="bn">Account number</label><input id="bn" name="account_number" inputmode="numeric" required autocomplete="off" data-no-keep></div>
+    <div class="field"><label for="bn2">Account number again</label><input id="bn2" name="account_number_again" inputmode="numeric" required autocomplete="off" data-no-keep></div>
   </div>
   <div class="actions"><button class="btn-primary" type="submit">Add bank account</button></div>
 </form>
@@ -202,7 +202,7 @@
 {% if logins %}<ul class="plain-list">{% for link, acct in logins %}<li>{{ acct.email }} <span class="muted">linked {{ link.verified_at|at_day }}</span></li>{% endfor %}</ul>
 {% else %}<p class="muted">Not linked to a site account.</p>{% endif %}
 {% if editable %}
-<form method="post" action="/people/{{ person.id }}/login" class="card filters">
+<form autocomplete="off" method="post" action="/people/{{ person.id }}/login" class="card filters">
   {{ ui.csrf_input() }}
   <div><label for="le">Their site account's email</label><input id="le" name="email" type="email" required></div>
   <button class="btn-primary" type="submit">Link</button>

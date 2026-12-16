@@ -25,7 +25,7 @@
 {% else %}{{ ui.empty('No images yet.') }}{% endif %}
 
 {% if 'programme.update' in perms %}
-<form method="post" action="/items/{{ item.id }}/images/add" class="card stack narrow-form">
+<form autocomplete="off" method="post" action="/items/{{ item.id }}/images/add" class="card stack narrow-form">
   {{ ui.csrf_input() }}
   <h3>Add an image</h3>
   <label for="img-role">Where it shows</label>
@@ -56,7 +56,7 @@
 </table>
 {% else %}{{ ui.empty('Nobody is credited yet.') }}{% endif %}
 {% if 'programme.update' in perms %}
-<form method="post" action="/items/{{ item.id }}/credits/add" class="card filters">
+<form autocomplete="off" method="post" action="/items/{{ item.id }}/credits/add" class="card filters">
   {{ ui.csrf_input() }}
   <div><label for="cr-person">Person</label>
     <select id="cr-person" name="contributor_id" required><option value="">Choose</option>
@@ -87,7 +87,7 @@
 </table>
 {% else %}{{ ui.empty('No categories yet.') }}{% endif %}
 {% if 'programme.update' in perms %}
-<form method="post" action="/items/{{ item.id }}/categories/add" class="card filters">
+<form autocomplete="off" method="post" action="/items/{{ item.id }}/categories/add" class="card filters">
   {{ ui.csrf_input() }}
   <div><label for="cat-id">Category</label>
     <select id="cat-id" name="category_id" required><option value="">Choose</option>
@@ -102,7 +102,7 @@
    something with no page of its own (media coverage, a card that links out). #}
 {% macro more_tab(item, seo=true, slug=true) -%}
 <h2>More settings</h2>
-<form method="post" action="/items/{{ item.id }}/more" class="card stack">
+<form autocomplete="off" method="post" action="/items/{{ item.id }}/more" class="card stack">
   {{ ui.csrf_input() }}
   <div class="two-up">
     <div class="field"><label for="m-lang">Language</label>
@@ -163,7 +163,7 @@
 {% set current = prices|selectattr('price_kind', 'equalto', 'fresh')|first if prices else none %}
 {% set renewal = prices|selectattr('price_kind', 'equalto', 'renewal')|first if prices else none %}
 {% set access = {'free': 'free', 'subscription': 'subscription', 'ticket': 'ticket', 'purchase': 'pay_once'}.get(current.access_model, 'pay_once') if current else ('ticket' if event else 'pay_once') %}
-<form method="post" action="{{ action }}" class="stack card" data-price-form>
+<form autocomplete="off" method="post" action="{{ action }}" class="stack card" data-price-form>
   {{ ui.csrf_input() }}
   <fieldset class="radio-group">
     <legend>How do customers pay?</legend>
@@ -242,7 +242,7 @@
 
 {% macro sales_tab(item) -%}
 <h2>Sales</h2>
-<form method="get" action="{{ request.url.path }}" class="filters">
+<form autocomplete="off" method="get" action="{{ request.url.path }}" class="filters">
   <input type="hidden" name="tab" value="sales">
   {% if sales_kind == 'free' %}<input type="hidden" name="kind" value="free">{% endif %}
   <div><label for="sales-period">Period</label><select id="sales-period" name="period">
@@ -313,7 +313,7 @@
 {% if ctype.bundle %}<p class="hint">Given a price, this is sold as a bundle: a buyer gets every live class in it. Each class's part of the money is then split by that class's own revenue share. The parts must add up to 100% before it can be sold.</p>
 {% if bundle_priced and bundle_problems and members %}<p class="notice notice-error" role="alert"><strong>Not ready to sell:</strong> {{ bundle_problems|join(' ') }}</p>{% endif %}{% endif %}
 {% if members %}
-{% if can_share %}<form method="post" action="/items/{{ item.id }}/members/shares" id="shares-form">{{ ui.csrf_input() }}</form>{% endif %}
+{% if can_share %}<form autocomplete="off" method="post" action="/items/{{ item.id }}/members/shares" id="shares-form">{{ ui.csrf_input() }}</form>{% endif %}
 <table class="table">
   <thead><tr><th>#</th><th>Title</th><th>Kind</th><th>Status</th>{% if ctype.bundle %}<th>Part of the money</th><th>Price on its own</th>{% endif %}{% if not read_only %}{% if ctype.priced %}<th>Free preview</th>{% endif %}<th>Move</th><th></th>{% endif %}</tr></thead>
   <tbody {% if not read_only and 'programme.update' in perms %}data-reorder{% endif %}>{% for m, member, media in members %}
@@ -340,7 +340,7 @@
 {% if not read_only and 'programme.update' in perms %}
 <h2>Add a {{ ctype.member_noun }}</h2>
 {% if ctype.member_types %}
-<form method="post" action="/items/{{ item.id }}/members/new" class="card stack">
+<form autocomplete="off" method="post" action="/items/{{ item.id }}/members/new" class="card stack">
   {{ ui.csrf_input() }}
   <div class="two-up">
     <div class="field"><label for="nm-title">Title</label><input id="nm-title" name="title" maxlength="255" required></div>
@@ -352,7 +352,7 @@
 {% endif %}
 {% if ctype.member_types %}<details class="card"{% if member_q %} open{% endif %}>
   <summary>Or use a {{ ctype.member_noun }} that is already in NatyaSutra</summary>{% endif %}
-<form method="get" class="filters">
+<form autocomplete="off" method="get" class="filters">
   <input type="hidden" name="tab" value="members">
   <div><label for="mq">Search by title</label><input id="mq" name="q" type="search" value="{{ member_q }}"></div>
   <button class="btn" type="submit">Search</button>

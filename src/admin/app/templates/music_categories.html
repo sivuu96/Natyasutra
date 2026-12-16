@@ -11,7 +11,7 @@
 </div>
 <p class="muted">An album is put in its categories on its Categories tab, and can be in several.</p>
 {% if 'programme.update' in perms and not hidden %}
-<form method="post" action="/music/categories/new" class="filters">
+<form autocomplete="off" method="post" action="/music/categories/new" class="filters">
   {{ ui.csrf_input() }}
   <div><label for="name">New category</label><input id="name" name="name" maxlength="120" required placeholder="Nadaswaram"></div>
   <div><label for="parent_id">In the group</label>

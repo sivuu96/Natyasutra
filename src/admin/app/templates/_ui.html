@@ -115,12 +115,11 @@
 <div class="card" id="latest">
   <h2>Latest</h2>
   {% if 'programme.update' in perms %}
-  <form method="post" action="/items/{{ item.id }}/latest" class="stack">
+  <form autocomplete="off" method="post" action="/items/{{ item.id }}/latest" class="stack">
     {{ csrf_input() }}<input type="hidden" name="back" value="{{ back }}">
     <label class="check"><input type="checkbox" name="show" value="1" {% if st.ticked %}checked{% endif %}> Show in Latest</label>
-    <label for="latest-until">Show until <span class="muted">(optional)</span></label>
-    <input id="latest-until" name="until" type="datetime-local" value="{{ st.until|iso }}">
-    <p class="hint">{% if not st.ticked %}Not in Latest.{% elif st.position %}On the site now: number {{ st.position }} in Latest, newest first.{% elif st.crowded_out %}Not on the site now: {{ st.why_not|lower }}, and newer ones have taken its place. It stays ticked.{% else %}Not on the site yet: {{ st.why_not|lower }}. It shows when it is live.{% endif %}</p>
+    <p class="hint">{% if not st.ticked %}Not in Latest.{% elif st.position %}On the site now: number {{ st.position }} in Latest, newest first.{% elif st.crowded_out %}Not on the site now: {{ st.why_not|lower }}, and newer ones have taken its place. It stays ticked.{% else %}Not on the site yet: {{ st.why_not|lower }}. It shows when it is live.{% endif %}
+      It leaves Latest by itself when it comes off the site{% if item.published_to %}, on {{ item.published_to|when }}{% endif %}, or when newer ones take its place.</p>
     <div class="actions"><button class="btn" type="submit">Save</button></div>
   </form>
   {% else %}
@@ -149,7 +148,7 @@
   {% if perm in perms %}
     {% if pub.state != 'live' %}
     {% if blockers %}<p class="notice notice-error" role="alert">It can't go live yet. Still missing: {{ blockers|map('lower')|join(', ') }}.</p>{% endif %}
-    <form method="post" action="{{ action }}" class="stack">
+    <form autocomplete="off" method="post" action="{{ action }}" class="stack">
       {{ csrf_input() }}<input type="hidden" name="back" value="{{ back }}">
       <fieldset class="radio-group">
         <legend>When should it go live?</legend>
@@ -166,7 +165,7 @@
     </form>
     {% endif %}
     {% if pub.is_on %}
-    <form method="post" action="{{ action }}" class="inline" onsubmit="return confirm({{ ('Take ' ~ noun ~ ' off the site? It becomes Not live, and can be published again.')|tojson|forceescape }});">
+    <form autocomplete="off" method="post" action="{{ action }}" class="inline" onsubmit="return confirm({{ ('Take ' ~ noun ~ ' off the site? It becomes Not live, and can be published again.')|tojson|forceescape }});">
       {{ csrf_input() }}<input type="hidden" name="back" value="{{ back }}"><input type="hidden" name="action" value="unpublish">
       <button class="btn-danger" type="submit">{{ 'Cancel the schedule' if pub.state == 'scheduled' else 'Unpublish' }}</button>
     </form>
@@ -178,7 +177,7 @@
 {%- endmacro %}
 
 {% macro post_button(action, text, cls='btn', confirm='', hidden={}) -%}
-<form method="post" action="{{ action }}" class="inline" {% if confirm %}onsubmit="return confirm({{ confirm|tojson|forceescape }});"{% endif %}>
+<form autocomplete="off" method="post" action="{{ action }}" class="inline" {% if confirm %}onsubmit="return confirm({{ confirm|tojson|forceescape }});"{% endif %}>
   {{ csrf_input() }}
   {% for k, v in hidden.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
   <button class="{{ cls }}" type="submit">{{ text }}</button>
@@ -190,8 +189,8 @@
    dragging. hidden: fields the move needs, such as {'member_id': 5}. #}
 {% macro move_buttons(action, hidden={}) -%}
 <span class="move-btns">
-  <form method="post" action="{{ action }}" class="inline">{{ csrf_input() }}{% for k, v in hidden.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}<input type="hidden" name="direction" value="up"><button class="btn move-up" type="submit" aria-label="Move up" title="Move up">&uarr;</button></form>
-  <form method="post" action="{{ action }}" class="inline">{{ csrf_input() }}{% for k, v in hidden.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}<input type="hidden" name="direction" value="down"><button class="btn move-down" type="submit" aria-label="Move down" title="Move down">&darr;</button></form>
+  <form autocomplete="off" method="post" action="{{ action }}" class="inline">{{ csrf_input() }}{% for k, v in hidden.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}<input type="hidden" name="direction" value="up"><button class="btn move-up" type="submit" aria-label="Move up" title="Move up">&uarr;</button></form>
+  <form autocomplete="off" method="post" action="{{ action }}" class="inline">{{ csrf_input() }}{% for k, v in hidden.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}<input type="hidden" name="direction" value="down"><button class="btn move-down" type="submit" aria-label="Move down" title="Move down">&darr;</button></form>
 </span>
 {%- endmacro %}
 
@@ -199,7 +198,7 @@
 
 {# hidden: fields kept when searching, such as the current status tab: {'status': status}. #}
 {% macro search_form(q, placeholder='Search', hidden={}) -%}
-<form method="get" class="filters" role="search">
+<form autocomplete="off" method="get" class="filters" role="search">
   <div><label for="q">{{ placeholder }}</label><input id="q" name="q" type="search" value="{{ q }}"></div>
   {% for name, value in hidden.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
   <button class="btn" type="submit">Show</button>

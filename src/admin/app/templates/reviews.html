@@ -8,7 +8,7 @@
   <a href="/reviews?state={{ k }}" class="{{ 'current' if state == k }}">{{ v }}{% if counts.get(k) %} ({{ counts[k] }}){% endif %}</a>
   {% endfor %}
 </nav>
-<form method="get" class="filters">
+<form autocomplete="off" method="get" class="filters">
   <input type="hidden" name="state" value="{{ state }}">
   <div><label for="q">Search text, title or email</label><input id="q" name="q" type="search" value="{{ q }}"></div>
   <div><label for="rating">Stars</label><select id="rating" name="rating"><option value="">Any</option>{% for n in range(5, 0, -1) %}<option value="{{ n }}" {% if rating == n|string %}selected{% endif %}>{{ n }}</option>{% endfor %}</select></div>

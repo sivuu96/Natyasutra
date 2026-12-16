@@ -9,9 +9,10 @@ class, workshop or album starts ticked. The site lists the ticked ones newest fi
 ticked, and one ticked before it is published moves to the top the first time it is published, so
 Latest shows the newest without anyone arranging it. Untick to keep one out.
 
-Each can have a "show until" date (India time), as the old site did for webinars; after it, the box
-stays ticked but the site no longer shows it. The site shows one only while it is live
-(app/publishing.py), so it can be ticked ahead of time.
+The site shows one only while it is live (app/publishing.py), so it can be ticked ahead of time, and it
+leaves Latest by itself when it comes off the site. Latest has no date of its own (review, 2026-12-16: a
+separate "show until" could be set later than the class's own take-off date, where it did nothing and
+only confused; cnt_latest.show_until is no longer used and goes at the squash before go-live).
 
 The site shows at most the newest few that can be shown (cfg_setting latest_max, 3 unless changed in
 Settings, 2026-12-10). The older ones leave the site on their own but stay ticked, so taking a newer one
@@ -81,8 +82,6 @@ def _why_not(item: Item, row: Latest, now: datetime, dance_class: bool = True) -
         return "Only dance classes show in Latest"
     if state != "live":
         return {"scheduled": "Not live yet: it is scheduled", "ended": "Finished showing"}.get(state, "It is not live")
-    if row.show_until is not None and row.show_until <= now:
-        return "Its show-until date has passed"
     return None
 
 
@@ -110,11 +109,11 @@ def state(db: Session, item: Item) -> dict:
     """What the "Show in Latest" box on an item's page needs."""
     row = db.get(Latest, item.id)
     if row is None:
-        return {"ticked": False, "until": None, "position": None, "why_not": None, "can_be_in": can_be_in(db, item)}
+        return {"ticked": False, "position": None, "why_not": None, "can_be_in": can_be_in(db, item)}
     listed = entries(db)
     shown = [e.item.id for e in listed if e.on_site]
     own = next((e for e in listed if e.item.id == item.id), None)
-    return {"ticked": True, "until": row.show_until,
+    return {"ticked": True,
             "position": shown.index(item.id) + 1 if item.id in shown else None,
             "why_not": own.why_not if own else _why_not(item, row, publishing.india_now()),
             "can_be_in": True,  # ticked: the box shows, so it can be unticked
@@ -142,61 +141,24 @@ def to_top(db: Session, item: Item) -> bool:
     return True
 
 
-def _until(raw: str | None, now: datetime) -> datetime | None:
-    raw = (raw or "").strip()
-    if not raw:
-        return None
-    for pattern in ("%Y-%m-%dT%H:%M", "%Y-%m-%d"):
-        try:
-            until = datetime.strptime(raw, pattern)
-            break
-        except ValueError:
-            continue
-    else:
-        raise ValidationError("Please give the show-until date as a date and a time.")
-    if until <= now:
-        raise ValidationError("That time has passed. Choose a time in the future, or leave it empty.")
-    return until
-
-
-def set_shown(db: Session, actor: Account, item: Item, show: bool, until_raw: str | None = None,
-              now: datetime | None = None) -> bool:
-    """Tick or untick "Show in Latest", with its optional show-until date. True if anything changed."""
+def set_shown(db: Session, actor: Account, item: Item, show: bool) -> bool:
+    """Tick or untick "Show in Latest". True if anything changed."""
     if not can_be_in(db, item):
         raise ValidationError("Only dance classes can be in Latest.")
     row = db.get(Latest, item.id)
-    if not show:
-        until = None
-    elif row is not None and until_raw and row.show_until == _parse_same(until_raw):
-        until = row.show_until  # unchanged, even if it has passed since
-    else:
-        until = _until(until_raw, now or publishing.india_now())
     changed: dict = {}
     if show and row is None:
-        row = Latest(item_id=item.id, added_by=actor.id, added_at=datetime.utcnow(), show_until=until)
+        row = Latest(item_id=item.id, added_by=actor.id, added_at=datetime.utcnow())
         db.add(row)
         changed["Latest"] = (None, "shown")
     elif not show and row is not None:
         db.delete(row)
         changed["Latest"] = ("shown", None)
-    elif show and row.show_until != until:
-        changed["Latest until"] = (row.show_until, until)
-        row.show_until = until
     if changed:
         db.flush()
         log_change(db, item, actor, changed)
     db.commit()
     return bool(changed)
-
-
-def _parse_same(raw: str) -> datetime | None:
-    for pattern in ("%Y-%m-%dT%H:%M", "%Y-%m-%d"):
-        try:
-            return datetime.strptime(raw.strip(), pattern)
-        except ValueError:
-            continue
-    return None
-
 
 def on_site_ids(db: Session) -> list[int]:
     """The classes Latest shows on the site now, newest first."""

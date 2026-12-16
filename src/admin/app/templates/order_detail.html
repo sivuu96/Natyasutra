@@ -67,7 +67,7 @@
 
 <aside class="class-side stack">
 {% if order.status in UNPAID and 'order.mark_paid' in perms %}
-  <form method="post" action="/orders/{{ order.id }}/paid" class="card stack">{{ ui.csrf_input() }}
+  <form autocomplete="off" method="post" action="/orders/{{ order.id }}/paid" class="card stack">{{ ui.csrf_input() }}
     <h2>Mark as paid</h2>
     <p class="hint">Only after checking the money arrived, at the gateway or in the bank.</p>
     <label for="ref">Payment reference</label><input id="ref" name="reference" required maxlength="100">
@@ -77,7 +77,7 @@
   <div class="card">{{ ui.post_button('/orders/' ~ order.id ~ '/cancel', 'Close as not paid', 'btn-danger', 'Close this order as not paid? Its history will say you closed it.') }}</div>
 {% endif %}
 {% if order.status in ('paid', 'refunded') and refunded < total and 'refund.create' in perms %}
-  <form method="post" action="/orders/{{ order.id }}/refund" class="card stack" onsubmit="return confirm('Record this refund?');">{{ ui.csrf_input() }}
+  <form autocomplete="off" method="post" action="/orders/{{ order.id }}/refund" class="card stack" onsubmit="return confirm('Record this refund?');">{{ ui.csrf_input() }}
     <h2>Refund</h2>
     <label for="amt">Amount (empty for the rest: {{ cur(total - refunded, order.currency, 2) }})</label><input id="amt" name="amount" inputmode="decimal">
     <label for="refund-reason">Why is it refunded?</label><textarea id="refund-reason" name="reason" rows="2" maxlength="500" required></textarea>

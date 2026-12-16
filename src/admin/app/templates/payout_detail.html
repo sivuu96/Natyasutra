@@ -22,14 +22,14 @@
 </section>
 <aside class="class-side stack">
 {% if payout.status in ('requested', 'approved') and 'payout.approve' in perms %}
-  <form method="post" action="/payouts/{{ payout.id }}/paid" class="card stack">{{ ui.csrf_input() }}
+  <form autocomplete="off" method="post" action="/payouts/{{ payout.id }}/paid" class="card stack">{{ ui.csrf_input() }}
     <h2>Record that it was paid</h2>
     <label for="po">Paid on</label><input id="po" name="paid_on" type="date" required max="{{ today|iso }}" value="{{ today|iso }}">
     <label for="pr">Bank reference <span class="muted">(optional)</span></label><input id="pr" name="reference" maxlength="100">
     <button class="btn-primary" type="submit">Record the payment</button></form>
 {% endif %}
 {% if payout.status != 'cancelled' and not payout.legacy_id and 'payout.approve' in perms %}
-  <form method="post" action="/payouts/{{ payout.id }}/cancel" class="card stack">{{ ui.csrf_input() }}
+  <form autocomplete="off" method="post" action="/payouts/{{ payout.id }}/cancel" class="card stack">{{ ui.csrf_input() }}
     <h2>Recorded by mistake?</h2><p class="hint">Cancelling takes the payment back off the record. Its sales can then be paid again.</p>
     <label for="cr">Why</label><input id="cr" name="reason" required maxlength="200">
     <button class="btn-danger" type="submit">Cancel this payment</button></form>

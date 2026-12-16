@@ -16,7 +16,7 @@
   {% endif %}
 </div>
 
-<form method="get" class="filters">
+<form autocomplete="off" method="get" class="filters">
   <div><label for="q">Search by name</label><input id="q" name="q" type="search" value="{{ q }}"></div>
   {% if kinds|length > 1 %}
   <div><label for="kind">Kind</label>

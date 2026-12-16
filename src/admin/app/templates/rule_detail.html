@@ -26,7 +26,7 @@
 </tbody></table>
 {% else %}{{ ui.empty('Nothing different yet. Add what is different below.') }}{% endif %}
 {% if editable and 'revenue.manage' in perms %}
-<form method="post" action="/revenue/rules/{{ rule.id }}/lines/add" class="card filters">
+<form autocomplete="off" method="post" action="/revenue/rules/{{ rule.id }}/lines/add" class="card filters">
   {{ ui.csrf_input() }}
   <div><label for="lh">What</label><select id="lh" name="head_id" required><option value="">Choose</option>{% for h in heads %}<option value="{{ h.id }}">{{ h.title }}{% if h.is_payee_line %} (a person's share){% else %} (off the top){% endif %}</option>{% endfor %}</select></div>
   <div><label for="lc">Who (for a share)</label><select id="lc" name="contributor_id"><option value="">Nobody</option>{% for p in people %}<option value="{{ p.id }}">{{ p.display_name }}</option>{% endfor %}</select></div>
@@ -49,13 +49,13 @@
     {% else %}<p class="muted">Nothing to show yet.</p>{% endif %}
   </div>
   {% if exception and 'revenue.manage' in perms %}
-  <form method="post" action="/revenue/rules/{{ rule.id }}/dates" class="card stack">{{ ui.csrf_input() }}
+  <form autocomplete="off" method="post" action="/revenue/rules/{{ rule.id }}/dates" class="card stack">{{ ui.csrf_input() }}
     <h2>Dates</h2>
     <label for="dt">Ends</label><input id="dt" name="valid_to" type="date" min="{{ today|iso }}" value="{{ rule.valid_to|iso if rule.valid_to else '' }}">
     {% if not used %}<label class="check"><input type="checkbox" name="is_active" value="1" {% if rule.is_active %}checked{% endif %}> In use</label>
     {% else %}<input type="hidden" name="is_active" value="1">{% endif %}
     <button class="btn" type="submit">Save</button></form>
-  <form method="post" action="/revenue/rules/{{ rule.id }}/copy" class="card stack">{{ ui.csrf_input() }}
+  <form autocomplete="off" method="post" action="/revenue/rules/{{ rule.id }}/copy" class="card stack">{{ ui.csrf_input() }}
     <h2>Change from a date</h2>
     <p class="hint">An exception isn't changed for past sales. To change it, start a new version on a date, today or later; this one then ends the day before.</p>
     <label for="cf">New version starts</label><input id="cf" name="valid_from" type="date" required min="{{ today|iso }}">

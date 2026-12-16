@@ -26,7 +26,7 @@
 {% if read_only %}<p class="notice notice-ok">Customers make playlists for themselves. They are shown here to look at only.</p>{% endif %}
 
 {% if tab == 'details' %}
-<form method="post" action="/items/{{ item.id }}/details" class="stack card">
+<form autocomplete="off" method="post" action="/items/{{ item.id }}/details" class="stack card">
   {{ t.basics_form(item, '', description) }}
   {% if collection.kind == 'video_playlist' %}
   <label for="area_id">Section</label>
@@ -49,7 +49,7 @@
 {% endif %}
 {% if ctype.dates_label %}
 <h2>{{ ctype.dates_label }}</h2>
-<form method="post" action="/items/{{ item.id }}/schedule" class="card stack">
+<form autocomplete="off" method="post" action="/items/{{ item.id }}/schedule" class="card stack">
   {{ ui.csrf_input() }}
   <div class="two-up">{{ ui.fields(schedule_fields[:2], schedule_values) }}</div>
   {% if 'programme.update' in perms and not read_only %}<div class="actions"><button class="btn" type="submit">Save dates</button></div>{% endif %}
@@ -76,7 +76,7 @@
 {% else %}{{ ui.empty('No videos on this album yet.') }}{% endif %}
 {% if 'programme.update' in perms %}
 <h2>Add a video</h2>
-<form method="post" action="/music/{{ item.id }}/videos/add" class="card stack">
+<form autocomplete="off" method="post" action="/music/{{ item.id }}/videos/add" class="card stack">
   {{ ui.csrf_input() }}
   <div class="two-up">
     <div class="stack"><label for="av-title">Title</label><input id="av-title" name="title" maxlength="255" required></div>

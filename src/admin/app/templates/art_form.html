@@ -27,7 +27,7 @@
 {% endif %}
 
 {% if tab == 'details' %}
-<form method="post" action="{{ base }}" class="stack card">
+<form autocomplete="off" method="post" action="{{ base }}" class="stack card">
   {{ ui.csrf_input() }}
   <label for="label">Name</label>
   <input id="label" name="label" value="{{ category.label }}" maxlength="120" required>
@@ -60,7 +60,7 @@
 <div class="heading-row"><h2>Live classes, workshops and webinars</h2>
   {% if 'programme.update' in perms %}<a class="btn" href="/classes/new?area=dance&amp;category={{ category.id }}">Add a {{ category.label }} class</a>{% endif %}</div>
 <p class="muted">The ones on the site now with {{ category.label }} as their art form. Set it on the class's Categories tab; classes not live are under Dance classes.</p>
-<form method="get" action="{{ base }}" class="filters">
+<form autocomplete="off" method="get" action="{{ base }}" class="filters">
   <input type="hidden" name="tab" value="classes">
   <div><label for="cq">Search by title</label><input id="cq" name="q" type="search" value="{{ class_filters.q }}"></div>
   <div><label for="ctype">Type</label><select id="ctype" name="type"><option value="">Any</option>
@@ -98,7 +98,7 @@
 
 {% if tab == 'quotes' %}
 {% macro quote_form(action, g=none, q=none, choices=[]) -%}
-<form method="post" action="{{ action }}" class="card stack" id="quote-form">
+<form autocomplete="off" method="post" action="{{ action }}" class="card stack" id="quote-form">
   {{ ui.csrf_input() }}
   {% if g %}<h3>{{ g.display_name }}'s quote</h3>{% else %}<h3>Add a quote</h3>
   <label for="qa">Artist</label>

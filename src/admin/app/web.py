@@ -53,6 +53,7 @@ templates.env.globals.update(
     WHEN_LABELS=classes_svc.WHEN_LABELS,
     as_text=as_text,
     uploads_on=uploads.enabled,
+    india_today=lambda: publishing.india_now().date(),  # the latest day a "this happened on" date can be
     picture_view=uploads.view_url,
     text_from_html=items_text_from_html,
     section_text=section_text,

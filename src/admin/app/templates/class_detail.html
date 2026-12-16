@@ -21,7 +21,7 @@
 <section class="class-main">
 
 {% if tab == 'details' %}
-<form method="post" action="/classes/{{ item.id }}/details" class="stack card">
+<form autocomplete="off" method="post" action="/classes/{{ item.id }}/details" class="stack card">
   {{ ui.csrf_input() }}
   <label for="title">Class title</label>
   <input id="title" name="title" value="{{ item.title }}" maxlength="255" required>
@@ -60,7 +60,7 @@
 
 {% if collection.format in ('workshop', 'webinar') %}
 <h2>{{ format_labels[collection.format] }} dates</h2>
-<form method="post" action="/items/{{ item.id }}/schedule" class="card stack">
+<form autocomplete="off" method="post" action="/items/{{ item.id }}/schedule" class="card stack">
   {{ ui.csrf_input() }}
   <div class="two-up">{{ ui.fields(schedule_fields, schedule_values) }}</div>
   {% if 'programme.update' in perms %}<div class="actions"><button class="btn" type="submit">Save dates</button></div>{% endif %}
@@ -79,7 +79,7 @@
     <tr>
       <td class="move-num">{{ loop.index }}</td>
       <td>
-        <form method="post" action="/classes/{{ item.id }}/videos/{{ v.item.id }}/rename" class="inline-rename">
+        <form autocomplete="off" method="post" action="/classes/{{ item.id }}/videos/{{ v.item.id }}/rename" class="inline-rename">
           {{ ui.csrf_input() }}
           <input name="title" value="{{ v.item.title }}" maxlength="255" aria-label="Video title">
           <button class="btn" type="submit">Save</button>
@@ -89,7 +89,7 @@
       </td>
       <td class="nowrap move-cell">{{ ui.move_buttons('/classes/' ~ item.id ~ '/videos/' ~ v.item.id ~ '/move') }}</td>
       <td>
-        <form method="post" action="/classes/{{ item.id }}/videos/{{ v.item.id }}/remove" class="inline"
+        <form autocomplete="off" method="post" action="/classes/{{ item.id }}/videos/{{ v.item.id }}/remove" class="inline"
               onsubmit="return confirm('Remove this video from the class? The video itself is kept.');">
           {{ ui.csrf_input() }}
           <button class="btn-danger" type="submit">Remove</button>
@@ -115,7 +115,7 @@
 
 {% if 'programme.update' in perms %}
 <h2>Add a video</h2>
-<form method="post" action="/classes/{{ item.id }}/videos/new" class="card stack">
+<form autocomplete="off" method="post" action="/classes/{{ item.id }}/videos/new" class="card stack">
   {{ ui.csrf_input() }}
   <div class="two-up">
     <div class="stack"><label for="nv-title">Title</label><input id="nv-title" name="title" maxlength="255" required placeholder="Part 5 - Teermanam"></div>
@@ -126,7 +126,7 @@
 </form>
 
 <h2>Copy a video from another class</h2>
-<form method="get" action="/classes/{{ item.id }}" class="filters">
+<form autocomplete="off" method="get" action="/classes/{{ item.id }}" class="filters">
   <input type="hidden" name="tab" value="videos">
   <div><label for="from_class">Class</label>
     <select id="from_class" name="from_class"><option value="">Choose a class</option>
@@ -173,7 +173,7 @@
 
 {% if 'programme.update' in perms %}
 <h2>When buyers can download</h2>
-<form method="post" action="/classes/{{ item.id }}/audio/rule" class="card stack">
+<form autocomplete="off" method="post" action="/classes/{{ item.id }}/audio/rule" class="card stack">
   {{ ui.csrf_input() }}
   <label for="audio-days">Days after buying before the download opens</label>
   <input id="audio-days" name="days" inputmode="numeric" maxlength="4" value="{{ collection.audio_download_after_days if collection.audio_download_after_days is not none else '' }}"
@@ -183,7 +183,7 @@
 </form>
 
 <h2>Add audio</h2>
-<form method="post" action="/classes/{{ item.id }}/audio/new" class="card stack">
+<form autocomplete="off" method="post" action="/classes/{{ item.id }}/audio/new" class="card stack">
   {{ ui.csrf_input() }}
   <div class="two-up">
     <div class="field"><label for="na-title">Title</label><input id="na-title" name="title" maxlength="255" required placeholder="Alarippu practice"></div>
@@ -194,7 +194,7 @@
 </form>
 <details class="card">
   <summary>Or use audio that is already in NatyaSutra</summary>
-  <form method="get" action="/classes/{{ item.id }}" class="filters">
+  <form autocomplete="off" method="get" action="/classes/{{ item.id }}" class="filters">
     <input type="hidden" name="tab" value="audio">
     <div><label for="aq">Search by title</label><input id="aq" name="q" type="search" value="{{ audio_q }}"></div>
     <button class="btn" type="submit">Search</button>
@@ -217,7 +217,7 @@
 {% if tab == 'categories' %}
 <h2>Categories</h2>
 <p class="muted">A {{ area.item_noun if area else 'class' }} has two categories: its {{ (area.category_label if area else 'art form')|lower }} and its programme. They decide where it is listed on the site.</p>
-<form method="post" action="/classes/{{ item.id }}/categories" class="stack card">
+<form autocomplete="off" method="post" action="/classes/{{ item.id }}/categories" class="stack card">
   {{ ui.csrf_input() }}
   <div class="two-up">
     <div class="field"><label for="category_id">{{ area.category_label if area else 'Art form' }}</label>
@@ -242,13 +242,13 @@
   <summary>The art form or programme you need is not in the list?</summary>
   <p class="muted">Save your changes above first. A new one can be chosen straight away; you come back here.</p>
   <div class="two-up">
-    <form method="post" action="/art-forms/new" class="stack">
+    <form autocomplete="off" method="post" action="/art-forms/new" class="stack">
       {{ ui.csrf_input() }}<input type="hidden" name="back" value="/classes/{{ item.id }}?tab=categories">
       <label for="new-art-form">New art form</label><input id="new-art-form" name="name" maxlength="120" required placeholder="Manipuri">
       <div><button class="btn" type="submit">Add the art form</button></div>
       <p class="hint">Its page on the website starts Not live. Fill it in under Art forms.</p>
     </form>
-    <form method="post" action="/programmes/new" class="stack">
+    <form autocomplete="off" method="post" action="/programmes/new" class="stack">
       {{ ui.csrf_input() }}<input type="hidden" name="back" value="/classes/{{ item.id }}?tab=categories">
       <label for="new-programme">New programme</label><input id="new-programme" name="name" maxlength="120" required placeholder="Advanced">
       <div><button class="btn" type="submit">Add the programme</button></div>
@@ -271,7 +271,7 @@
     {% if moving_discounts %}<li>Its discounts move to the pack, ended ones too: {{ moving_discounts|map(attribute='name')|join(', ') }}.</li>
     {% else %}<li>Discounts that ended stay with this class, as the record of the sales they were used on.</li>{% endif %}
   </ul>
-  <form method="post" action="/classes/{{ item.id }}/sell-as-parts" class="stack"
+  <form autocomplete="off" method="post" action="/classes/{{ item.id }}/sell-as-parts" class="stack"
         onsubmit="return confirm({{ ('“' ~ item.title ~ '” will be sold as a pack of the parts you ticked, with the same name, web address and price. Buyers still find it and can buy it. The old single class moves to Removed, with its sales kept.')|tojson|forceescape }});">
     {{ ui.csrf_input() }}
     <fieldset><legend>The parts</legend>

@@ -5,7 +5,7 @@
 {% call ui.back() %}<p><a href="/site/pages">&larr; Site SEO</a></p>{% endcall %}
 <h1>{{ site_page.name }}</h1>
 <p class="lead">A page of the site, at <code>{{ site_page.path }}</code></p>
-<form method="post" action="/site/pages/{{ site_page.id }}" class="stack card">
+<form autocomplete="off" method="post" action="/site/pages/{{ site_page.id }}" class="stack card">
   {{ ui.csrf_input() }}
   <div class="two-up">
     <div class="field"><label for="name">Name</label>

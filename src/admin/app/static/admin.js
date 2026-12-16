@@ -1,3 +1,75 @@
+// Keep what was typed (review, 2026-12-16). When a form is sent, what is in it is kept in this browser
+// tab for half an hour. If the page that comes back says the save didn't happen (a red message, or
+// "now do that again" after confirming it's you), the same form is filled in again, so only the mistake
+// needs fixing. When the save went through, it is forgotten. Never kept: bank account numbers and
+// anything else marked data-no-keep, sign-in codes, passwords, files and the page's hidden values.
+// It runs first, so the text editors and the boxes that show or hide set themselves up from it.
+(function () {
+  "use strict";
+  var PREFIX = "natya-typed:", HALF_HOUR = 30 * 60 * 1000;
+  var retry = document.querySelector("main[data-retry]") !== null;
+  var keepable = function (el) {
+    return el.name && el.name !== "csrf_token" && !el.disabled && !el.hasAttribute("data-no-keep") &&
+      !el.closest("[data-no-keep]") && el.autocomplete !== "one-time-code" &&
+      !/^(hidden|password|file|submit|button|reset|image)$/.test(el.type);
+  };
+  var keyOf = function (form) {
+    var action = new URL(form.getAttribute("action") || location.href, location.href).pathname;
+    var same = Array.prototype.filter.call(document.querySelectorAll("form"), function (f) {
+      return new URL(f.getAttribute("action") || location.href, location.href).pathname === action;
+    });
+    return PREFIX + action + "#" + same.indexOf(form);
+  };
+  var forms = Array.prototype.filter.call(document.querySelectorAll("form"), function (form) {
+    return (form.getAttribute("method") || "").toLowerCase() === "post" && !form.hasAttribute("data-no-keep");
+  });
+  // forget anything older than half an hour, wherever it was typed
+  Object.keys(sessionStorage).forEach(function (key) {
+    if (key.indexOf(PREFIX) !== 0) { return; }
+    try {
+      if (Date.now() - JSON.parse(sessionStorage.getItem(key)).at > HALF_HOUR) { sessionStorage.removeItem(key); }
+    } catch (e) { sessionStorage.removeItem(key); }
+  });
+  forms.forEach(function (form) {
+    var key = keyOf(form), kept = null;
+    try { kept = JSON.parse(sessionStorage.getItem(key)); } catch (e) { kept = null; }
+    if (!kept) { return; }
+    sessionStorage.removeItem(key);  // used once, or forgotten when the save went through
+    if (!retry) { return; }
+    var seen = {};  // boxes sharing a name (a row of amounts, say) are filled in order
+    Array.prototype.forEach.call(form.elements, function (el) {
+      if (!keepable(el) || !Object.prototype.hasOwnProperty.call(kept.fields, el.name)) { return; }
+      var values = kept.fields[el.name];
+      if (el.type === "checkbox" || el.type === "radio") {
+        el.checked = values.indexOf(el.value) !== -1;
+      } else if (el.tagName === "SELECT" && el.multiple) {
+        Array.prototype.forEach.call(el.options, function (o) { o.selected = values.indexOf(o.value) !== -1; });
+      } else {
+        var at = seen[el.name] = (seen[el.name] === undefined ? 0 : seen[el.name] + 1);
+        if (values[at] !== undefined) { el.value = values[at]; }
+      }
+    });
+  });
+  // read when the form is sent, after the page's other scripts (the text editors copy their text in)
+  document.addEventListener("submit", function (event) {
+    var form = event.target;
+    if (event.defaultPrevented || forms.indexOf(form) === -1) { return; }  // e.g. "Are you sure?" said no
+    var key = keyOf(form), fields = {};
+    Array.prototype.forEach.call(form.elements, function (el) {
+      if (!keepable(el)) { return; }
+      fields[el.name] = fields[el.name] || [];
+      if (el.type === "checkbox" || el.type === "radio") {
+        if (el.checked) { fields[el.name].push(el.value); }
+      } else if (el.tagName === "SELECT" && el.multiple) {
+        Array.prototype.forEach.call(el.selectedOptions, function (o) { fields[el.name].push(o.value); });
+      } else {
+        fields[el.name].push(el.value);
+      }
+    });
+    try { sessionStorage.setItem(key, JSON.stringify({at: Date.now(), fields: fields})); } catch (e) { /* full */ }
+  });
+})();
+
 // Filter bars (form.filters with method="get") apply as you choose: a list, a tick box or a date
 // applies at once, and a search box applies when you stop typing or press Enter. The Show button is
 // hidden, and "Clear filters" appears when any filter is set. Without JavaScript the form still works

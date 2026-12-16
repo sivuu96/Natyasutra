@@ -10,7 +10,7 @@
   {% for z in zones %}<tr><td>{{ z.sort_order }}</td><td><strong>{{ z.name }}</strong><br><span class="muted small">{{ z.code }}</span></td><td>{{ z.purpose or '' }}</td>
     <td>{{ 'Yes' if z.can_skip else 'No' }}</td><td>{{ ('At ' ~ as_text(z.promote_confidence, 'decimal')) if z.can_promote else 'No' }}</td>
     {% if editable %}<td><details><summary>Change</summary>
-      <form method="post" action="/site/zone/{{ z.id }}" class="stack">{{ ui.csrf_input() }}
+      <form autocomplete="off" method="post" action="/site/zone/{{ z.id }}" class="stack">{{ ui.csrf_input() }}
         <label>Name<input name="name" value="{{ z.name }}" maxlength="80" required></label>
         <label>Purpose<textarea name="purpose" rows="2" maxlength="255">{{ z.purpose or '' }}</textarea></label>
         <label class="check"><input type="checkbox" name="can_skip" value="1" {% if z.can_skip %}checked{% endif %}> Can be left out</label>
@@ -30,7 +30,7 @@
 <table class="table"><thead><tr><th>Style</th><th>How pushy</th><th>Confidence</th><th>Example</th>{% if editable %}<th></th>{% endif %}</tr></thead><tbody>
   {% for s in styles %}<tr><td>{{ s.label }}</td><td>{{ s.aggressiveness }}</td><td>{{ s.confidence_band }} ({{ as_text(s.confidence_min, 'decimal') }}–{{ as_text(s.confidence_max, 'decimal') }})</td><td>{{ s.example_text or '' }}</td>
     {% if editable %}<td><details><summary>Change</summary>
-      <form method="post" action="/site/style/{{ s.id }}" class="stack">{{ ui.csrf_input() }}
+      <form autocomplete="off" method="post" action="/site/style/{{ s.id }}" class="stack">{{ ui.csrf_input() }}
         <label>Name<input name="label" value="{{ s.label }}" maxlength="80" required></label>
         <label>Example<input name="example_text" value="{{ s.example_text or '' }}" maxlength="160"></label>
         <label>From confidence<input name="confidence_min" value="{{ as_text(s.confidence_min, 'decimal') }}" inputmode="decimal"></label>

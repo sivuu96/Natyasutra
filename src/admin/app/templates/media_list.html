@@ -6,7 +6,7 @@
   <div><h1>Videos, tracks and pictures</h1><p class="lead">Every one, to find and check. To add one, go where it is
     used: a class's Videos or Audio tab, an album's Tracks, a gallery section, an item's Images.</p></div>
 </div>
-<form method="get" class="filters">
+<form autocomplete="off" method="get" class="filters">
   <div><label for="q">Search by title or link</label><input id="q" name="q" type="search" value="{{ q }}"></div>
   <div><label for="type">What</label><select id="type" name="type"><option value="">Any</option>
     {% for k, v in MEDIA_TYPES.items() %}<option value="{{ k }}" {% if type == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>

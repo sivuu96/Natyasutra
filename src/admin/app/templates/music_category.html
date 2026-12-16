@@ -6,7 +6,7 @@
 <h1>{{ category.label }}</h1>
 <p class="lead">Music category{% if parent %} in <a href="/music/categories/{{ parent.id }}">{{ parent.label }}</a>{% endif %}{% if not category.is_active %} · <span class="badge badge-draft">Hidden</span>{% endif %}</p>
 
-<form method="post" action="/music/categories/{{ category.id }}" class="stack card">
+<form autocomplete="off" method="post" action="/music/categories/{{ category.id }}" class="stack card">
   {{ ui.csrf_input() }}
   <label for="label">Name</label>
   <input id="label" name="label" value="{{ category.label }}" maxlength="120" required>

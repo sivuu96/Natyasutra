@@ -6,7 +6,10 @@ MySQL in production. The DDL itself is checked separately (db/tests).
 
 import os
 
-os.environ.setdefault("DATABASE_URL", "sqlite://")
+# Always the in-memory database, whatever the shell has set: every test starts by dropping and creating
+# the tables, so pointed at a real database it would wipe it (2026-12-16: it dropped eight tables of a
+# local copy when DATABASE_URL was left set).
+os.environ["DATABASE_URL"] = "sqlite://"
 os.environ.setdefault("SECRET_KEY", "test-secret-key-that-is-long-enough-for-tests-only")
 os.environ.setdefault("APP_ENV", "development")
 

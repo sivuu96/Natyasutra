@@ -192,7 +192,7 @@ def confirm_check(request: Request, form: FormData = Depends(posted), me: Accoun
         return redirect("/confirm?next=" + quote(target, safe=""))
     request.session["stepup_at"] = time.time()
     request.session.pop("stepup_sent", None)
-    flash(request, "Thank you. Now do that again.")
+    flash(request, "Thank you, that is confirmed. Now do that again: anything you typed is filled in.", "again")
     return redirect(target)
 
 

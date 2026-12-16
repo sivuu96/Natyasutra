@@ -5,7 +5,7 @@
 {% call ui.back() %}<p><a href="{{ '/revenue/rules/' ~ rule.id if rule else '/revenue/rules' }}">&larr; {{ rule.name if rule else 'Class exceptions' }}</a></p>{% endcall %}
 <h1>{{ 'Classes of ' ~ rule.name if rule else 'An exception for several classes' }}</h1>
 <p class="lead">One exception for a set of classes, for example a guru's classes launched before a date. Narrow the list, then tick the classes it is for. Changing the exception later changes it for all of them. A class's own exception still comes first.</p>
-<form method="get" class="filters">
+<form autocomplete="off" method="get" class="filters">
   {% if rule %}<input type="hidden" name="rule" value="{{ rule.id }}">{% endif %}
   <div><label for="g-guru">Main teacher</label><select id="g-guru" name="guru"><option value="">Anyone</option>
     {% for c in gurus %}<option value="{{ c.id }}" {% if guru == c.id|string %}selected{% endif %}>{{ c.display_name }}</option>{% endfor %}</select></div>
@@ -14,7 +14,7 @@
   <button class="btn" type="submit">Show classes</button>
 </form>
 <p class="hint">Launched is the class's Published date. Classes not launched yet are left out when a date is given.</p>
-<form method="post" action="/revenue/rules/group" class="card stack">
+<form autocomplete="off" method="post" action="/revenue/rules/group" class="card stack">
   {{ ui.csrf_input() }}
   {% if rule %}<input type="hidden" name="rule_id" value="{{ rule.id }}">{% endif %}
   <div class="field"><label for="g-name">Name of the exception</label>

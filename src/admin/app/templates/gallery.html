@@ -34,7 +34,7 @@
 
 {% if 'programme.update' in perms %}
 <h2>Add a section</h2>
-<form method="post" action="{{ ctype.path }}/new" class="card stack">
+<form autocomplete="off" method="post" action="{{ ctype.path }}/new" class="card stack">
   {{ ui.csrf_input() }}
   <label for="title">Section title</label>
   <input id="title" name="title" maxlength="255" required value="{{ values.title or '' }}" placeholder="{{ 'Dance Day 2026' if photo else 'Third Anniversary Celebration' }}">

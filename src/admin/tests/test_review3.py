@@ -88,18 +88,19 @@ def test_latest_lists_newest_first_and_a_first_publish_moves_to_the_top(db, refs
     assert not latest.never_published(db, db.get(Item, older.id))
 
 
-def test_show_in_latest_with_an_until_date_and_only_for_dance_classes(db, refs, admin):
+def test_show_in_latest_ends_with_the_class_and_only_for_dance_classes(db, refs, admin):
     from app import items
     cls = dance_class(db, admin, refs)
     item = db.get(Item, cls.id)
     item.status, item.published_from = "published", datetime(2026, 1, 1)
+    item.published_to = datetime(2026, 12, 10, 18, 0)  # the class's own take-off date
     db.commit()
-    assert latest.set_shown(db, admin, item, True, "2026-12-10T18:00", now=NOW)
-    assert latest.entries(db, NOW)[0].on_site and not latest.entries(db, datetime(2026, 12, 11))[0].on_site
-    assert not latest.set_shown(db, admin, item, True, "2026-12-10T18:00", now=datetime(2026, 12, 20))  # unchanged
-    with pytest.raises(ValidationError, match="passed"):
-        latest.set_shown(db, admin, item, True, "2026-01-01T00:00", now=NOW)
-    db.rollback()
+    assert latest.set_shown(db, admin, item, True)
+    assert not latest.set_shown(db, admin, item, True)  # unchanged
+    # review, 2026-12-16: Latest has no date of its own; it ends when the class comes off the site
+    assert latest.entries(db, NOW)[0].on_site
+    after = latest.entries(db, datetime(2026, 12, 11))[0]
+    assert not after.on_site and after.why_not == "Finished showing"
     assert latest.set_shown(db, admin, item, False)
     assert db.get(Latest, cls.id) is None
     # ninth review: dance classes only; not albums, workshops or other sections' classes

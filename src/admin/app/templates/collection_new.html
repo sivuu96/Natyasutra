@@ -5,7 +5,7 @@
 {% call ui.back() %}<p><a href="{{ ctype.path }}">&larr; Back</a></p>{% endcall %}
 <h1>Add a {{ ctype.label|lower }}</h1>
 <p class="lead">{{ ctype.intro }} It starts as <strong>Not live</strong>, so only admins can see it. Publish it when it is ready.</p>
-<form method="post" action="{{ ctype.path }}/new" class="stack card narrow-form">
+<form autocomplete="off" method="post" action="{{ ctype.path }}/new" class="stack card narrow-form">
   {{ ui.csrf_input() }}
   <input type="hidden" name="kind" value="{{ ctype.kind }}">
   <label for="title">Name</label>

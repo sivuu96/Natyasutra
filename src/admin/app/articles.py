@@ -52,6 +52,11 @@ def section_of(db: Session, article: Article) -> Section:
     return BY_CODE.get(code, SECTIONS["updates"])
 
 
+def _india_today() -> date:
+    from app.publishing import india_now
+    return india_now().date()
+
+
 def list_query(section: Section, q: str = "", status: str = ""):
     stmt = (select(Item, Article, Publication.name).join(Article, Article.item_id == Item.id)
             .join(DimArticleType, DimArticleType.id == Article.article_type_id)
@@ -260,6 +265,8 @@ def _validate(db: Session, section: Section, form, actor: Account, article: Arti
         appeared = _parse_date(form.get("published_on"))
         if appeared is None:
             raise ValidationError("Please give the date it appeared.")
+        if appeared > _india_today():  # it has appeared already (review, 2026-12-16)
+            raise ValidationError("The date it appeared can't be in the future.")
         data.update(publication=_publication(db, form, actor), published_on=appeared,
                     source_url=_parse_url(form.get("source_url")),
                     clipping_key=_clipping(form.get("clipping_key"), article.clipping_key if article else None))
