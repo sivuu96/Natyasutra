@@ -61,8 +61,10 @@ def sales_summary(request: Request, period: str = "this_month", date_from: str =
         chosen = db.get(Contributor, int(person))
     if chosen:
         current = summary["period"]
-        extra.update(wheels=revenue.person_wheel(db, chosen.id, current.start.date(), current.last_day),
-                     person_classes=revenue.person_classes(db, chosen.id, current.start.date(), current.last_day))
+        dates = (current.start.date(), current.last_day)
+        slices = revenue.person_slices(db, chosen.id, *dates)  # read once for the wheel and the classes
+        extra.update(wheels=revenue.person_wheel(db, chosen.id, *dates, slices=slices),
+                     person_classes=revenue.person_classes(db, chosen.id, *dates, slices=slices))
     keep = {"period": period, "date_from": date_from, "date_to": date_to}
     return page(request, "insights_sales.html", me=me, preset=period, date_from=date_from, date_to=date_to,
                 PRESETS=reports.PRESETS, TABS=reports.SUMMARY_TABS, tab=tab, area=area, q=q, chosen=chosen,

@@ -303,16 +303,17 @@ def payout_new_form(request: Request, person: str = "", currency: str = "INR", y
     if contributor is None:
         raise not_found("person")
     currency = currency if currency in CURRENCIES else "INR"
-    years = revenue.unpaid_years(db, contributor.id, currency)
+    unpaid = revenue.unpaid_shares(db, contributor.id, currency)  # read once: the years and the list come from it
+    years = revenue.years_of(unpaid)
     # a financial year by default: the oldest one not paid yet
     chosen = int_or_none(year) if year != "all" else None
     if year == "" and years:
         chosen = years[-1][0]
-    shares = revenue.unpaid_shares(db, contributor.id, currency, chosen)
+    shares = unpaid if chosen is None else [s for s in unpaid if revenue.fy_start(s["entry"].created_at) == chosen]
     return page(request, "payout_new.html", me=me, person=contributor, currency=currency, shares=shares,
                 years=years, year=chosen, fy_label=revenue.fy_label, fy_range=revenue.fy_range,
                 balance=revenue.balance(db, contributor.id, currency),
-                unpaid_total=sum((s["net"] for s in revenue.unpaid_shares(db, contributor.id, currency)), Decimal("0")),
+                unpaid_total=sum((s["net"] for s in unpaid), Decimal("0")),
                 bank=revenue.default_bank(db, contributor.id), today=revenue.today())
 
 

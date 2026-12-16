@@ -55,11 +55,29 @@
     form.querySelectorAll('button[type="submit"], button:not([type])').forEach(function (button) {
       button.hidden = true;
     });
+    // Date boxes: typing a date fires a change on every digit of the year (0002, 0020, 0202, 2021), so
+    // these wait until the typing stops and the date is a whole one, or until the box is left.
+    var dated = 'input[type="date"], input[type="month"], input[type="datetime-local"]';
+    var whole = function (box) { return box.value === "" || Number(box.value.slice(0, 4)) >= 1900; };
+    var changed = function (box) { return box.value !== box.defaultValue; };
+    var later = function (box, wait) {
+      clearTimeout(timer);
+      timer = setTimeout(function () {
+        var bad = Array.prototype.some.call(form.querySelectorAll(dated), function (other) {
+          return !other.checkValidity() || !whole(other);
+        });
+        if (!bad && changed(box)) { submit(form); }
+      }, wait);
+    };
     form.addEventListener("change", function (event) {
-      if (event.target.matches('select, input[type="checkbox"], input[type="radio"], input[type="date"], ' +
-                               'input[type="month"], input[type="datetime-local"]')) {
+      if (event.target.matches(dated)) {
+        later(event.target, 900);
+      } else if (event.target.matches('select, input[type="checkbox"], input[type="radio"]')) {
         submit(form);
       }
+    });
+    form.addEventListener("focusout", function (event) {
+      if (event.target.matches(dated)) { later(event.target, 0); }
     });
     form.addEventListener("input", function (event) {
       if (!event.target.matches('input[type="search"], input[type="text"], input:not([type])')) { return; }

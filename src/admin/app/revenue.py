@@ -80,11 +80,24 @@ def today() -> date:
     return datetime.utcnow().date()
 
 
+def _memo(db: Session, key: tuple, compute):
+    """A lookup kept for the length of a check that asks it again and again (no_rule_items). Outside one,
+    nothing is kept, so a change made in the same request is always seen."""
+    memo = db.info.get("revenue_memo")
+    if memo is None:
+        return compute()
+    if key not in memo:
+        memo[key] = compute()
+    return memo[key]
+
+
 def heads(db: Session, active_only: bool = False) -> list[DeductionHead]:
-    stmt = select(DeductionHead)
-    if active_only:
-        stmt = stmt.where(DeductionHead.is_active.is_(True))
-    return list(db.execute(stmt.order_by(DeductionHead.sort_order, DeductionHead.title)).scalars())
+    def compute():
+        stmt = select(DeductionHead)
+        if active_only:
+            stmt = stmt.where(DeductionHead.is_active.is_(True))
+        return list(db.execute(stmt.order_by(DeductionHead.sort_order, DeductionHead.title)).scalars())
+    return _memo(db, ("heads", active_only), compute)
 
 
 def payee_head(db: Session) -> DeductionHead | None:
@@ -113,8 +126,9 @@ def exception_heads(db: Session) -> list[DeductionHead]:
 
 def _rate_at(db: Session, head_id: int, contributor_id: int | None, on: date) -> Rate | None:
     who = Rate.contributor_id.is_(None) if contributor_id is None else Rate.contributor_id == contributor_id
-    return db.execute(select(Rate).where(Rate.head_id == head_id, who, Rate.valid_from <= on)
-                      .order_by(Rate.valid_from.desc(), Rate.id.desc())).scalars().first()
+    return _memo(db, ("rate", head_id, contributor_id, on), lambda: db.execute(
+        select(Rate).where(Rate.head_id == head_id, who, Rate.valid_from <= on)
+        .order_by(Rate.valid_from.desc(), Rate.id.desc())).scalars().first())
 
 
 def site_rates(db: Session, on: date) -> dict[int, Rate]:
@@ -255,13 +269,21 @@ def rule_lines(db: Session, rule_id: int, active_only: bool = True) -> list[tupl
             .where(SplitRuleLine.rule_id == rule_id))
     if active_only:
         stmt = stmt.where(SplitRuleLine.is_active.is_(True))
-    return [tuple(r) for r in db.execute(stmt.order_by(DeductionHead.sort_order, SplitRuleLine.id)).all()]
+    return _memo(db, ("rule_lines", rule_id, active_only), lambda: [
+        tuple(r) for r in db.execute(stmt.order_by(DeductionHead.sort_order, SplitRuleLine.id)).all()])
+
+
+def _main_teachers(item_ids=None):
+    stmt = (select(ItemContributor.item_id, ItemContributor.contributor_id)
+            .join(DimRole, DimRole.id == ItemContributor.role_id).where(DimRole.code == "primary"))
+    if item_ids is not None:
+        stmt = stmt.where(ItemContributor.item_id.in_(item_ids))
+    return stmt.order_by(ItemContributor.item_id, ItemContributor.display_order, ItemContributor.contributor_id)
 
 
 def main_teacher_id(db: Session, item_id: int) -> int | None:
-    return db.execute(select(ItemContributor.contributor_id).join(DimRole, DimRole.id == ItemContributor.role_id)
-                      .where(ItemContributor.item_id == item_id, DimRole.code == "primary")
-                      .order_by(ItemContributor.display_order)).scalars().first()
+    return _memo(db, ("main_teacher", item_id), lambda: next(
+        (cid for _, cid in db.execute(_main_teachers([item_id])).all()), None))
 
 
 def find_rule(db: Session, item_id: int, price_id: int | None, on: date) -> SplitRule | None:
@@ -271,6 +293,10 @@ def find_rule(db: Session, item_id: int, price_id: int | None, on: date) -> Spli
         SplitRule.is_active.is_(True), SplitRule.valid_from <= on,
         or_(SplitRule.valid_to.is_(None), SplitRule.valid_to >= on),
         or_(SplitRule.price_id.is_(None), SplitRule.price_id == price_id))
+    key = ("find_rule", item_id, price_id, on)
+    memo = db.info.get("revenue_memo")
+    if memo is not None and key in memo:
+        return memo[key]
     in_group = SplitRule.id.in_(select(SplitRuleItem.rule_id).where(SplitRuleItem.item_id == item_id))
     for kind, covers in (("exception", SplitRule.item_id == item_id), ("exception", in_group),
                          ("full", SplitRule.item_id == item_id)):
@@ -761,32 +787,42 @@ WHEEL_COLOURS = {"own": "#257de0", "tds": "#f47230", "others": "#00b894", "platf
 WHEEL_TOP_COLOURS = ("#ee7fac", "#008a17", "#6a4ce2", "#ec4647")
 
 
+def person_slices(db: Session, contributor_id: int, date_from: date | None, date_to: date | None) -> list[list]:
+    """The lines of each sale of a person's classes in the dates, per class in it (a bundle sale has lines
+    for each of its classes), kept only where the person has a share. Each line is (line, currency, head,
+    sold item id, price kind); line has entry_id, item_id, contributor_id and amount. Only those columns
+    are read, and each head once, so a long stretch of dates stays quick. Pass them to person_wheel and
+    person_classes to show both without reading them twice."""
+    entries = entries_query(contributor_id, None, date_from, date_to).where(RevenueEntry.status == "calculated")
+    entry_ids = select(entries.with_only_columns(RevenueEntry.id).order_by(None).subquery().c.id)
+    by_id = {head.id: head for head in heads(db)}
+    rows = db.execute(select(RevenueLine.entry_id, RevenueLine.item_id, RevenueLine.contributor_id,
+                             RevenueLine.amount, RevenueLine.head_id, RevenueEntry.currency,
+                             OrderItem.item_id.label("sold_id"), OrderItem.price_kind)
+                      .join(RevenueEntry, RevenueEntry.id == RevenueLine.entry_id)
+                      .join(OrderItem, OrderItem.id == RevenueEntry.order_item_id)
+                      .where(RevenueLine.entry_id.in_(entry_ids))).all()
+    slices: dict[tuple[int, int | None], list] = defaultdict(list)
+    for row in rows:
+        slices[(row[0], row[1])].append((row, row[5], by_id[row[4]], row[6], row[7]))
+    return [lines for lines in slices.values()
+            if any(line.contributor_id == contributor_id and head.is_payee_line for line, _, head, _, _ in lines)]
+
+
 def person_wheel(db: Session, contributor_id: int, date_from: date | None = None,
-                 date_to: date | None = None) -> list[dict]:
+                 date_to: date | None = None, slices: list | None = None) -> list[dict]:
     """How the sales of a person's classes were split, all added up, one wheel per currency: what came off
     the top (gateway, GST, marketing), their share after TDS, the TDS kept, other gurus' and artists'
     shares, and the platform's share. For a bundle, only the part of the sale for their class counts.
     Reversed (refunded) sales are left out. The slices add up to the total."""
-    entries = entries_query(contributor_id, None, date_from, date_to).where(RevenueEntry.status == "calculated")
-    entry_ids = select(entries.with_only_columns(RevenueEntry.id).order_by(None).subquery().c.id)
-    rows = db.execute(select(RevenueLine, RevenueEntry.currency, DeductionHead)
-                      .join(RevenueEntry, RevenueEntry.id == RevenueLine.entry_id)
-                      .join(DeductionHead, DeductionHead.id == RevenueLine.head_id)
-                      .where(RevenueLine.entry_id.in_(entry_ids))).all()
-    # a sale's lines, per class in it (a bundle sale has lines for each of its classes)
-    slices: dict[tuple[int, int | None], list] = defaultdict(list)
-    for line, currency, head in rows:
-        slices[(line.entry_id, line.item_id)].append((line, currency, head))
     wheels: dict[str, dict] = {}
-    for lines in slices.values():
-        if not any(line.contributor_id == contributor_id and head.is_payee_line for line, _, head in lines):
-            continue
+    for lines in slices if slices is not None else person_slices(db, contributor_id, date_from, date_to):
         currency = lines[0][1]
         wheel = wheels.setdefault(currency, {"currency": currency, "sales": set(), "total": Decimal(0),
                                              "top": {}, "own": Decimal(0), "tds": Decimal(0),
                                              "others": Decimal(0), "platform": Decimal(0)})
         wheel["sales"].add(lines[0][0].entry_id)
-        for line, _, head in lines:
+        for line, _, head, _, _ in lines:
             amount = Decimal(line.amount or 0)
             if head.stage == "from_share":
                 if line.contributor_id in (None, contributor_id):
@@ -822,27 +858,15 @@ def person_wheel(db: Session, contributor_id: int, date_from: date | None = None
 
 
 def person_classes(db: Session, contributor_id: int, date_from: date | None = None,
-                   date_to: date | None = None) -> list[dict]:
+                   date_to: date | None = None, slices: list | None = None) -> list[dict]:
     """Each of a person's classes sold in the dates (thirteenth review, 2026-12-13): how many sales (new and
     renewals, and how many of them in a bundle), what those sales came to, and their share after TDS, in
     rupees and dollars. Counted as person_wheel counts, so the columns add up to the wheel's total and
     their share. For a bundle, only the part of the sale for the class counts."""
-    entries = entries_query(contributor_id, None, date_from, date_to).where(RevenueEntry.status == "calculated")
-    entry_ids = select(entries.with_only_columns(RevenueEntry.id).order_by(None).subquery().c.id)
-    rows = db.execute(select(RevenueLine, RevenueEntry.currency, DeductionHead, OrderItem.item_id,
-                             OrderItem.price_kind)
-                      .join(RevenueEntry, RevenueEntry.id == RevenueLine.entry_id)
-                      .join(DeductionHead, DeductionHead.id == RevenueLine.head_id)
-                      .join(OrderItem, OrderItem.id == RevenueEntry.order_item_id)
-                      .where(RevenueLine.entry_id.in_(entry_ids))).all()
-    slices: dict[tuple[int, int | None], list] = defaultdict(list)
-    for line, currency, head, sold_id, kind in rows:
-        slices[(line.entry_id, line.item_id)].append((line, currency, head, sold_id, kind))
     classes: dict[int, dict] = {}
-    for (_, part_id), lines in slices.items():
-        if not any(line.contributor_id == contributor_id and head.is_payee_line for line, _, head, _, _ in lines):
-            continue
-        _, currency, _, sold_id, kind = lines[0]
+    for lines in slices if slices is not None else person_slices(db, contributor_id, date_from, date_to):
+        first, currency, _, sold_id, kind = lines[0]
+        part_id = first[1]
         cur = "usd" if currency == "USD" else "inr"
         row = classes.setdefault(part_id or sold_id, {
             "sales": 0, "new": 0, "renewal": 0, "in_bundle": 0, "takings_inr": Decimal(0),
@@ -1003,8 +1027,13 @@ def unpaid_shares(db: Session, contributor_id: int, currency: str | None = None,
 
 def unpaid_years(db: Session, contributor_id: int, currency: str) -> list[tuple[int, Decimal]]:
     """The financial years with shares not in a payout yet, newest first, with what they add up to."""
+    return years_of(unpaid_shares(db, contributor_id, currency))
+
+
+def years_of(shares: list[dict]) -> list[tuple[int, Decimal]]:
+    """The financial years of some shares, newest first, with what they add up to."""
     years: dict[int, Decimal] = defaultdict(Decimal)
-    for share in unpaid_shares(db, contributor_id, currency):
+    for share in shares:
         years[fy_start(share["entry"].created_at)] += share["net"]
     return sorted(years.items(), reverse=True)
 
@@ -1161,8 +1190,36 @@ def rules_query(item_id: int | None = None, active: str = "1", kind: str = "exce
 
 
 def no_rule_items(db: Session) -> list[Item]:
-    """Live classes whose sales made today couldn't be split: no site rates, or nobody to pay."""
-    live = db.execute(select(Item).join(Collection, Collection.item_id == Item.id).where(
+    """Live classes whose sales made today couldn't be split: no site rates, or nobody to pay.
+    The same split_today check, with what every class shares (rates, heads, rules in force, main
+    teachers) read once for all of them rather than once a class."""
+    live = list(db.execute(select(Item).join(Collection, Collection.item_id == Item.id).where(
         and_(Collection.kind == "programme", Item.status == "published", Item.deleted_at.is_(None)))
-        .order_by(Item.title)).scalars()
-    return [item for item in live if split_today(db, item.id) is None]
+        .order_by(Item.title)).scalars())
+    ids = [item.id for item in live]
+    on = today()
+    memo = db.info["revenue_memo"] = {}
+    try:
+        teachers: dict[int, int] = {}
+        for item_id, cid in db.execute(_main_teachers(ids)).all():
+            teachers.setdefault(item_id, cid)
+        # find_rule for a sale at no particular price: rules in force for any price, newest first.
+        rules = list(db.execute(select(SplitRule).where(
+            SplitRule.is_active.is_(True), SplitRule.valid_from <= on,
+            or_(SplitRule.valid_to.is_(None), SplitRule.valid_to >= on), SplitRule.price_id.is_(None))
+            .order_by(SplitRule.valid_from.desc(), SplitRule.id.desc())).scalars())
+        groups: dict[int, set[int]] = {}
+        for rule_id, item_id in db.execute(select(SplitRuleItem.rule_id, SplitRuleItem.item_id).where(
+                SplitRuleItem.rule_id.in_([r.id for r in rules]))).all():
+            groups.setdefault(item_id, set()).add(rule_id)
+        for item_id in ids:
+            memo[("main_teacher", item_id)] = teachers.get(item_id)
+            in_group = groups.get(item_id, set())
+            memo[("find_rule", item_id, None, on)] = next(
+                (r for test in (lambda r: r.kind == "exception" and r.item_id == item_id,
+                                lambda r: r.kind == "exception" and r.id in in_group,
+                                lambda r: r.kind == "full" and r.item_id == item_id)
+                 for r in rules if test(r)), None)
+        return [item for item in live if resolve(db, item.id, None, on) is None]
+    finally:
+        db.info.pop("revenue_memo", None)
