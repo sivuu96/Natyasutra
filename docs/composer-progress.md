@@ -9,8 +9,9 @@ step per session. Update this file at the end of each step.
 |---|---|---|
 | 1 | Migration `058`, seeds (mudras, page templates), ORM models, shared fill rules, tests | **Done** (2026-12-17) |
 | 2 | Public site API in `src/api/` (FastAPI): content read services, the deterministic composer, `GET /api/compose`, contract (JSON Schema) | **Done** (2026-12-17) |
-| 3 | Website in `src/web/` (Next.js, TypeScript, Tailwind, shadcn, Zod): tokens from the mockup, primitives, 8 layouts, 19 blocks, registry and fallback, Home, Guru and Class end to end on mock data, then on the API | Next |
-| 4 | The other fixed pages and subject templates on the website | |
+| 3a | Website in `src/web/` (Next.js, TypeScript, Tailwind): setup, tokens, header, nav and footer, types generated from the contract, API client, one generic page, a component per block, Home and Class end to end, block tests | **Done** (2026-12-17) |
+| 3b | Website: the other fixed pages and the subject templates checked end to end (list below), with their tests | Next |
+| 4 | (Folded into 3b: the other fixed pages and subject templates on the website) | |
 | 5 | Admin: "Page layouts" under `/site` (placements by zone, slot fills, picks, preview) | |
 | 6 | Mock intent provider wired through: variants, button styles, decision zone promotion, replacements, 6 visitor states | |
 
@@ -153,14 +154,87 @@ composes every page as `natya_app`. That is the first time these queries run on 
   only if it is `https://`.
 - **Mudras:** the 52 seeded mudras are drafts, so their pages return 404 until the team publishes them.
 
-## Step 3: what to do next
+## Step 3a: what was done
 
-Build the website in `src/web/` (Next.js, TypeScript, Tailwind, shadcn and Zod).
+**`src/web/`** (Next 15.5 App Router, React 19, Tailwind 4, TypeScript strict, Vitest). See `src/web/README.md`.
 
-- Generate the Zod types from `src/api/contract/compose.schema.json`. Don't write them by hand.
-- Build the tokens from the mockup, the primitives, the 8 layouts and the 19 blocks.
-- Build a registry from `block_slug` to its component, with a safe fallback for an unknown block.
-- Make Home, Guru and Class work end to end on saved API responses first, then on the running API
-  (`PYTHONPATH=.:../admin uvicorn site_api.main:app --port 8100` in `src/api`).
-- Redirect to `page.canonical_path` when it differs from the path.
-- Send `placement_id` with clicks later, when tracking exists.
+- **One page for every address:** `src/app/[[...path]]/page.tsx` sends the path and query to `GET /api/compose`
+  and renders the answer with `ComposedPage`.
+  - It sets the title, description, canonical link and share picture from `page`.
+  - It gives a 404 when the API does, and redirects (308, keeping the query) to `page.canonical_path`, so
+    `/gurus/1` goes to `/gurus/1-leela-samson`.
+  - `error.tsx` is shown when the API can't be reached.
+- **Design:** the mockup's tokens are Tailwind theme variables in `globals.css`: pink, purple, gold, cream, ink,
+  Plus Jakarta Sans and Inter, the card and button radii, the shadows and the 1440px container. The header
+  (sticky, with a mobile menu that needs no script), nav and footer are in `src/components/layout`.
+- **Types:** `src/lib/contract.gen.ts` is generated from `src/api/contract/compose.schema.json`
+  (`npm run contract`; CI runs `contract:check`). To make the types exact, the API's schema now marks every field
+  it always sends as required (`json_schema_serialization_defaults_required`). This is a schema-only change; the
+  responses are the same.
+- **Blocks:** a component for each of the 19 blocks, in `src/components/blocks/`.
+  - `registry.tsx` maps a block slug to its component. An unknown block shows nothing to visitors and a dashed
+    box in development. `conversation_prompt` renders nothing until step 6.
+  - `ComposedPage` groups the blocks into their zones. The hero (or an event or a titled body) is the page's
+    h1. Otherwise the page title is a hidden h1.
+  - Variants are matched by code or config (`class_grid_carousel` / `{"layout": "carousel"}`,
+    `guru_profile_compact` / `{"compact": true}`).
+  - The listing block has facet chips as links, a count, "nothing found", paging, and a search box on `/search`.
+    It needs no script.
+- **Home and Class** were checked end to end: `next build` and `next start` against `src/api/tools/demo_api.py`.
+  `/`, `/classes/adavus`, `/dance-classes?category=kathak` and `/search?q=…` render every block, a missing class
+  gives a 404, and `/gurus/1?x=1` gives a 308 to `/gurus/1-leela-samson?x=1`.
+- **Tests:**
+  - `src/web/tests`, 33 Vitest tests:
+    - every block rendered from real API responses: the one h1, zones, cards and links, the carousel, the
+      workshop's date, lessons with lengths and the free preview, the youtube-nocookie trailer, the compact
+      guru, the rating, the enrol price and link, facets, empty blocks;
+    - the registry covers every seeded block;
+    - the slot, format, client, listing-link and sanitiser helpers.
+  - The fixtures (`tests/fixtures/{home,class,dance-classes}.json`) are written by
+    `src/api/tests/test_web_fixtures.py` from `src/api/tests/demo_site.py`, and that test fails when the API's
+    output drifts from them. The API tests now number 54.
+- **CI:** a `web` job runs `npm ci`, `contract:check`, typecheck, the tests and the build.
+
+**Decisions taken in step 3a that need confirming:**
+
+- **No shadcn or Zod.**
+  - The blocks are server components and need no interactive primitives yet.
+  - The types are generated from the JSON Schema, and the API's own tests check the responses against it, so
+    the client only checks the response's outline.
+  - Add Zod if the website ever takes responses from a source that isn't tested this way.
+- **Pictures are plain `<img>`, not `next/image`.** The API already gives web-sized pictures on the media CDN. The
+  hero loads first; the rest load lazily.
+- **The admin's HTML is cleaned again** on the website (sanitize-html, https links and pictures only), as a second
+  line of defence.
+- **The API is called only from the Next server** (`SITE_API_URL`), cached for 60 s, with the query passed on
+  sorted. `visit_id` is not sent yet, because there is no visit tracking.
+- **Times are shown as the API writes them** (India time), with no time zone conversion.
+- **A 404's HTML is empty without JavaScript.** When a dynamic page calls `notFound()`, Next 15 sends an empty
+  error shell with the 404 status and `noindex`, and the browser draws the not-found page from the RSC payload.
+  The status is right for crawlers. A page that needs no JavaScript would need the 404 decided in middleware.
+- **The trailer** is the video slot's media. The demo uses a YouTube link.
+
+## Step 3b: what to do next
+
+Check every other page end to end on the website, fix what each one shows, and add its fixture and tests
+(`PAGES` in `src/api/tests/test_web_fixtures.py`, extending `demo_site.py`). The blocks already exist. The likely
+work is content in the demo, block details, and empty states.
+
+- **Fixed pages:**
+  - `/dance-classes`: the listing renders and is tested; it still needs its own page check.
+  - `/beyond-dance`, `/workshops`, `/free`, `/music`, `/gurus`, `/shop`, `/latest`.
+  - `/photo-gallery`, `/video-gallery`.
+  - `/search`: the search box, an empty search, paging.
+  - `/mudras`, `/about`, `/contact`.
+- **Subject templates:**
+  - guru (`/gurus/{id}-{name}`, the full guru profile);
+  - dance form (`/art-forms/{slug}`);
+  - video (`/videos`), free series (`/free/{slug}`), album (`/music/{slug}`), collection (`/collections`);
+  - gallery (`/galleries`, media gallery), article (`/latest/{slug}`, rich text), product (`/shop/{slug}`),
+    page (`/pages/{slug}`);
+  - mudra (`/mudra/{slug}`), mudra group (`/mudras/{code}`).
+- **Also:**
+  - pictures in the demo that load (the demo's media base is `media.test`);
+  - the header's active link;
+  - an accessibility pass (keyboard, contrast) on Home and Class;
+  - the sticky and floating button styles on a phone.

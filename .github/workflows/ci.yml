@@ -191,6 +191,27 @@ jobs:
             -v "$RUNNER_TEMP/le:/etc/letsencrypt:ro" \
             nginx:1.24 nginx -t
 
+  web:
+    name: Website (src/web)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: src/web/package-lock.json
+      - run: npm ci
+      - name: The types match the API's contract (src/api/contract/compose.schema.json)
+        run: npm run contract:check
+      - run: npm run typecheck
+      - name: Block rendering tests (on the API's real responses in tests/fixtures)
+        run: npm test
+      - run: npm run build
+
   react:
     name: React build
     runs-on: ubuntu-latest

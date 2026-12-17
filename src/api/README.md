@@ -17,6 +17,9 @@ SITE_API_DATABASE_URL='mysql+pymysql://natya_app:…@127.0.0.1:3306/natyasutra?c
 
 Open `http://127.0.0.1:8100/api/docs`. The API only reads, so it can use a user with `SELECT` alone.
 
+Without a database, `PYTHONPATH=.:../admin:../db python tools/demo_api.py` serves a small demo site
+(`tests/demo_site.py`) from memory, for running the website (`src/web`).
+
 | Setting | Default | |
 |---|---|---|
 | `SITE_API_DATABASE_URL` | a local MySQL `natyasutra` | SQLAlchemy URL |
@@ -43,3 +46,7 @@ pytest -q
 They run on SQLite with the real composer seed (`058_page_composer.sql`) loaded through the ORM. When
 `contract.py` changes on purpose, write the schema again with `SITE_API_WRITE_SCHEMA=1 pytest tests/test_contract.py`
 and update `docs/page-composer.md`. CI also composes every page on MySQL 8.4.
+
+`test_web_fixtures.py` keeps the website's test fixtures (`src/web/tests/fixtures`) equal to what the API sends for
+the demo site. When the output changes on purpose, write them again with
+`SITE_API_WRITE_FIXTURES=1 pytest tests/test_web_fixtures.py`.

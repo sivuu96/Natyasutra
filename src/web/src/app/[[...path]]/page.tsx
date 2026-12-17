@@ -10,14 +10,14 @@ type Props = { params: Promise<{ path?: string[] }>; searchParams: Promise<Searc
 async function load({ params, searchParams }: Props) {
   const [{ path }, sp] = await Promise.all([params, searchParams]);
   const address = toAddress(path);
-  const result = await composePage(address, sp);
-  if (!result.found) notFound();
-  return { address, sp, data: result.page };
+  return { address, sp, result: await composePage(address, sp) };   // one request: composePage is cached
 }
 
 export async function generateMetadata(props: Props): Promise<Metadata> {
-  const { data } = await load(props);
-  const { page } = data;
+  // Not notFound() here: thrown from the metadata it gives an empty error shell instead of the 404 page.
+  const { result } = await load(props);
+  if (!result.found) return { title: "Page not found" };
+  const { page } = result.page;
   const description = page.meta_description ?? undefined;
   const image = page.share_image?.type === "image" ? [{ url: page.share_image.url }] : undefined;
   return {
@@ -29,7 +29,9 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
 }
 
 export default async function Page(props: Props) {
-  const { address, sp, data } = await load(props);
+  const { address, sp, result } = await load(props);
+  if (!result.found) notFound();
+  const data = result.page;
   if (data.page.canonical_path !== address) {
     const qs = new URLSearchParams(forwardedParams(sp)).toString();
     permanentRedirect(qs ? `${data.page.canonical_path}?${qs}` : data.page.canonical_path);
