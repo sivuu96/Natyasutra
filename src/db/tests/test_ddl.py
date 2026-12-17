@@ -23,6 +23,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from migrate import DDL_DIR, split_statements  # noqa: E402
+from seed_sql import read_inserts  # noqa: E402
 
 FILES = sorted(DDL_DIR.glob("*.sql"))
 CREATE = re.compile(r"^CREATE TABLE (\w+)", re.I)
@@ -163,40 +164,11 @@ def test_foreign_key_and_key_columns_exist_in_their_own_table():
 
 
 SEED_FILE = "000_11_seed.sql"
-VALUE = re.compile(r"\s*(NULL|-?\d+(?:\.\d+)?|0x[0-9a-f]+|'(?:[^'\\]|''|\\.)*')\s*(,|\))", re.I)
 
 
 def seed_rows() -> dict[str, list[dict]]:
     """The baseline's seed rows, by table, as dicts of Python values."""
-    tables: dict[str, list[dict]] = {}
-    for statement in split_statements((DDL_DIR / SEED_FILE).read_text(encoding="utf-8")):
-        statement = statement.rstrip().rstrip(";")   # the file's last statement keeps its ';'
-        head = re.match(r"INSERT INTO (\w+) \(([^)]*)\) VALUES\s*", statement)
-        assert head, f"{SEED_FILE}: {statement[:60]!r} is not a plain INSERT"
-        columns = [c.strip() for c in head.group(2).split(",")]
-        rows, at = [], head.end()
-        while at < len(statement):
-            assert statement[at] == "(", statement[at:at + 60]
-            at += 1
-            values = []
-            while True:
-                match = VALUE.match(statement, at)
-                assert match, f"{SEED_FILE}: can't read a value at {statement[at:at + 60]!r}"
-                raw = match.group(1)
-                if raw.upper() == "NULL":
-                    values.append(None)
-                elif raw.startswith("'"):
-                    values.append(re.sub(r"\\(.)", lambda m: {"n": "\n"}.get(m.group(1), m.group(1)),
-                                         raw[1:-1].replace("''", "'")))
-                else:
-                    values.append(raw)
-                at = match.end()
-                if match.group(2) == ")":
-                    break
-            rows.append(dict(zip(columns, values)))
-            at = len(statement) if statement[at:].strip() == "" else statement.index("(", at)
-        tables[head.group(1)] = rows
-    return tables
+    return read_inserts(SEED_FILE, strict=True)
 
 
 def test_composer_seed_references_only_zones_layouts_and_blocks_that_exist():

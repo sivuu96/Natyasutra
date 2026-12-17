@@ -361,6 +361,12 @@ Loaded, and listed in `migration-report-sales.json` under "To review", or found 
 35. **Slots.** The PDF names slots for 7 of the 12 blocks. *Today:* only those, plus the conversation prompt, are
     seeded. *Asking:* the design team's slots for the dance form explorer, recommendation, student story and
     event feature blocks.
+    *Proposed in `058` (2026-12-17), please confirm:* the video feature suits Exploration and Continuation, as in the
+    PDF's guru and class pages. The guru profile also suits Context (it opens a guru's page). The class grid and
+    dance form explorer also suit Continuation (related content). The new slots are: dance form explorer (title,
+    items), recommendation (title, items), student story (title, one review as the story) and event feature
+    (eyebrow, headline, subheadline, picture, button, the workshop). Student stories and testimonials come from
+    reviews (`eng_rating_review`); no new table.
 36. **Numbers for the PDF's words.** *Today:* conversion weights are Low 0.2 to High 0.9, and the call-to-action
     confidence ranges are placed against the PDF's bands. *Asking:* the real numbers.
 37. **Layouts.** Only the card grid has a grid and responsive spec in the PDF. *Asking:* the specs and spacing

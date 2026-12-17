@@ -1160,6 +1160,7 @@ class Event(Base):
     event_type: Mapped[str] = mapped_column(String(40))
     subject_type: Mapped[str | None] = mapped_column(String(40), nullable=True)
     subject_id: Mapped[int | None] = mapped_column(BigId, nullable=True)
+    placement_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("cms_placement.id"), nullable=True)
     occurred_at: Mapped[datetime] = mapped_column(DateTime)
 
 
@@ -1276,6 +1277,7 @@ class CmsBlockSlot(Base):
     content_type: Mapped[str | None] = mapped_column(String(40), nullable=True)
     ranking_signal: Mapped[str | None] = mapped_column(String(60), nullable=True)
     max_length: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    fallback_value: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     is_required: Mapped[bool] = mapped_column(Boolean, default=True)
     sort_order: Mapped[int] = mapped_column(SmallInteger, default=0)
 
@@ -1288,6 +1290,7 @@ class CmsBlockVariant(Base):
     slug: Mapped[str] = mapped_column(String(60), unique=True)
     label: Mapped[str | None] = mapped_column(String(120), nullable=True)
     priority: Mapped[int] = mapped_column(SmallInteger, default=100)
+    config: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
@@ -1302,6 +1305,110 @@ class CmsCtaStyle(Base):
     confidence_min: Mapped[float | None] = mapped_column(Numeric(3, 2), nullable=True)
     confidence_max: Mapped[float | None] = mapped_column(Numeric(3, 2), nullable=True)
     example_text: Mapped[str | None] = mapped_column(String(160), nullable=True)
+
+
+class DimExperience(Base):
+    """A visitor's top-level goal (PDF section 5.1). A personalised placement can be for one experience."""
+    __tablename__ = "dim_experience"
+
+    id: Mapped[int] = mapped_column(SmallId, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(60), unique=True)
+    name: Mapped[str] = mapped_column(String(120))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class CmsPageTemplate(Base):
+    """A page the composer builds (058): a fixed page of the site, or the template for every page about one kind
+    of subject. Exactly one of site_page_id and subject is set; a subject template has a route prefix."""
+    __tablename__ = "cms_page_template"
+
+    id: Mapped[int] = mapped_column(SmallId, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(60), unique=True)
+    name: Mapped[str] = mapped_column(String(120))
+    site_page_id: Mapped[int | None] = mapped_column(SmallId, ForeignKey("cnt_site_page.id"), nullable=True, unique=True)
+    subject: Mapped[str | None] = mapped_column(String(40), nullable=True, unique=True)
+    route_prefix: Mapped[str | None] = mapped_column(String(190), nullable=True, unique=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    updated_by: Mapped[int | None] = mapped_column(BigId, ForeignKey("usr_accounts.id"), nullable=True)
+
+
+class CmsPlacement(Base):
+    """A block in a zone of a page. With replaces_placement_id, a personalised placement that takes that baseline
+    placement's place when the visitor matches its conditions (experience, learning states, confidence)."""
+    __tablename__ = "cms_placement"
+
+    id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    template_id: Mapped[int] = mapped_column(SmallId, ForeignKey("cms_page_template.id"))
+    zone_id: Mapped[int] = mapped_column(SmallId, ForeignKey("cms_zone.id"))
+    block_id: Mapped[int] = mapped_column(BigId, ForeignKey("cms_block.id"))
+    variant_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("cms_block_variant.id"), nullable=True)
+    sort_order: Mapped[int] = mapped_column(SmallInteger, default=0)
+    heading: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    starts_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    replaces_placement_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("cms_placement.id"), nullable=True)
+    experience_id: Mapped[int | None] = mapped_column(SmallId, ForeignKey("dim_experience.id"), nullable=True)
+    learning_states: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    confidence_min: Mapped[float | None] = mapped_column(Numeric(3, 2), nullable=True)
+    confidence_max: Mapped[float | None] = mapped_column(Numeric(3, 2), nullable=True)
+    priority: Mapped[int] = mapped_column(SmallInteger, default=100)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    updated_by: Mapped[int | None] = mapped_column(BigId, ForeignKey("usr_accounts.id"), nullable=True)
+
+
+class CmsSlotFill(Base):
+    """Where one slot of one placement gets its content. app.fill_rules says what source and config are valid."""
+    __tablename__ = "cms_slot_fill"
+    __table_args__ = (UniqueConstraint("placement_id", "slot_id"),)
+
+    id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    placement_id: Mapped[int] = mapped_column(BigId, ForeignKey("cms_placement.id"))
+    slot_id: Mapped[int] = mapped_column(BigId, ForeignKey("cms_block_slot.id"))
+    source: Mapped[str] = mapped_column(String(10))
+    config: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class CmsSlotPick(Base):
+    """One row of a hand-picked list: exactly one of an item, a contributor or a review."""
+    __tablename__ = "cms_slot_pick"
+    __table_args__ = (UniqueConstraint("fill_id", "position"),)
+
+    id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    fill_id: Mapped[int] = mapped_column(BigId, ForeignKey("cms_slot_fill.id"))
+    position: Mapped[int] = mapped_column(SmallInteger)
+    item_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("cnt_item.id"), nullable=True)
+    contributor_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("usr_contributors.id"), nullable=True)
+    review_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("eng_rating_review.id"), nullable=True)
+
+
+# ======================================================================
+# 058 mudras
+# ======================================================================
+
+class DimMudraGroup(Base):
+    """A group of mudras: single-hand (asamyuta) or two-hand (samyuta). Each has its own page."""
+    __tablename__ = "dim_mudra_group"
+
+    id: Mapped[int] = mapped_column(SmallId, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(60), unique=True)
+    label: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    image_key: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    sort_order: Mapped[int] = mapped_column(SmallInteger, default=0)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class Mudra(Base):
+    """A mudra's own facts. Its name, slug, text, pictures and publish state are on cnt_item (kind 'mudra')."""
+    __tablename__ = "cnt_mudra"
+
+    item_id: Mapped[int] = mapped_column(BigId, ForeignKey("cnt_item.id"), primary_key=True)
+    group_id: Mapped[int] = mapped_column(SmallId, ForeignKey("dim_mudra_group.id"))
+    meaning: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    display_order: Mapped[int] = mapped_column(SmallInteger, default=0)
 
 
 # ======================================================================

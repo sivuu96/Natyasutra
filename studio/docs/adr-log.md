@@ -14,6 +14,7 @@ Format: each record has a status (Accepted, Open), the context, the decision, an
 | 006 | Routing of legacy tables outside the content domain | Accepted | Cross-domain |
 | 007 | Contributor registry is owned by usr | Accepted | Identity (`usr_`) |
 | 008 | Entitlements record for renewal pricing | Accepted, design open | Transactions (`txn_`) |
+| 009 | Page compositions are data, with a neutral baseline per page | Proposed, built in `058` | Composer (`cms_`) |
 
 ---
 
@@ -165,6 +166,40 @@ Format: each record has a status (Accepted, Open), the context, the decision, an
 - Access expires automatically when its validity period passes (content decision 9). Confirmed by the business: the live site works this way.
 - Paid product access (legacy `cost_type` 2) is time-limited. When the subscription period ends, access is blocked until it is renewed. This is mapped to `access_model = subscription` in the content model.
 - Transaction status codes (business answer): 1 initiated, 2 proceed to payment gateway, 3 success, 4 failure, 6 refunded. Code 2 is time-limited: the payment must be completed in the same browser window. These belong to the txn order design. Their legacy source table is not yet identified.
+
+---
+
+## ADR-009: Page compositions are data, with a neutral baseline per page
+
+**Status:** Proposed by engineering and built in `058_page_composer.sql` (2026-12-17). It departs from the PDF's
+wording, so it needs the product owner's confirmation.
+
+**Context.** The PDF (sections 3.4 and 9) says the composer "does not use precomputed configuration tables", and
+reasons from block metadata and visitor intent. The same PDF requires a neutral baseline for every page that works
+for any visitor (section 4.3). Phase 1 of its roadmap is a static website, with no intent to reason from. Editors
+also need to choose the homepage's words and the featured gurus and classes. Until `058` the `cms_` tables held the
+design vocabulary only (zones, layouts, blocks, slots, variants, button styles), and nothing said which blocks a
+page shows or what fills them.
+
+**Decision.**
+- Each page the composer builds is a row in `cms_page_template`: a fixed page of the site (linked to
+  `cnt_site_page`), or the template for every page about one kind of subject (every class, every guru).
+- The baseline is a set of `cms_placement` rows: blocks in zones, in order. Each slot is filled from one source
+  (`cms_slot_fill`): the editor's text, a field of the page's subject, a query, a hand-picked list
+  (`cms_slot_pick`), or the recommendation engine.
+- Personalisation is a placement that **replaces** one baseline placement when the visitor matches its conditions
+  (experience, learning states, confidence). A database check stops a baseline placement from having conditions.
+  Personalisation can therefore change what fills a page, never its structure.
+- What may go in each slot is checked by one module, `src/admin/app/fill_rules.py`, shared by the admin and the
+  public site API.
+
+**Consequences.**
+- The composer still reasons from block metadata and intent, but only when choosing between a baseline placement
+  and its replacements.
+- The baseline is seeded in `058`, so a migrated database has a valid page for every fixed page and every subject.
+  The admin will edit it (composer step 5).
+- `fill_rules.py` is the contract for the `config` JSON. A change to it must keep the seeded compositions valid. The
+  test `test_every_seeded_composition_passes_the_fill_rules` checks this.
 
 ---
 
