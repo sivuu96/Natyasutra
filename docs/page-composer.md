@@ -19,7 +19,26 @@ GET /api/compose?path=/classes/adavus
 | `page` | The page of a listing, from 1 to 1000. |
 | any other | A listing filter, named by the listing's facets (for example `category=kathak&cost=free`). An unknown name is ignored. A value that matches nothing gives an empty listing. |
 
-The other endpoints are `GET /api/compose/schema` (the JSON Schema) and `GET /api/health`.
+The other endpoints are `GET /api/compose/schema` (the JSON Schema), `GET /api/sitemap` (below) and
+`GET /api/health`.
+
+## Sitemap
+
+```
+GET /api/sitemap
+→ {"pages": [{"path": "/classes/adavus", "subject": "class", "updated_on": "2026-12-01"}, …]}
+```
+
+Every page a search engine may list, as paths (the website makes them absolute for `sitemap.xml`). It follows
+the composer's own rules, so every path in it composes with `canonical_path` equal to the path:
+
+- fixed pages whose template is active, except `/search`; `subject` is null;
+- live items of every subject whose template is active, at `route_prefix/slug`;
+- live gurus at `/gurus/{id}-{name}`, and active mudra groups.
+
+`updated_on` is the row's last change (`cnt_item.updated_at`, the guru's profile, the fixed page), or null.
+Its JSON Schema is `src/api/contract/sitemap.schema.json` (also `GET /api/sitemap/schema`). It is cached like a
+page without a visit.
 
 ## Which page a path is
 
@@ -134,7 +153,7 @@ page can say "nothing found".
 
 | Request | `Cache-Control` |
 |---|---|
-| Without `visit_id` (and 404s) | `public, max-age=60` (`SITE_API_CACHE_SECONDS`) |
+| Without `visit_id` (and 404s, and the sitemap) | `public, max-age=60` (`SITE_API_CACHE_SECONDS`) |
 | With `visit_id` | `private, no-store` |
 
 ## Additions to the PDF's shape

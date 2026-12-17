@@ -2,6 +2,10 @@
 
 export const SITE_NAME = "NatyaSutra";
 
+/** For pages that have no description of their own (most fixed pages). */
+export const DEFAULT_DESCRIPTION =
+  "Learn Indian classical dance and culture from celebrated gurus, wherever you are.";
+
 export const NAV: { label: string; href: string }[] = [
   { label: "Dance classes", href: "/dance-classes" },
   { label: "Workshops", href: "/workshops" },

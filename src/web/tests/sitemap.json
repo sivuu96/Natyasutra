@@ -1,0 +1,464 @@
+{
+  "pages": [
+    {
+      "path": "/",
+      "subject": null,
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/dance-classes",
+      "subject": null,
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/beyond-dance",
+      "subject": null,
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/workshops",
+      "subject": null,
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/free",
+      "subject": null,
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/music",
+      "subject": null,
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/gurus",
+      "subject": null,
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/shop",
+      "subject": null,
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/latest",
+      "subject": null,
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/about",
+      "subject": null,
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/contact",
+      "subject": null,
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/photo-gallery",
+      "subject": null,
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/video-gallery",
+      "subject": null,
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudras",
+      "subject": null,
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/music/rhythms-of-the-temple",
+      "subject": "album",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/latest/why-adavus-matter",
+      "subject": "article",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/classes/abhinaya-weekend",
+      "subject": "class",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/classes/adavus",
+      "subject": "class",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/classes/margam",
+      "subject": "class",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/classes/tatkar",
+      "subject": "class",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/classes/temples-of-tamil-nadu",
+      "subject": "class",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/collections/complete-margam",
+      "subject": "collection",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/art-forms/bharatanatyam",
+      "subject": "dance_form",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/art-forms/kathak",
+      "subject": "dance_form",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/galleries/december-festival",
+      "subject": "gallery",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/galleries/margam-on-stage",
+      "subject": "gallery",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/alapadma",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/anjali",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/arala",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/ardhachandra",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/ardhapataka",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/avahittha",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/bherunda",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/bhramara",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/chakra",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/chandrakala",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/chatura",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/dola",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/garuda",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/hamsapaksha",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/hamsasya",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/kangula",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/kapittha",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/kapota",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/karkata",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/kartarimukha",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/kartariswastika",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/katakamukha",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/katakavardhana",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/khatva",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/kilaka",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/kurma",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/matsya",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/mayura",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/mrigashirsha",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/mukula",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/mushti",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/nagabandha",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/padmakosha",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/pasha",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/pataka",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/pushpaputa",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/samputa",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/sandamsha",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/sarpashirsha",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/shakata",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/shankha",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/shikhara",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/shivalinga",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/shukatunda",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/simhamukha",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/suchi",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/swastika",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/tamrachuda",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/tripataka",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/trishula",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/utsanga",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudra/varaha",
+      "subject": "mudra",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/pages/our-story",
+      "subject": "page",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/free/first-steps",
+      "subject": "playlist",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/shop/practice-ghungroo",
+      "subject": "product",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/videos/adavus-1",
+      "subject": "video",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/videos/adavus-2",
+      "subject": "video",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/videos/adavus-3",
+      "subject": "video",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/videos/adavus-4",
+      "subject": "video",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/videos/adavus-trailer",
+      "subject": "video",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/videos/alarippu",
+      "subject": "video",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/videos/jatiswaram",
+      "subject": "video",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/gurus/1-leela-samson",
+      "subject": "guru",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/gurus/2-pandit-birju",
+      "subject": "guru",
+      "updated_on": "2026-12-17"
+    },
+    {
+      "path": "/mudras/asamyuta-hasta",
+      "subject": "mudra_group",
+      "updated_on": null
+    },
+    {
+      "path": "/mudras/samyuta-hasta",
+      "subject": "mudra_group",
+      "updated_on": null
+    }
+  ]
+}

@@ -2,6 +2,7 @@
 import "server-only";
 import { cache } from "react";
 import type { ComposeResponse } from "./contract.gen";
+import type { SitemapResponse } from "./sitemap.gen";
 
 export type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -65,4 +66,20 @@ const cachedCompose = cache((url: string) => fetchCompose(url));
 /** The composed page at ``address``. Cached per request by its URL, so the page and its metadata make one call. */
 export function composePage(address: string, searchParams: SearchParams = {}): Promise<ComposeResult> {
   return cachedCompose(composeUrl(address, searchParams));
+}
+
+/** Every page for sitemap.xml (GET /api/sitemap). Kept for ten minutes: new pages appear soon enough. */
+export async function fetchSitemap(): Promise<SitemapResponse> {
+  const url = `${apiBase()}/api/sitemap`;
+  let response: Response;
+  try {
+    response = await fetch(url, { headers: { accept: "application/json" }, next: { revalidate: 600 },
+                                  signal: AbortSignal.timeout(20_000) });
+  } catch (err) {
+    throw new SiteApiError(`The site API could not be reached (${url}): ${String(err)}`);
+  }
+  if (!response.ok) throw new SiteApiError(`The site API answered ${response.status} for ${url}`);
+  const body = (await response.json()) as SitemapResponse;
+  if (!body || !Array.isArray(body.pages)) throw new SiteApiError(`The site API's answer for ${url} is not a sitemap`);
+  return body;
 }

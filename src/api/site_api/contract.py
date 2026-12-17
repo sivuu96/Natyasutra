@@ -1,8 +1,8 @@
-"""The shape of GET /api/compose (docs/page-composer.md), as Pydantic models.
+"""The shape of GET /api/compose and GET /api/sitemap (docs/page-composer.md), as Pydantic models.
 
-These models are the contract between the API and the website. ``compose_schema()`` gives them as a JSON Schema;
-tests/test_contract.py keeps a copy in contract/compose.schema.json, which the website reads to build its Zod
-types, so a change here that the website hasn't seen fails the tests.
+These models are the contract between the API and the website. ``compose_schema()`` and ``sitemap_schema()`` give
+them as JSON Schemas; tests/test_contract.py keeps copies in contract/, which the website reads to build its
+TypeScript types, so a change here that the website hasn't seen fails the tests.
 
 Every object that can sit in a slot has a ``kind``, so the website can tell them apart without guessing.
 """
@@ -196,5 +196,23 @@ class ErrorResponse(_Out):
     detail: str
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# The sitemap (GET /api/sitemap)
+# ---------------------------------------------------------------------------------------------------------------
+
+class SitemapEntry(_Out):
+    path: str                         # as /api/compose takes it; the website makes it absolute
+    subject: str | None = None        # class, guru ...; none for a fixed page
+    updated_on: date | None = None    # last changed, if known (sitemap lastmod)
+
+
+class SitemapResponse(_Out):
+    pages: list[SitemapEntry]
+
+
 def compose_schema() -> dict:
     return ComposeResponse.model_json_schema(mode="serialization")
+
+
+def sitemap_schema() -> dict:
+    return SitemapResponse.model_json_schema(mode="serialization")

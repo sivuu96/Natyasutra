@@ -1,7 +1,8 @@
 # Site API
 
 The public site's read API: `GET /api/compose?path=…` returns a page as zones, blocks and filled slots, for the
-website to render. The contract is `docs/page-composer.md`. Its JSON Schema is `contract/compose.schema.json`.
+website to render, and `GET /api/sitemap` lists every page for the website's `sitemap.xml`. The contract is
+`docs/page-composer.md`. Its JSON Schemas are `contract/compose.schema.json` and `contract/sitemap.schema.json`.
 
 It reads the same MySQL database as the admin and imports the admin's models and fill rules (`src/admin/app`), so
 the package is called `site_api`, not `app`.
@@ -33,6 +34,7 @@ Without a database, `PYTHONPATH=.:../admin:../db python tools/demo_api.py` serve
 - `site_api/composer.py`: path to template, placements, fills, fallbacks, the response.
 - `site_api/content.py`: what is live, the queries, facets and search, and loading everything shown on a page
   in a few queries.
+- `site_api/sitemap.py`: every live page's path, by the composer's rules (`GET /api/sitemap`).
 - `site_api/intent.py`: where the composer learns about the visitor (`NoIntent` for now).
 
 ## Tests
@@ -44,8 +46,8 @@ pytest -q
 ```
 
 They run on SQLite with the real composer seed (`058_page_composer.sql`) loaded through the ORM. When
-`contract.py` changes on purpose, write the schema again with `SITE_API_WRITE_SCHEMA=1 pytest tests/test_contract.py`
-and update `docs/page-composer.md`. CI also composes every page on MySQL 8.4.
+`contract.py` changes on purpose, write the schemas again with `SITE_API_WRITE_SCHEMA=1 pytest tests/test_contract.py`
+and update `docs/page-composer.md`. CI also composes every page, and the sitemap, on MySQL 8.4.
 
 `test_web_fixtures.py` keeps the website's test fixtures (`src/web/tests/fixtures`) equal to what the API sends for
 the demo site. When the output changes on purpose, write them again with

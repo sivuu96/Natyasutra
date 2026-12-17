@@ -1,7 +1,7 @@
 """The response's shape is the contract with the website (docs/page-composer.md).
 
-contract/compose.schema.json is the JSON Schema the website builds its types from. It is committed: when the
-models in site_api/contract.py change, this test fails until the file is written again on purpose, with
+contract/compose.schema.json and contract/sitemap.schema.json are the JSON Schemas the website builds its types
+from. They are committed: when the models in site_api/contract.py change, this test fails until the file is written again on purpose, with
 
     SITE_API_WRITE_SCHEMA=1 pytest tests/test_contract.py
 
@@ -18,26 +18,31 @@ import pytest
 from conftest import NOW, a_class, category, compose, guru, mudras_from_seed, picture, review
 
 from app import models as m
-from site_api.contract import compose_schema
+from site_api.contract import compose_schema, sitemap_schema
 
-SCHEMA_FILE = Path(__file__).parent.parent / "contract" / "compose.schema.json"
+CONTRACT = Path(__file__).parent.parent / "contract"
+SCHEMA_FILE = CONTRACT / "compose.schema.json"
+SCHEMAS = {"compose.schema.json": compose_schema, "sitemap.schema.json": sitemap_schema}
 
 
 def _text(schema: dict) -> str:
     return json.dumps(schema, indent=2, sort_keys=True) + "\n"
 
 
-def test_the_schema_file_matches_the_models():
-    now = _text(compose_schema())
-    if os.environ.get("SITE_API_WRITE_SCHEMA") == "1" or not SCHEMA_FILE.exists():
-        SCHEMA_FILE.write_text(now, encoding="utf-8")
-    assert SCHEMA_FILE.read_text(encoding="utf-8") == now, (
+@pytest.mark.parametrize("name", sorted(SCHEMAS))
+def test_the_schema_file_matches_the_models(name):
+    now = _text(SCHEMAS[name]())
+    file = CONTRACT / name
+    if os.environ.get("SITE_API_WRITE_SCHEMA") == "1" or not file.exists():
+        file.write_text(now, encoding="utf-8")
+    assert file.read_text(encoding="utf-8") == now, (
         "the response models changed: check the change is meant, then write the schema again "
         "(SITE_API_WRITE_SCHEMA=1 pytest tests/test_contract.py) and update docs/page-composer.md")
 
 
 def test_the_api_serves_the_same_schema(client):
     assert client.get("/api/compose/schema").json() == compose_schema()
+    assert client.get("/api/sitemap/schema").json() == sitemap_schema()
 
 
 @pytest.fixture
@@ -84,7 +89,7 @@ def test_every_object_in_a_slot_says_what_it_is(client, site):
 
 def test_unknown_fields_cannot_creep_into_the_response():
     """Every object in the schema is closed, so the website's types stay exact."""
-    schema = compose_schema()
-    for name, definition in schema["$defs"].items():
-        if definition.get("type") == "object":
-            assert definition.get("additionalProperties") is False, name
+    for schema in (compose_schema(), sitemap_schema()):
+        for name, definition in schema["$defs"].items():
+            if definition.get("type") == "object":
+                assert definition.get("additionalProperties") is False, name

@@ -43,3 +43,20 @@ def test_the_website_fixtures_are_what_the_api_sends(client, db, name):
     assert file.read_text(encoding="utf-8") == now, (
         f"the API's {PAGES[name]} changed: if meant, write the fixtures again "
         "(SITE_API_WRITE_FIXTURES=1 pytest tests/test_web_fixtures.py) and run the website's tests")
+
+
+def test_the_website_sitemap_fixture_is_what_the_api_sends(client, db):
+    """tests/sitemap.json (beside the page fixtures, not among them): GET /api/sitemap for the demo site. It lists
+    every demo page above except search results."""
+    build(db)
+    body = client.get("/api/sitemap").json()
+    listed = {p["path"] for p in body["pages"]}
+    assert {path for path in PAGES.values() if "?" not in path} <= listed
+    assert not any(p.startswith("/search") for p in listed)
+    now = json.dumps(body, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
+    file = FIXTURES.parent / "sitemap.json"
+    if os.environ.get("SITE_API_WRITE_FIXTURES") == "1" or not file.exists():
+        file.write_text(now, encoding="utf-8")
+    assert file.read_text(encoding="utf-8") == now, (
+        "the API's sitemap changed: if meant, write it again "
+        "(SITE_API_WRITE_FIXTURES=1 pytest tests/test_web_fixtures.py) and run the website's tests")

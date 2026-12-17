@@ -19,17 +19,28 @@ npm run dev                                                            # http://
 | Setting | Default | |
 |---|---|---|
 | `SITE_API_URL` | `http://127.0.0.1:8100` | The site API. Called from the server only. |
-| `SITE_URL` | `https://www.natyasutra.com` | The site's own address, for canonical and share links |
+| `SITE_URL` | `https://www.natyasutra.com` | The site's own address, for canonical and share links, the sitemap and robots.txt. Read when the server runs. |
 
 ## Code
 
 - `src/app/[[...path]]/page.tsx`: every page. Asks the API, renders `ComposedPage`, sets the `<head>`, gives a
   404 when the API does, and redirects (308) to `page.canonical_path` when the address differs (`/gurus/12`).
+- `src/lib/seo.ts`: what search engines see, as pure functions of the API's answers:
+  - `pageMetadata`: title, description (or the site's), canonical, Open Graph and Twitter cards. Search results
+    and any listing with a query (filters, `page`) are `noindex, follow`, with the canonical on the plain page.
+  - `redirectTarget`: where a page asked for by another address goes. It keeps the query and only follows a
+    same-site path.
+  - `jsonLd`: schema.org data for the home page (Organization), a class (Course), a guru (Person) and an
+    article (Article).
+  - `sitemapEntries` and `robotsFile`, for `src/app/sitemap.ts` (`/sitemap.xml`, from `GET /api/sitemap`) and
+    `src/app/robots.ts` (`/robots.txt`: everything but `/search` and `/cart`). Both are made when asked, as the
+    build has no API.
 - `src/app/layout.tsx`, `src/components/layout/`: the header, nav and footer. The links are in `src/lib/site.ts`.
 - `src/app/globals.css`: the design tokens (colours, fonts, radii, shadows) from the mockup, as Tailwind theme
   variables (`bg-brand-pink`, `text-ink-muted`, `container-site`, `prose-site`).
-- `src/lib/contract.gen.ts`: the response types, **generated** from `src/api/contract/compose.schema.json` with
-  `npm run contract`. Don't edit it. CI fails if it is out of date (`npm run contract:check`).
+- `src/lib/contract.gen.ts` and `src/lib/sitemap.gen.ts`: the response types, **generated** from
+  `src/api/contract/compose.schema.json` and `sitemap.schema.json` with `npm run contract`. Don't edit them. CI
+  fails if they are out of date (`npm run contract:check`).
 - `src/lib/api.ts`: the server-only client (cached 60 s, the query passed on sorted, 404 as "not found").
 - `src/lib/slots.ts`: reading a block's slots by what they hold (`text`, `media`, `cta`, `cards`…), and
   `isVariant`.
@@ -43,11 +54,12 @@ To add a block: make its component in `src/components/blocks/`, add it to `BLOCK
 ## Tests
 
 ```sh
-npm test            # Vitest: blocks rendered from real API responses, and the helpers
+npm test            # Vitest: every page and block rendered from real API responses, SEO, and the helpers
 npm run typecheck
 npm run build
 ```
 
-`tests/fixtures/*.json` are real responses of the API for its demo site, written by
+`tests/fixtures/*.json` (one per page type) and `tests/sitemap.json` are real responses of the API for its demo
+site, written by
 `src/api/tests/test_web_fixtures.py`. When the API's output changes on purpose, write them again there
 (`SITE_API_WRITE_FIXTURES=1 pytest tests/test_web_fixtures.py`) and run these tests.

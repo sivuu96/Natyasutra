@@ -13,9 +13,9 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.publishing import india_now
-from site_api import composer
+from site_api import composer, sitemap
 from site_api.config import get_settings
-from site_api.contract import ComposeResponse, ErrorResponse, compose_schema
+from site_api.contract import ComposeResponse, ErrorResponse, SitemapResponse, compose_schema, sitemap_schema
 from site_api.db import get_db
 from site_api.intent import IntentProvider, NoIntent
 
@@ -71,3 +71,15 @@ def compose(request: Request, response: Response,
 def schema() -> dict:
     """The response's JSON Schema, for the website's types."""
     return compose_schema()
+
+
+@app.get("/api/sitemap", response_model=SitemapResponse)
+def site_map(response: Response, db: Session = Depends(get_db), now: datetime = Depends(get_now)):
+    """Every page a search engine may list: the paths the website's sitemap.xml is made from."""
+    response.headers["Cache-Control"] = f"public, max-age={get_settings().cache_seconds}"
+    return sitemap.build(db, now)
+
+
+@app.get("/api/sitemap/schema")
+def site_map_schema() -> dict:
+    return sitemap_schema()
