@@ -1,0 +1,2 @@
+# The site API runs on the admin's stack and imports its models (src/admin/app), so it needs the same packages.
+-r ../admin/requirements.txt

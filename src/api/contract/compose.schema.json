@@ -1,0 +1,981 @@
+{
+  "$defs": {
+    "Block": {
+      "additionalProperties": false,
+      "properties": {
+        "block_slug": {
+          "title": "Block Slug",
+          "type": "string"
+        },
+        "heading": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Heading"
+        },
+        "layout": {
+          "title": "Layout",
+          "type": "string"
+        },
+        "listing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Listing"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "placement_id": {
+          "title": "Placement Id",
+          "type": "integer"
+        },
+        "slots": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "$ref": "#/$defs/Media"
+              },
+              {
+                "$ref": "#/$defs/Cta"
+              },
+              {
+                "discriminator": {
+                  "mapping": {
+                    "card": "#/$defs/Card",
+                    "gallery_media": "#/$defs/GalleryMedia",
+                    "part": "#/$defs/Part",
+                    "testimonial": "#/$defs/Testimonial"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Card"
+                  },
+                  {
+                    "$ref": "#/$defs/Testimonial"
+                  },
+                  {
+                    "$ref": "#/$defs/Part"
+                  },
+                  {
+                    "$ref": "#/$defs/GalleryMedia"
+                  }
+                ]
+              },
+              {
+                "items": {
+                  "discriminator": {
+                    "mapping": {
+                      "card": "#/$defs/Card",
+                      "gallery_media": "#/$defs/GalleryMedia",
+                      "part": "#/$defs/Part",
+                      "testimonial": "#/$defs/Testimonial"
+                    },
+                    "propertyName": "kind"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/Card"
+                    },
+                    {
+                      "$ref": "#/$defs/Testimonial"
+                    },
+                    {
+                      "$ref": "#/$defs/Part"
+                    },
+                    {
+                      "$ref": "#/$defs/GalleryMedia"
+                    }
+                  ]
+                },
+                "type": "array"
+              }
+            ]
+          },
+          "title": "Slots",
+          "type": "object"
+        },
+        "variant": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Variant"
+        },
+        "variant_config": {
+          "additionalProperties": true,
+          "title": "Variant Config",
+          "type": "object"
+        },
+        "zone": {
+          "title": "Zone",
+          "type": "string"
+        }
+      },
+      "required": [
+        "placement_id",
+        "block_slug",
+        "zone",
+        "layout",
+        "slots"
+      ],
+      "title": "Block",
+      "type": "object"
+    },
+    "Card": {
+      "additionalProperties": false,
+      "description": "Anything that shows as a card: a class, an album, a video, a guru, a dance form, a mudra... ``subject``\nsays which. Only the fields that suit the subject are set.",
+      "properties": {
+        "count": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Count"
+        },
+        "dance_form": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dance Form"
+        },
+        "duration_s": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Duration S"
+        },
+        "format": {
+          "anyOf": [
+            {
+              "enum": [
+                "class",
+                "workshop",
+                "webinar"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Format"
+        },
+        "guru": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Guru"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Id"
+        },
+        "image": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Media"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "kind": {
+          "const": "card",
+          "default": "card",
+          "title": "Kind",
+          "type": "string"
+        },
+        "level": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Level"
+        },
+        "meaning": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Meaning"
+        },
+        "price": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Price"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "published_on": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Published On"
+        },
+        "rating": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Rating"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "starts_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Starts At"
+        },
+        "subject": {
+          "title": "Subject",
+          "type": "string"
+        },
+        "summary": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Summary"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "url": {
+          "title": "Url",
+          "type": "string"
+        },
+        "venue": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Venue"
+        },
+        "video": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Media"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "subject",
+        "id",
+        "title",
+        "url"
+      ],
+      "title": "Card",
+      "type": "object"
+    },
+    "Cta": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "cta",
+          "default": "cta",
+          "title": "Kind",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "style": {
+          "enum": [
+            "ghost",
+            "inline",
+            "primary",
+            "sticky",
+            "floating"
+          ],
+          "title": "Style",
+          "type": "string"
+        },
+        "url": {
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "url",
+        "style"
+      ],
+      "title": "Cta",
+      "type": "object"
+    },
+    "Dimension": {
+      "additionalProperties": false,
+      "properties": {
+        "dimension": {
+          "title": "Dimension",
+          "type": "string"
+        },
+        "probability": {
+          "title": "Probability",
+          "type": "number"
+        },
+        "value": {
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "dimension",
+        "value",
+        "probability"
+      ],
+      "title": "Dimension",
+      "type": "object"
+    },
+    "Facet": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "options": {
+          "items": {
+            "$ref": "#/$defs/FacetOption"
+          },
+          "title": "Options",
+          "type": "array"
+        },
+        "selected": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Selected"
+        }
+      },
+      "required": [
+        "name",
+        "label",
+        "options"
+      ],
+      "title": "Facet",
+      "type": "object"
+    },
+    "FacetOption": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "value",
+        "label"
+      ],
+      "title": "FacetOption",
+      "type": "object"
+    },
+    "GalleryMedia": {
+      "additionalProperties": false,
+      "properties": {
+        "caption": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Caption"
+        },
+        "id": {
+          "title": "Id",
+          "type": "integer"
+        },
+        "kind": {
+          "const": "gallery_media",
+          "default": "gallery_media",
+          "title": "Kind",
+          "type": "string"
+        },
+        "media": {
+          "$ref": "#/$defs/Media"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "media"
+      ],
+      "title": "GalleryMedia",
+      "type": "object"
+    },
+    "Intent": {
+      "additionalProperties": false,
+      "properties": {
+        "is_coherent": {
+          "title": "Is Coherent",
+          "type": "boolean"
+        },
+        "overall_confidence": {
+          "title": "Overall Confidence",
+          "type": "number"
+        },
+        "personalization_depth": {
+          "enum": [
+            "none",
+            "hints",
+            "partial",
+            "full"
+          ],
+          "title": "Personalization Depth",
+          "type": "string"
+        },
+        "top_dimensions": {
+          "items": {
+            "$ref": "#/$defs/Dimension"
+          },
+          "title": "Top Dimensions",
+          "type": "array"
+        }
+      },
+      "required": [
+        "personalization_depth",
+        "overall_confidence",
+        "is_coherent"
+      ],
+      "title": "Intent",
+      "type": "object"
+    },
+    "Listing": {
+      "additionalProperties": false,
+      "properties": {
+        "facets": {
+          "items": {
+            "$ref": "#/$defs/Facet"
+          },
+          "title": "Facets",
+          "type": "array"
+        },
+        "page": {
+          "title": "Page",
+          "type": "integer"
+        },
+        "page_size": {
+          "title": "Page Size",
+          "type": "integer"
+        },
+        "search": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Search"
+        },
+        "slot": {
+          "title": "Slot",
+          "type": "string"
+        },
+        "total": {
+          "title": "Total",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "slot",
+        "total",
+        "page",
+        "page_size"
+      ],
+      "title": "Listing",
+      "type": "object"
+    },
+    "Media": {
+      "additionalProperties": false,
+      "description": "A picture or a hosted video. ``key`` is the stored file's name (the website can ask for a web size of it);\na picture given as a link, and every video, has no key.",
+      "properties": {
+        "alt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Alt"
+        },
+        "key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Key"
+        },
+        "kind": {
+          "const": "media",
+          "default": "media",
+          "title": "Kind",
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "image",
+            "video"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "url": {
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "url"
+      ],
+      "title": "Media",
+      "type": "object"
+    },
+    "PageInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "canonical_path": {
+          "title": "Canonical Path",
+          "type": "string"
+        },
+        "meta_description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Meta Description"
+        },
+        "meta_title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Meta Title"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "share_image": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Media"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "subject": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PageSubject"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "template": {
+          "title": "Template",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "template",
+        "path",
+        "canonical_path",
+        "title"
+      ],
+      "title": "PageInfo",
+      "type": "object"
+    },
+    "PageSubject": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Id"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "type": {
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "title"
+      ],
+      "title": "PageSubject",
+      "type": "object"
+    },
+    "Part": {
+      "additionalProperties": false,
+      "description": "A lesson of a class, a track of an album, or a piece of a collection, in order.",
+      "properties": {
+        "duration_s": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Duration S"
+        },
+        "id": {
+          "title": "Id",
+          "type": "integer"
+        },
+        "is_preview": {
+          "default": false,
+          "title": "Is Preview",
+          "type": "boolean"
+        },
+        "kind": {
+          "const": "part",
+          "default": "part",
+          "title": "Kind",
+          "type": "string"
+        },
+        "position": {
+          "title": "Position",
+          "type": "integer"
+        },
+        "summary": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Summary"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "position",
+        "title"
+      ],
+      "title": "Part",
+      "type": "object"
+    },
+    "Price": {
+      "additionalProperties": false,
+      "properties": {
+        "inr": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Inr"
+        },
+        "is_free": {
+          "title": "Is Free",
+          "type": "boolean"
+        },
+        "usd": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Usd"
+        }
+      },
+      "required": [
+        "is_free"
+      ],
+      "title": "Price",
+      "type": "object"
+    },
+    "Rating": {
+      "additionalProperties": false,
+      "properties": {
+        "average": {
+          "title": "Average",
+          "type": "number"
+        },
+        "count": {
+          "title": "Count",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "average",
+        "count"
+      ],
+      "title": "Rating",
+      "type": "object"
+    },
+    "Testimonial": {
+      "additionalProperties": false,
+      "description": "An approved review, shown as a testimonial or a student story.",
+      "properties": {
+        "about": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "About"
+        },
+        "about_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "About Url"
+        },
+        "author": {
+          "title": "Author",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "integer"
+        },
+        "kind": {
+          "const": "testimonial",
+          "default": "testimonial",
+          "title": "Kind",
+          "type": "string"
+        },
+        "rating": {
+          "title": "Rating",
+          "type": "integer"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "written_on": {
+          "format": "date",
+          "title": "Written On",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "rating",
+        "text",
+        "author",
+        "written_on"
+      ],
+      "title": "Testimonial",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "blocks": {
+      "items": {
+        "$ref": "#/$defs/Block"
+      },
+      "title": "Blocks",
+      "type": "array"
+    },
+    "intent": {
+      "$ref": "#/$defs/Intent"
+    },
+    "page": {
+      "$ref": "#/$defs/PageInfo"
+    }
+  },
+  "required": [
+    "page",
+    "intent",
+    "blocks"
+  ],
+  "title": "ComposeResponse",
+  "type": "object"
+}

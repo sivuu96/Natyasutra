@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   admin-tests:
-    name: Admin and db unit tests
+    name: Admin, db and site API unit tests
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -25,9 +25,12 @@ jobs:
         with:
           python-version: "3.12"   # Ubuntu 24.04's python3, as on the EC2 instance
           cache: pip
-          cache-dependency-path: src/admin/requirements*.txt
-      - run: pip install -r admin/requirements-dev.txt
+          cache-dependency-path: src/*/requirements*.txt
+      - run: pip install -r admin/requirements-dev.txt -r api/requirements-dev.txt
       - run: pytest admin/tests db/tests -q
+      - name: Site API tests (and the contract's JSON Schema is up to date)
+        working-directory: src/api
+        run: pytest -q
 
   admin-mysql:
     name: Admin on real MySQL 8.4
@@ -135,6 +138,28 @@ jobs:
           if grep -q Traceback "$RUNNER_TEMP/app.log"; then
             cat "$RUNNER_TEMP/app.log"; exit 1
           fi
+
+      # The site API's queries run on SQLite in its tests; here they run on MySQL, as the read-only app user.
+      - name: The site API composes every page on MySQL
+        working-directory: src/api
+        run: |
+          mysql -h 127.0.0.1 -u root natyasutra -e "UPDATE cnt_item SET status = 'published', deleted_at = NULL
+            WHERE slug = 'ci-class'; UPDATE cnt_item SET status = 'published' WHERE kind = 'mudra'"
+          SITE_API_DATABASE_URL="$APP_URL" PYTHONPATH=.:../admin python - <<'PY'
+          from fastapi.testclient import TestClient
+          from site_api.main import app
+          client = TestClient(app, raise_server_exceptions=True)
+          pages = [("/", {}), ("/dance-classes", {}), ("/dance-classes", {"category": "x", "cost": "free", "page": 2}),
+                   ("/search", {"q": "ci%_class"}), ("/mudras/asamyuta-hasta", {}), ("/mudra/pataka", {}),
+                   ("/classes/ci-class", {})]
+          pages += [(p, {}) for p in ("/beyond-dance", "/workshops", "/free", "/music", "/gurus", "/shop", "/latest",
+                                      "/photo-gallery", "/video-gallery", "/mudras", "/about", "/contact")]
+          for path, params in pages:
+              r = client.get("/api/compose", params={"path": path, **params})
+              assert r.status_code == 200, (path, r.status_code, r.text[:300])
+              print(path, params, [b["block_slug"] for b in r.json()["blocks"]])
+          assert client.get("/api/compose", params={"path": "/classes/no-such"}).status_code == 404
+          PY
 
   ec2-config:
     name: EC2 deployment files

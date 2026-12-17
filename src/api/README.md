@@ -1,0 +1,45 @@
+# Site API
+
+The public site's read API: `GET /api/compose?path=…` returns a page as zones, blocks and filled slots, for the
+website to render. The contract is `docs/page-composer.md`. Its JSON Schema is `contract/compose.schema.json`.
+
+It reads the same MySQL database as the admin and imports the admin's models and fill rules (`src/admin/app`), so
+the package is called `site_api`, not `app`.
+
+## Run
+
+```sh
+cd src/api
+pip install -r requirements.txt
+SITE_API_DATABASE_URL='mysql+pymysql://natya_app:…@127.0.0.1:3306/natyasutra?charset=utf8mb4' \
+  PYTHONPATH=.:../admin uvicorn site_api.main:app --port 8100
+```
+
+Open `http://127.0.0.1:8100/api/docs`. The API only reads, so it can use a user with `SELECT` alone.
+
+| Setting | Default | |
+|---|---|---|
+| `SITE_API_DATABASE_URL` | a local MySQL `natyasutra` | SQLAlchemy URL |
+| `SITE_API_MEDIA_BASE_URL` | `https://media.natyasutra.com` | Where stored pictures are served from |
+| `SITE_API_CORS_ORIGINS` | `[]` | JSON list of website origins allowed to call the API from a browser |
+| `SITE_API_CACHE_SECONDS` | `60` | `max-age` of pages without a visit |
+
+## Code
+
+- `site_api/contract.py`: the response models (the contract).
+- `site_api/composer.py`: path to template, placements, fills, fallbacks, the response.
+- `site_api/content.py`: what is live, the queries, facets and search, and loading everything shown on a page
+  in a few queries.
+- `site_api/intent.py`: where the composer learns about the visitor (`NoIntent` for now).
+
+## Tests
+
+```sh
+cd src/api
+pip install -r requirements-dev.txt
+pytest -q
+```
+
+They run on SQLite with the real composer seed (`058_page_composer.sql`) loaded through the ORM. When
+`contract.py` changes on purpose, write the schema again with `SITE_API_WRITE_SCHEMA=1 pytest tests/test_contract.py`
+and update `docs/page-composer.md`. CI also composes every page on MySQL 8.4.
