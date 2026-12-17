@@ -135,7 +135,11 @@
         "block_slug",
         "zone",
         "layout",
-        "slots"
+        "variant",
+        "variant_config",
+        "heading",
+        "slots",
+        "listing"
       ],
       "title": "Block",
       "type": "object"
@@ -358,10 +362,26 @@
         }
       },
       "required": [
+        "kind",
         "subject",
         "id",
         "title",
-        "url"
+        "url",
+        "image",
+        "summary",
+        "guru",
+        "dance_form",
+        "level",
+        "format",
+        "starts_at",
+        "venue",
+        "price",
+        "rating",
+        "meaning",
+        "video",
+        "duration_s",
+        "published_on",
+        "count"
       ],
       "title": "Card",
       "type": "object"
@@ -396,6 +416,7 @@
         }
       },
       "required": [
+        "kind",
         "label",
         "url",
         "style"
@@ -461,7 +482,8 @@
       "required": [
         "name",
         "label",
-        "options"
+        "options",
+        "selected"
       ],
       "title": "Facet",
       "type": "object"
@@ -519,8 +541,10 @@
         }
       },
       "required": [
+        "kind",
         "id",
         "title",
+        "caption",
         "media"
       ],
       "title": "GalleryMedia",
@@ -558,7 +582,8 @@
       "required": [
         "personalization_depth",
         "overall_confidence",
-        "is_coherent"
+        "is_coherent",
+        "top_dimensions"
       ],
       "title": "Intent",
       "type": "object"
@@ -606,7 +631,9 @@
         "slot",
         "total",
         "page",
-        "page_size"
+        "page_size",
+        "facets",
+        "search"
       ],
       "title": "Listing",
       "type": "object"
@@ -659,8 +686,11 @@
         }
       },
       "required": [
+        "kind",
         "type",
-        "url"
+        "url",
+        "key",
+        "alt"
       ],
       "title": "Media",
       "type": "object"
@@ -735,7 +765,11 @@
         "template",
         "path",
         "canonical_path",
-        "title"
+        "title",
+        "meta_title",
+        "meta_description",
+        "share_image",
+        "subject"
       ],
       "title": "PageInfo",
       "type": "object"
@@ -824,9 +858,13 @@
         }
       },
       "required": [
+        "kind",
         "id",
         "position",
-        "title"
+        "title",
+        "summary",
+        "duration_s",
+        "is_preview"
       ],
       "title": "Part",
       "type": "object"
@@ -864,7 +902,9 @@
         }
       },
       "required": [
-        "is_free"
+        "is_free",
+        "inr",
+        "usd"
       ],
       "title": "Price",
       "type": "object"
@@ -945,10 +985,13 @@
         }
       },
       "required": [
+        "kind",
         "id",
         "rating",
         "text",
         "author",
+        "about",
+        "about_url",
         "written_on"
       ],
       "title": "Testimonial",

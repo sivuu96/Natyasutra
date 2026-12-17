@@ -18,7 +18,9 @@ CtaStyle = Literal["ghost", "inline", "primary", "sticky", "floating"]
 
 
 class _Out(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    # Every field is always sent (null when empty), so the schema marks them all required: the website's types
+    # can then rely on ``kind`` and the other fields being there.
+    model_config = ConfigDict(extra="forbid", json_schema_serialization_defaults_required=True)
 
 
 # ---------------------------------------------------------------------------------------------------------------

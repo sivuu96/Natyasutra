@@ -1,0 +1,58 @@
+@import "tailwindcss";
+
+/* Design tokens, from the mockup (studio/mockup/appnatyasutra: tailwind-config.js and pages.css).
+   Components use these names only (bg-brand-pink, text-ink...), never raw colours. */
+@theme {
+  --color-brand-pink: #e91e63;
+  --color-brand-pink-light: #f06292;
+  --color-brand-pink-dark: #c2185b;
+  --color-brand-pink-soft: #fce4ec;
+  --color-brand-purple: #2d0b2a;
+  --color-brand-purple-light: #4a148c;
+  --color-brand-purple-dark: #1a0518;
+  --color-brand-gold: #f59e0b;
+  --color-brand-gold-text: #ba7901;   /* gold that is readable on white */
+  --color-brand-cream: #fdfbf7;
+  --color-soft: #fbf8f4;              /* the mockup's --page-soft section background */
+  --color-line: #ece7f2;              /* borders */
+  --color-ink: #23162f;               /* body text */
+  --color-ink-muted: #6b6475;
+
+  --font-sans: var(--font-jakarta), "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-inter), "Inter", ui-sans-serif, system-ui, sans-serif;
+
+  --radius-card: 1rem;
+  --radius-button: 0.75rem;
+  --shadow-card: 0 15px 40px rgba(0, 0, 0, 0.02);
+  --shadow-card-hover: 0 30px 70px rgba(45, 11, 42, 0.08);
+  --shadow-pink: 0 12px 24px rgba(233, 30, 99, 0.25);
+
+  --spacing-nav: 4.5rem;
+  --container-site: 1440px;
+}
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body { @apply bg-white font-sans text-ink antialiased; }
+  h1, h2, h3, h4 { @apply font-display text-brand-purple; }
+  a { @apply transition-colors; }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-brand-pink; }
+}
+
+@utility container-site {
+  @apply mx-auto w-full max-w-(--container-site) px-4 md:px-8;
+}
+
+/* Rich text from the admin's editor (already cleaned there and again in RichText). */
+@utility prose-site {
+  @apply text-ink leading-relaxed;
+  & p { @apply my-4; }
+  & h2 { @apply mt-8 mb-3 text-2xl font-semibold; }
+  & h3 { @apply mt-6 mb-2 text-xl font-semibold; }
+  & ul { @apply my-4 list-disc pl-6; }
+  & ol { @apply my-4 list-decimal pl-6; }
+  & li { @apply my-1; }
+  & a { @apply text-brand-pink underline underline-offset-2 hover:text-brand-pink-dark; }
+  & blockquote { @apply my-6 border-l-4 border-brand-pink pl-4 italic text-ink-muted; }
+  & img { @apply my-6 rounded-(--radius-card); }
+}
