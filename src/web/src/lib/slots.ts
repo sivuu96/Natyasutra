@@ -40,3 +40,12 @@ export const card = (block: Block, slot: string): Card | undefined => cards(bloc
 export function title(block: Block, slot = "title"): string | undefined {
   return block.heading?.trim() || text(block, slot);
 }
+
+/** Whether the block is shown in a variant. A variant's code is the block's slug and its name
+ * (class_grid_carousel), and its config may say the same ({"layout": "carousel"}, {"compact": true}), so a block
+ * just asks for "carousel". */
+export function isVariant(block: Block, name: string): boolean {
+  const config = block.variant_config;
+  return block.variant === name || block.variant === `${block.block_slug}_${name}`
+    || config[name] === true || config.layout === name;
+}

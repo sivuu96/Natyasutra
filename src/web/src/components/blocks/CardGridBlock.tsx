@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/Button";
 import { CardGrid, CardRow } from "@/components/ui/CardView";
 import { Section } from "@/components/ui/Section";
-import { cards, cta, title } from "@/lib/slots";
+import { cards, cta, isVariant, title } from "@/lib/slots";
 import type { BlockProps } from "./types";
 
 /** class_grid and dance_form_explorer: cards in a grid (or a sideways row with the carousel variant), with a
@@ -14,7 +14,7 @@ export function CardGridBlock({ block }: BlockProps) {
   const id = `b${block.placement_id}`;
   return (
     <Section title={heading} id={id}>
-      {block.variant === "carousel" ? <CardRow cards={items} /> : <CardGrid cards={items} />}
+      {isVariant(block, "carousel") ? <CardRow cards={items} /> : <CardGrid cards={items} />}
       {viewAll && <div className="mt-8 text-center"><Button cta={viewAll} /></div>}
     </Section>
   );

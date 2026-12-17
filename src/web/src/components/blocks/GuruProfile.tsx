@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/Button";
 import { Picture } from "@/components/ui/Picture";
 import { RichText } from "@/components/ui/RichText";
-import { cta, media, text } from "@/lib/slots";
+import { cta, isVariant, media, text } from "@/lib/slots";
 import type { BlockProps } from "./types";
 
 /** guru_profile: who teaches. The full variant (the guru's own page) has a large photo and the biography; the
@@ -14,7 +14,7 @@ export function GuruProfile({ block }: BlockProps) {
   const bio = text(block, "bio_short");
   const link = cta(block, "classes_link");
   const heading = block.heading?.trim();
-  if (block.variant === "compact") {
+  if (isVariant(block, "compact")) {
     return (
       <section className="container-site py-10">
         {heading && <h2 className="mb-5 text-2xl font-bold">{heading}</h2>}

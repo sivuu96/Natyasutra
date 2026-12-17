@@ -1,0 +1,299 @@
+{
+  "blocks": [
+    {
+      "block_slug": "hero",
+      "heading": null,
+      "layout": "hero",
+      "listing": null,
+      "placement_id": 12,
+      "slots": {
+        "cta_primary": {
+          "kind": "cta",
+          "label": "Browse below",
+          "style": "ghost",
+          "url": "#listing"
+        },
+        "headline": "Dance classes",
+        "media": {
+          "alt": null,
+          "key": "site/defaults/hero.webp",
+          "kind": "media",
+          "type": "image",
+          "url": "https://media.test/site/defaults/hero.webp"
+        },
+        "subheadline": "Classes in every classical form, from your first lesson to the stage."
+      },
+      "variant": null,
+      "variant_config": {},
+      "zone": "orientation"
+    },
+    {
+      "block_slug": "listing",
+      "heading": null,
+      "layout": "card_grid",
+      "listing": {
+        "facets": [
+          {
+            "label": "Category",
+            "name": "category",
+            "options": [
+              {
+                "label": "Bharatanatyam",
+                "value": "bharatanatyam"
+              },
+              {
+                "label": "Kathak",
+                "value": "kathak"
+              }
+            ],
+            "selected": null
+          },
+          {
+            "label": "Programme",
+            "name": "level",
+            "options": [
+              {
+                "label": "Beginner",
+                "value": "beginner"
+              }
+            ],
+            "selected": null
+          },
+          {
+            "label": "Guru",
+            "name": "contributor",
+            "options": [
+              {
+                "label": "Leela Samson",
+                "value": "1"
+              },
+              {
+                "label": "Pandit Birju",
+                "value": "2"
+              }
+            ],
+            "selected": null
+          },
+          {
+            "label": "Price",
+            "name": "cost",
+            "options": [
+              {
+                "label": "Free",
+                "value": "free"
+              },
+              {
+                "label": "Paid",
+                "value": "paid"
+              }
+            ],
+            "selected": null
+          }
+        ],
+        "page": 1,
+        "page_size": 24,
+        "search": null,
+        "slot": "results",
+        "total": 3
+      },
+      "placement_id": 13,
+      "slots": {
+        "results": [
+          {
+            "count": null,
+            "dance_form": "Bharatanatyam",
+            "duration_s": null,
+            "format": "class",
+            "guru": "Leela Samson",
+            "id": 3,
+            "image": {
+              "alt": "Adavus",
+              "key": "uploads/2026/12/adavus-cover.webp",
+              "kind": "media",
+              "type": "image",
+              "url": "https://media.test/uploads/2026/12/adavus-cover.webp"
+            },
+            "kind": "card",
+            "level": "Beginner",
+            "meaning": null,
+            "price": {
+              "inr": 2499.0,
+              "is_free": false,
+              "usd": null
+            },
+            "published_on": null,
+            "rating": {
+              "average": 4.5,
+              "count": 2
+            },
+            "starts_at": null,
+            "subject": "class",
+            "summary": "The foundation of Bharatanatyam, one adavu at a time.",
+            "title": "Adavus",
+            "url": "/classes/adavus",
+            "venue": null,
+            "video": null
+          },
+          {
+            "count": null,
+            "dance_form": "Bharatanatyam",
+            "duration_s": null,
+            "format": "class",
+            "guru": "Leela Samson",
+            "id": 11,
+            "image": {
+              "alt": "Margam",
+              "key": "uploads/2026/12/margam-cover.webp",
+              "kind": "media",
+              "type": "image",
+              "url": "https://media.test/uploads/2026/12/margam-cover.webp"
+            },
+            "kind": "card",
+            "level": null,
+            "meaning": null,
+            "price": {
+              "inr": 4999.0,
+              "is_free": false,
+              "usd": null
+            },
+            "published_on": null,
+            "rating": null,
+            "starts_at": null,
+            "subject": "class",
+            "summary": "Learn margam",
+            "title": "Margam",
+            "url": "/classes/margam",
+            "venue": null,
+            "video": null
+          },
+          {
+            "count": null,
+            "dance_form": "Kathak",
+            "duration_s": null,
+            "format": "class",
+            "guru": "Pandit Birju",
+            "id": 13,
+            "image": {
+              "alt": "Tatkar",
+              "key": "uploads/2026/12/tatkar-cover.webp",
+              "kind": "media",
+              "type": "image",
+              "url": "https://media.test/uploads/2026/12/tatkar-cover.webp"
+            },
+            "kind": "card",
+            "level": null,
+            "meaning": null,
+            "price": {
+              "inr": null,
+              "is_free": true,
+              "usd": null
+            },
+            "published_on": null,
+            "rating": {
+              "average": 5.0,
+              "count": 1
+            },
+            "starts_at": null,
+            "subject": "class",
+            "summary": "Learn tatkar",
+            "title": "Tatkar",
+            "url": "/classes/tatkar",
+            "venue": null,
+            "video": null
+          }
+        ],
+        "title": "Dance classes"
+      },
+      "variant": null,
+      "variant_config": {},
+      "zone": "exploration"
+    },
+    {
+      "block_slug": "testimonial",
+      "heading": null,
+      "layout": "testimonial",
+      "listing": null,
+      "placement_id": 14,
+      "slots": {
+        "items": [
+          {
+            "about": "Tatkar",
+            "about_url": "/classes/tatkar",
+            "author": "Asha R.",
+            "id": 3,
+            "kind": "testimonial",
+            "rating": 5,
+            "text": "My feet have never worked this hard. Wonderful.",
+            "written_on": "2026-12-17"
+          },
+          {
+            "about": "Adavus",
+            "about_url": "/classes/adavus",
+            "author": "Asha R.",
+            "id": 1,
+            "kind": "testimonial",
+            "rating": 5,
+            "text": "She explains every step, and the counting finally makes sense.",
+            "written_on": "2026-12-17"
+          },
+          {
+            "about": "Adavus",
+            "about_url": "/classes/adavus",
+            "author": "Asha R.",
+            "id": 2,
+            "kind": "testimonial",
+            "rating": 4,
+            "text": "Clear lessons. I would like more on araimandi.",
+            "written_on": "2026-12-17"
+          }
+        ],
+        "title": "Stories from our students"
+      },
+      "variant": null,
+      "variant_config": {},
+      "zone": "proof"
+    },
+    {
+      "block_slug": "cta_banner",
+      "heading": null,
+      "layout": "cta",
+      "listing": null,
+      "placement_id": 15,
+      "slots": {
+        "cta": {
+          "kind": "cta",
+          "label": "Explore classes",
+          "style": "primary",
+          "url": "/dance-classes"
+        },
+        "cta_secondary": {
+          "kind": "cta",
+          "label": "Join now",
+          "style": "inline",
+          "url": "/sign-up"
+        },
+        "headline": "Begin your dance journey today",
+        "subheadline": "Join students from more than 70 countries learning from celebrated gurus."
+      },
+      "variant": null,
+      "variant_config": {},
+      "zone": "decision"
+    }
+  ],
+  "intent": {
+    "is_coherent": true,
+    "overall_confidence": 0.0,
+    "personalization_depth": "none",
+    "top_dimensions": []
+  },
+  "page": {
+    "canonical_path": "/dance-classes",
+    "meta_description": null,
+    "meta_title": "Dance classes",
+    "path": "/dance-classes",
+    "share_image": null,
+    "subject": null,
+    "template": "dance_classes",
+    "title": "Dance classes"
+  }
+}

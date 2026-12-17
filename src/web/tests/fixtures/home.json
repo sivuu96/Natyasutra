@@ -1,0 +1,658 @@
+{
+  "blocks": [
+    {
+      "block_slug": "hero",
+      "heading": null,
+      "layout": "hero",
+      "listing": null,
+      "placement_id": 1,
+      "slots": {
+        "cta_primary": {
+          "kind": "cta",
+          "label": "Explore classes",
+          "style": "primary",
+          "url": "/dance-classes"
+        },
+        "cta_secondary": {
+          "kind": "cta",
+          "label": "Watch a free lesson",
+          "style": "ghost",
+          "url": "/free"
+        },
+        "headline": "Discover the beauty of Indian classical dance",
+        "media": {
+          "alt": null,
+          "key": "site/defaults/hero.webp",
+          "kind": "media",
+          "type": "image",
+          "url": "https://media.test/site/defaults/hero.webp"
+        },
+        "subheadline": "Learn from celebrated gurus, wherever you are in the world."
+      },
+      "variant": null,
+      "variant_config": {},
+      "zone": "orientation"
+    },
+    {
+      "block_slug": "story",
+      "heading": null,
+      "layout": "story",
+      "listing": null,
+      "placement_id": 2,
+      "slots": {
+        "body_text": "NatyaSutra is the e-learning platform for Indian classical dance and culture. Learn from celebrated masters and join a global community of students across more than 70 countries.",
+        "headline": "The living tradition of Indian classical dance"
+      },
+      "variant": null,
+      "variant_config": {},
+      "zone": "context"
+    },
+    {
+      "block_slug": "dance_form_explorer",
+      "heading": null,
+      "layout": "card_grid",
+      "listing": null,
+      "placement_id": 3,
+      "slots": {
+        "items": [
+          {
+            "count": null,
+            "dance_form": null,
+            "duration_s": null,
+            "format": null,
+            "guru": null,
+            "id": 1,
+            "image": null,
+            "kind": "card",
+            "level": null,
+            "meaning": null,
+            "price": null,
+            "published_on": null,
+            "rating": null,
+            "starts_at": null,
+            "subject": "dance_form",
+            "summary": "All about Bharatanatyam",
+            "title": "Bharatanatyam",
+            "url": "/art-forms/bharatanatyam",
+            "venue": null,
+            "video": null
+          },
+          {
+            "count": null,
+            "dance_form": null,
+            "duration_s": null,
+            "format": null,
+            "guru": null,
+            "id": 2,
+            "image": null,
+            "kind": "card",
+            "level": null,
+            "meaning": null,
+            "price": null,
+            "published_on": null,
+            "rating": null,
+            "starts_at": null,
+            "subject": "dance_form",
+            "summary": "All about Kathak",
+            "title": "Kathak",
+            "url": "/art-forms/kathak",
+            "venue": null,
+            "video": null
+          }
+        ],
+        "title": "Explore dance forms"
+      },
+      "variant": null,
+      "variant_config": {},
+      "zone": "exploration"
+    },
+    {
+      "block_slug": "class_grid",
+      "heading": null,
+      "layout": "card_grid",
+      "listing": null,
+      "placement_id": 4,
+      "slots": {
+        "items": [
+          {
+            "count": null,
+            "dance_form": "Bharatanatyam",
+            "duration_s": null,
+            "format": null,
+            "guru": null,
+            "id": 1,
+            "image": {
+              "alt": "Leela Samson",
+              "key": "uploads/2026/12/1.webp",
+              "kind": "media",
+              "type": "image",
+              "url": "https://media.test/uploads/2026/12/1.webp"
+            },
+            "kind": "card",
+            "level": null,
+            "meaning": null,
+            "price": null,
+            "published_on": null,
+            "rating": null,
+            "starts_at": null,
+            "subject": "guru",
+            "summary": "Leela Samson teaches.",
+            "title": "Leela Samson",
+            "url": "/gurus/1-leela-samson",
+            "venue": null,
+            "video": null
+          },
+          {
+            "count": null,
+            "dance_form": "Kathak",
+            "duration_s": null,
+            "format": null,
+            "guru": null,
+            "id": 2,
+            "image": {
+              "alt": "Pandit Birju",
+              "key": "uploads/2026/12/2.webp",
+              "kind": "media",
+              "type": "image",
+              "url": "https://media.test/uploads/2026/12/2.webp"
+            },
+            "kind": "card",
+            "level": null,
+            "meaning": null,
+            "price": null,
+            "published_on": null,
+            "rating": null,
+            "starts_at": null,
+            "subject": "guru",
+            "summary": "Pandit Birju teaches.",
+            "title": "Pandit Birju",
+            "url": "/gurus/2-pandit-birju",
+            "venue": null,
+            "video": null
+          }
+        ],
+        "title": "Learn from the best",
+        "view_all": {
+          "kind": "cta",
+          "label": "All gurus",
+          "style": "ghost",
+          "url": "/gurus"
+        }
+      },
+      "variant": "class_grid_carousel",
+      "variant_config": {
+        "layout": "carousel"
+      },
+      "zone": "exploration"
+    },
+    {
+      "block_slug": "class_grid",
+      "heading": null,
+      "layout": "card_grid",
+      "listing": null,
+      "placement_id": 5,
+      "slots": {
+        "items": [
+          {
+            "count": null,
+            "dance_form": "Bharatanatyam",
+            "duration_s": null,
+            "format": "class",
+            "guru": "Leela Samson",
+            "id": 3,
+            "image": {
+              "alt": "Adavus",
+              "key": "uploads/2026/12/adavus-cover.webp",
+              "kind": "media",
+              "type": "image",
+              "url": "https://media.test/uploads/2026/12/adavus-cover.webp"
+            },
+            "kind": "card",
+            "level": "Beginner",
+            "meaning": null,
+            "price": {
+              "inr": 2499.0,
+              "is_free": false,
+              "usd": null
+            },
+            "published_on": null,
+            "rating": {
+              "average": 4.5,
+              "count": 2
+            },
+            "starts_at": null,
+            "subject": "class",
+            "summary": "The foundation of Bharatanatyam, one adavu at a time.",
+            "title": "Adavus",
+            "url": "/classes/adavus",
+            "venue": null,
+            "video": null
+          },
+          {
+            "count": null,
+            "dance_form": "Bharatanatyam",
+            "duration_s": null,
+            "format": "class",
+            "guru": "Leela Samson",
+            "id": 11,
+            "image": {
+              "alt": "Margam",
+              "key": "uploads/2026/12/margam-cover.webp",
+              "kind": "media",
+              "type": "image",
+              "url": "https://media.test/uploads/2026/12/margam-cover.webp"
+            },
+            "kind": "card",
+            "level": null,
+            "meaning": null,
+            "price": {
+              "inr": 4999.0,
+              "is_free": false,
+              "usd": null
+            },
+            "published_on": null,
+            "rating": null,
+            "starts_at": null,
+            "subject": "class",
+            "summary": "Learn margam",
+            "title": "Margam",
+            "url": "/classes/margam",
+            "venue": null,
+            "video": null
+          },
+          {
+            "count": null,
+            "dance_form": "Kathak",
+            "duration_s": null,
+            "format": "class",
+            "guru": "Pandit Birju",
+            "id": 13,
+            "image": {
+              "alt": "Tatkar",
+              "key": "uploads/2026/12/tatkar-cover.webp",
+              "kind": "media",
+              "type": "image",
+              "url": "https://media.test/uploads/2026/12/tatkar-cover.webp"
+            },
+            "kind": "card",
+            "level": null,
+            "meaning": null,
+            "price": {
+              "inr": null,
+              "is_free": true,
+              "usd": null
+            },
+            "published_on": null,
+            "rating": {
+              "average": 5.0,
+              "count": 1
+            },
+            "starts_at": null,
+            "subject": "class",
+            "summary": "Learn tatkar",
+            "title": "Tatkar",
+            "url": "/classes/tatkar",
+            "venue": null,
+            "video": null
+          }
+        ],
+        "title": "Featured dance classes",
+        "view_all": {
+          "kind": "cta",
+          "label": "All classes",
+          "style": "ghost",
+          "url": "/dance-classes"
+        }
+      },
+      "variant": null,
+      "variant_config": {},
+      "zone": "exploration"
+    },
+    {
+      "block_slug": "recommendation",
+      "heading": null,
+      "layout": "carousel",
+      "listing": null,
+      "placement_id": 6,
+      "slots": {
+        "items": [
+          {
+            "count": null,
+            "dance_form": "Bharatanatyam",
+            "duration_s": null,
+            "format": "class",
+            "guru": "Leela Samson",
+            "id": 3,
+            "image": {
+              "alt": "Adavus",
+              "key": "uploads/2026/12/adavus-cover.webp",
+              "kind": "media",
+              "type": "image",
+              "url": "https://media.test/uploads/2026/12/adavus-cover.webp"
+            },
+            "kind": "card",
+            "level": "Beginner",
+            "meaning": null,
+            "price": {
+              "inr": 2499.0,
+              "is_free": false,
+              "usd": null
+            },
+            "published_on": null,
+            "rating": {
+              "average": 4.5,
+              "count": 2
+            },
+            "starts_at": null,
+            "subject": "class",
+            "summary": "The foundation of Bharatanatyam, one adavu at a time.",
+            "title": "Adavus",
+            "url": "/classes/adavus",
+            "venue": null,
+            "video": null
+          },
+          {
+            "count": null,
+            "dance_form": "Bharatanatyam",
+            "duration_s": null,
+            "format": "class",
+            "guru": "Leela Samson",
+            "id": 11,
+            "image": {
+              "alt": "Margam",
+              "key": "uploads/2026/12/margam-cover.webp",
+              "kind": "media",
+              "type": "image",
+              "url": "https://media.test/uploads/2026/12/margam-cover.webp"
+            },
+            "kind": "card",
+            "level": null,
+            "meaning": null,
+            "price": {
+              "inr": 4999.0,
+              "is_free": false,
+              "usd": null
+            },
+            "published_on": null,
+            "rating": null,
+            "starts_at": null,
+            "subject": "class",
+            "summary": "Learn margam",
+            "title": "Margam",
+            "url": "/classes/margam",
+            "venue": null,
+            "video": null
+          },
+          {
+            "count": null,
+            "dance_form": "Kathak",
+            "duration_s": null,
+            "format": "class",
+            "guru": "Pandit Birju",
+            "id": 13,
+            "image": {
+              "alt": "Tatkar",
+              "key": "uploads/2026/12/tatkar-cover.webp",
+              "kind": "media",
+              "type": "image",
+              "url": "https://media.test/uploads/2026/12/tatkar-cover.webp"
+            },
+            "kind": "card",
+            "level": null,
+            "meaning": null,
+            "price": {
+              "inr": null,
+              "is_free": true,
+              "usd": null
+            },
+            "published_on": null,
+            "rating": {
+              "average": 5.0,
+              "count": 1
+            },
+            "starts_at": null,
+            "subject": "class",
+            "summary": "Learn tatkar",
+            "title": "Tatkar",
+            "url": "/classes/tatkar",
+            "venue": null,
+            "video": null
+          },
+          {
+            "count": null,
+            "dance_form": "Kathak",
+            "duration_s": null,
+            "format": "workshop",
+            "guru": "Pandit Birju",
+            "id": 15,
+            "image": {
+              "alt": "Abhinaya Weekend",
+              "key": "uploads/2026/12/abhinaya-weekend-cover.webp",
+              "kind": "media",
+              "type": "image",
+              "url": "https://media.test/uploads/2026/12/abhinaya-weekend-cover.webp"
+            },
+            "kind": "card",
+            "level": null,
+            "meaning": null,
+            "price": {
+              "inr": 1500.0,
+              "is_free": false,
+              "usd": null
+            },
+            "published_on": null,
+            "rating": null,
+            "starts_at": "2027-01-09T18:30:00",
+            "subject": "class",
+            "summary": "Learn abhinaya-weekend",
+            "title": "Abhinaya Weekend",
+            "url": "/classes/abhinaya-weekend",
+            "venue": null,
+            "video": null
+          }
+        ],
+        "title": "Where to begin"
+      },
+      "variant": null,
+      "variant_config": {},
+      "zone": "guidance"
+    },
+    {
+      "block_slug": "testimonial",
+      "heading": null,
+      "layout": "testimonial",
+      "listing": null,
+      "placement_id": 7,
+      "slots": {
+        "items": [
+          {
+            "about": "Tatkar",
+            "about_url": "/classes/tatkar",
+            "author": "Asha R.",
+            "id": 3,
+            "kind": "testimonial",
+            "rating": 5,
+            "text": "My feet have never worked this hard. Wonderful.",
+            "written_on": "2026-12-17"
+          },
+          {
+            "about": "Adavus",
+            "about_url": "/classes/adavus",
+            "author": "Asha R.",
+            "id": 1,
+            "kind": "testimonial",
+            "rating": 5,
+            "text": "She explains every step, and the counting finally makes sense.",
+            "written_on": "2026-12-17"
+          },
+          {
+            "about": "Adavus",
+            "about_url": "/classes/adavus",
+            "author": "Asha R.",
+            "id": 2,
+            "kind": "testimonial",
+            "rating": 4,
+            "text": "Clear lessons. I would like more on araimandi.",
+            "written_on": "2026-12-17"
+          }
+        ],
+        "title": "Stories from our students"
+      },
+      "variant": null,
+      "variant_config": {},
+      "zone": "proof"
+    },
+    {
+      "block_slug": "cta_banner",
+      "heading": null,
+      "layout": "cta",
+      "listing": null,
+      "placement_id": 8,
+      "slots": {
+        "cta": {
+          "kind": "cta",
+          "label": "Explore classes",
+          "style": "primary",
+          "url": "/dance-classes"
+        },
+        "cta_secondary": {
+          "kind": "cta",
+          "label": "Join now",
+          "style": "inline",
+          "url": "/sign-up"
+        },
+        "headline": "Begin your dance journey today",
+        "subheadline": "Join students from more than 70 countries learning from celebrated gurus."
+      },
+      "variant": null,
+      "variant_config": {},
+      "zone": "decision"
+    },
+    {
+      "block_slug": "event_feature",
+      "heading": null,
+      "layout": "hero",
+      "listing": null,
+      "placement_id": 9,
+      "slots": {
+        "cta": {
+          "kind": "cta",
+          "label": "See workshops",
+          "style": "inline",
+          "url": "/workshops"
+        },
+        "event": {
+          "count": null,
+          "dance_form": "Kathak",
+          "duration_s": null,
+          "format": "workshop",
+          "guru": "Pandit Birju",
+          "id": 15,
+          "image": {
+            "alt": "Abhinaya Weekend",
+            "key": "uploads/2026/12/abhinaya-weekend-cover.webp",
+            "kind": "media",
+            "type": "image",
+            "url": "https://media.test/uploads/2026/12/abhinaya-weekend-cover.webp"
+          },
+          "kind": "card",
+          "level": null,
+          "meaning": null,
+          "price": {
+            "inr": 1500.0,
+            "is_free": false,
+            "usd": null
+          },
+          "published_on": null,
+          "rating": null,
+          "starts_at": "2027-01-09T18:30:00",
+          "subject": "class",
+          "summary": "Learn abhinaya-weekend",
+          "title": "Abhinaya Weekend",
+          "url": "/classes/abhinaya-weekend",
+          "venue": null,
+          "video": null
+        },
+        "eyebrow": "Live with our gurus",
+        "headline": "Upcoming workshops and masterclasses",
+        "media": {
+          "alt": null,
+          "key": "site/defaults/hero.webp",
+          "kind": "media",
+          "type": "image",
+          "url": "https://media.test/site/defaults/hero.webp"
+        }
+      },
+      "variant": null,
+      "variant_config": {},
+      "zone": "continuation"
+    },
+    {
+      "block_slug": "class_grid",
+      "heading": null,
+      "layout": "card_grid",
+      "listing": null,
+      "placement_id": 10,
+      "slots": {
+        "items": [
+          {
+            "count": null,
+            "dance_form": null,
+            "duration_s": null,
+            "format": null,
+            "guru": null,
+            "id": 10,
+            "image": null,
+            "kind": "card",
+            "level": null,
+            "meaning": null,
+            "price": null,
+            "published_on": null,
+            "rating": null,
+            "starts_at": null,
+            "subject": "video",
+            "summary": null,
+            "title": "Adavus trailer",
+            "url": "/videos/adavus-trailer",
+            "venue": null,
+            "video": {
+              "alt": "Adavus trailer",
+              "key": null,
+              "kind": "media",
+              "type": "video",
+              "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+            }
+          }
+        ],
+        "title": "Performances from our archives",
+        "view_all": {
+          "kind": "cta",
+          "label": "Video gallery",
+          "style": "ghost",
+          "url": "/video-gallery"
+        }
+      },
+      "variant": "class_grid_carousel",
+      "variant_config": {
+        "layout": "carousel"
+      },
+      "zone": "continuation"
+    }
+  ],
+  "intent": {
+    "is_coherent": true,
+    "overall_confidence": 0.0,
+    "personalization_depth": "none",
+    "top_dimensions": []
+  },
+  "page": {
+    "canonical_path": "/",
+    "meta_description": null,
+    "meta_title": "Home",
+    "path": "/",
+    "share_image": null,
+    "subject": null,
+    "template": "home",
+    "title": "Home"
+  }
+}
