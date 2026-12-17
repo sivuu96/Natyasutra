@@ -1,0 +1,110 @@
+{
+  "blocks": [
+    {
+      "block_slug": "hero",
+      "heading": null,
+      "layout": "hero",
+      "listing": null,
+      "placement_id": 52,
+      "slots": {
+        "cta_primary": {
+          "kind": "cta",
+          "label": "Meet our gurus",
+          "style": "ghost",
+          "url": "/gurus"
+        },
+        "headline": "About NatyaSutra",
+        "media": {
+          "alt": null,
+          "key": "site/defaults/hero.webp",
+          "kind": "media",
+          "type": "image",
+          "url": "https://media.test/site/defaults/hero.webp"
+        },
+        "subheadline": "The e-learning platform for Indian classical dance and culture."
+      },
+      "variant": null,
+      "variant_config": {},
+      "zone": "orientation"
+    },
+    {
+      "block_slug": "story",
+      "heading": null,
+      "layout": "story",
+      "listing": null,
+      "placement_id": 53,
+      "slots": {
+        "body_text": "NatyaSutra brings the guru and the student together online. Learn from celebrated masters and join a global community of students across more than 70 countries.",
+        "headline": "A digital gurukul"
+      },
+      "variant": null,
+      "variant_config": {},
+      "zone": "context"
+    },
+    {
+      "block_slug": "student_story",
+      "heading": null,
+      "layout": "story",
+      "listing": null,
+      "placement_id": 54,
+      "slots": {
+        "story": {
+          "about": "Tatkar",
+          "about_url": "/classes/tatkar",
+          "author": "Asha R.",
+          "id": 3,
+          "kind": "testimonial",
+          "rating": 5,
+          "text": "My feet have never worked this hard. Wonderful.",
+          "written_on": "2026-12-17"
+        },
+        "title": "A student's story"
+      },
+      "variant": null,
+      "variant_config": {},
+      "zone": "proof"
+    },
+    {
+      "block_slug": "cta_banner",
+      "heading": null,
+      "layout": "cta",
+      "listing": null,
+      "placement_id": 55,
+      "slots": {
+        "cta": {
+          "kind": "cta",
+          "label": "Explore classes",
+          "style": "primary",
+          "url": "/dance-classes"
+        },
+        "cta_secondary": {
+          "kind": "cta",
+          "label": "Join now",
+          "style": "inline",
+          "url": "/sign-up"
+        },
+        "headline": "Begin your dance journey today",
+        "subheadline": "Join students from more than 70 countries learning from celebrated gurus."
+      },
+      "variant": null,
+      "variant_config": {},
+      "zone": "decision"
+    }
+  ],
+  "intent": {
+    "is_coherent": true,
+    "overall_confidence": 0.0,
+    "personalization_depth": "none",
+    "top_dimensions": []
+  },
+  "page": {
+    "canonical_path": "/about",
+    "meta_description": null,
+    "meta_title": "About us",
+    "path": "/about",
+    "share_image": null,
+    "subject": null,
+    "template": "about",
+    "title": "About us"
+  }
+}

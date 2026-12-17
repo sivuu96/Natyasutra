@@ -1,0 +1,134 @@
+{
+  "blocks": [
+    {
+      "block_slug": "hero",
+      "heading": null,
+      "layout": "hero",
+      "listing": null,
+      "placement_id": 34,
+      "slots": {
+        "cta_primary": {
+          "kind": "cta",
+          "label": "Browse below",
+          "style": "ghost",
+          "url": "#listing"
+        },
+        "headline": "Shop",
+        "media": {
+          "alt": null,
+          "key": "site/defaults/hero.webp",
+          "kind": "media",
+          "type": "image",
+          "url": "https://media.test/site/defaults/hero.webp"
+        },
+        "subheadline": "Costumes, books and music for your practice."
+      },
+      "variant": null,
+      "variant_config": {},
+      "zone": "orientation"
+    },
+    {
+      "block_slug": "listing",
+      "heading": null,
+      "layout": "card_grid",
+      "listing": {
+        "facets": [
+          {
+            "label": "Category",
+            "name": "category",
+            "options": [],
+            "selected": null
+          }
+        ],
+        "page": 1,
+        "page_size": 24,
+        "search": null,
+        "slot": "results",
+        "total": 1
+      },
+      "placement_id": 35,
+      "slots": {
+        "results": [
+          {
+            "count": null,
+            "dance_form": null,
+            "duration_s": null,
+            "format": null,
+            "guru": null,
+            "id": 38,
+            "image": {
+              "alt": "Practice ghungroo",
+              "key": "uploads/2026/12/practice-ghungroo-cover.webp",
+              "kind": "media",
+              "type": "image",
+              "url": "https://media.test/uploads/2026/12/practice-ghungroo-cover.webp"
+            },
+            "kind": "card",
+            "level": null,
+            "meaning": null,
+            "price": {
+              "inr": 1200.0,
+              "is_free": false,
+              "usd": null
+            },
+            "published_on": null,
+            "rating": null,
+            "starts_at": null,
+            "subject": "product",
+            "summary": "Brass bells on a cotton pad.",
+            "title": "Practice ghungroo",
+            "url": "/shop/practice-ghungroo",
+            "venue": null,
+            "video": null
+          }
+        ],
+        "title": "Shop"
+      },
+      "variant": null,
+      "variant_config": {},
+      "zone": "exploration"
+    },
+    {
+      "block_slug": "cta_banner",
+      "heading": null,
+      "layout": "cta",
+      "listing": null,
+      "placement_id": 36,
+      "slots": {
+        "cta": {
+          "kind": "cta",
+          "label": "Explore classes",
+          "style": "primary",
+          "url": "/dance-classes"
+        },
+        "cta_secondary": {
+          "kind": "cta",
+          "label": "Join now",
+          "style": "inline",
+          "url": "/sign-up"
+        },
+        "headline": "Begin your dance journey today",
+        "subheadline": "Join students from more than 70 countries learning from celebrated gurus."
+      },
+      "variant": null,
+      "variant_config": {},
+      "zone": "decision"
+    }
+  ],
+  "intent": {
+    "is_coherent": true,
+    "overall_confidence": 0.0,
+    "personalization_depth": "none",
+    "top_dimensions": []
+  },
+  "page": {
+    "canonical_path": "/shop",
+    "meta_description": null,
+    "meta_title": "Shop",
+    "path": "/shop",
+    "share_image": null,
+    "subject": null,
+    "template": "shop",
+    "title": "Shop"
+  }
+}

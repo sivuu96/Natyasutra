@@ -28,9 +28,12 @@ function GuruCard({ card }: { card: Card }) {
   );
 }
 
-/** Anything shown as a card. The fields set depend on the subject (contract: Card). */
-export function CardView({ card }: { card: Card }) {
-  if (card.subject === "guru") return <GuruCard card={card} />;
+const onlyGurus = (cards: Card[]) => cards.length > 0 && cards.every((c) => c.subject === "guru");
+
+/** Anything shown as a card. The fields set depend on the subject (contract: Card). A guru is a round portrait
+ * among other gurus, and an ordinary card among other things (search results). */
+export function CardView({ card, portrait = card.subject === "guru" }: { card: Card; portrait?: boolean }) {
+  if (portrait) return <GuruCard card={card} />;
   const cost = price(card.price);
   const meta = [card.dance_form, card.level].filter(Boolean).join(" · ");
   const when = dateTime(card.starts_at);
@@ -70,22 +73,23 @@ export function CardView({ card }: { card: Card }) {
 }
 
 export function CardGrid({ cards, columns = 3 }: { cards: Card[]; columns?: 3 | 4 }) {
-  const guru = cards.every((c) => c.subject === "guru");
+  const guru = onlyGurus(cards);
   const cols = guru ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-6"
     : columns === 4 ? "sm:grid-cols-2 lg:grid-cols-4" : "sm:grid-cols-2 lg:grid-cols-3";
   return (
     <ul className={`grid gap-6 ${cols}`}>
-      {cards.map((c) => <li key={`${c.subject}-${c.id}`}><CardView card={c} /></li>)}
+      {cards.map((c) => <li key={`${c.subject}-${c.id}`}><CardView card={c} portrait={guru} /></li>)}
     </ul>
   );
 }
 
 /** Cards in a row that scrolls sideways (the carousel layout). Plain CSS scroll snapping: no script needed. */
 export function CardRow({ cards }: { cards: Card[] }) {
+  const guru = onlyGurus(cards);
   return (
     <ul className="-mx-4 flex snap-x snap-mandatory gap-6 overflow-x-auto px-4 pb-4 [scrollbar-width:thin]">
       {cards.map((c) => (
-        <li key={`${c.subject}-${c.id}`} className="w-72 shrink-0 snap-start md:w-80"><CardView card={c} /></li>
+        <li key={`${c.subject}-${c.id}`} className={`${guru ? "w-44 md:w-48" : "w-72 md:w-80"} shrink-0 snap-start`}><CardView card={c} portrait={guru} /></li>
       ))}
     </ul>
   );

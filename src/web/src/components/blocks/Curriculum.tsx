@@ -3,14 +3,19 @@ import { duration } from "@/lib/format";
 import { parts, title } from "@/lib/slots";
 import type { BlockProps } from "./types";
 
+const NOUNS: Record<string, [string, string]> = {
+  class: ["lesson", "lessons"], album: ["track", "tracks"], collection: ["class", "classes"],
+};
+
 /** curriculum: the class's lessons in order, with their length, and which can be watched free. */
-export function Curriculum({ block }: BlockProps) {
+export function Curriculum({ block, page }: BlockProps) {
   const items = [...parts(block, "parts")].sort((a, b) => a.position - b.position);
   if (items.length === 0) return null;
   const total = items.reduce((s, p) => s + (p.duration_s ?? 0), 0);
+  const [one, many] = NOUNS[page.template] ?? ["part", "parts"];
   return (
-    <Section title={title(block) ?? "Curriculum"} id={`b${block.placement_id}`}
-      intro={`${items.length} ${items.length === 1 ? "lesson" : "lessons"}${total ? ` · ${duration(total)}` : ""}`}>
+    <Section title={title(block) ?? "Contents"} id={`b${block.placement_id}`}
+      intro={`${items.length} ${items.length === 1 ? one : many}${total ? ` · ${duration(total)}` : ""}`}>
       <ol className="divide-y divide-line overflow-hidden rounded-(--radius-card) border border-line bg-white">
         {items.map((p, i) => (
           <li key={p.id} className="flex gap-4 p-5">

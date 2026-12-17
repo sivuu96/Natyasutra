@@ -1,0 +1,90 @@
+{
+  "blocks": [
+    {
+      "block_slug": "hero",
+      "heading": null,
+      "layout": "hero",
+      "listing": null,
+      "placement_id": 117,
+      "slots": {
+        "cta_primary": {
+          "kind": "cta",
+          "label": "Read",
+          "style": "ghost",
+          "url": "#text"
+        },
+        "headline": "Our story",
+        "media": {
+          "alt": null,
+          "key": "site/defaults/hero.webp",
+          "kind": "media",
+          "type": "image",
+          "url": "https://media.test/site/defaults/hero.webp"
+        },
+        "subheadline": "How NatyaSutra began."
+      },
+      "variant": null,
+      "variant_config": {},
+      "zone": "orientation"
+    },
+    {
+      "block_slug": "rich_text",
+      "heading": null,
+      "layout": "story",
+      "listing": null,
+      "placement_id": 118,
+      "slots": {
+        "body": "<p>NatyaSutra began in a Chennai studio in 2012.</p>"
+      },
+      "variant": null,
+      "variant_config": {},
+      "zone": "context"
+    },
+    {
+      "block_slug": "cta_banner",
+      "heading": null,
+      "layout": "cta",
+      "listing": null,
+      "placement_id": 120,
+      "slots": {
+        "cta": {
+          "kind": "cta",
+          "label": "Explore classes",
+          "style": "primary",
+          "url": "/dance-classes"
+        },
+        "cta_secondary": {
+          "kind": "cta",
+          "label": "Join now",
+          "style": "inline",
+          "url": "/sign-up"
+        },
+        "headline": "Begin your dance journey today",
+        "subheadline": "Join students from more than 70 countries learning from celebrated gurus."
+      },
+      "variant": null,
+      "variant_config": {},
+      "zone": "decision"
+    }
+  ],
+  "intent": {
+    "is_coherent": true,
+    "overall_confidence": 0.0,
+    "personalization_depth": "none",
+    "top_dimensions": []
+  },
+  "page": {
+    "canonical_path": "/pages/our-story",
+    "meta_description": "How NatyaSutra began.",
+    "meta_title": "Our story",
+    "path": "/pages/our-story",
+    "share_image": null,
+    "subject": {
+      "id": 40,
+      "title": "Our story",
+      "type": "page"
+    },
+    "template": "page",
+    "title": "Our story"
+  }
+}

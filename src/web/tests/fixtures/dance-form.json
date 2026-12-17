@@ -1,0 +1,276 @@
+{
+  "blocks": [
+    {
+      "block_slug": "hero",
+      "heading": null,
+      "layout": "hero",
+      "listing": null,
+      "placement_id": 77,
+      "slots": {
+        "cta_primary": {
+          "kind": "cta",
+          "label": "See the classes",
+          "style": "primary",
+          "url": "#classes"
+        },
+        "headline": "Bharatanatyam",
+        "media": {
+          "alt": null,
+          "key": "site/defaults/hero.webp",
+          "kind": "media",
+          "type": "image",
+          "url": "https://media.test/site/defaults/hero.webp"
+        },
+        "subheadline": "All about Bharatanatyam"
+      },
+      "variant": null,
+      "variant_config": {},
+      "zone": "orientation"
+    },
+    {
+      "block_slug": "class_grid",
+      "heading": null,
+      "layout": "card_grid",
+      "listing": null,
+      "placement_id": 79,
+      "slots": {
+        "items": [
+          {
+            "count": null,
+            "dance_form": "Bharatanatyam",
+            "duration_s": null,
+            "format": "class",
+            "guru": "Leela Samson",
+            "id": 3,
+            "image": {
+              "alt": "Adavus",
+              "key": "uploads/2026/12/adavus-cover.webp",
+              "kind": "media",
+              "type": "image",
+              "url": "https://media.test/uploads/2026/12/adavus-cover.webp"
+            },
+            "kind": "card",
+            "level": "Beginner",
+            "meaning": null,
+            "price": {
+              "inr": 2499.0,
+              "is_free": false,
+              "usd": null
+            },
+            "published_on": null,
+            "rating": {
+              "average": 4.5,
+              "count": 2
+            },
+            "starts_at": null,
+            "subject": "class",
+            "summary": "The foundation of Bharatanatyam, one adavu at a time.",
+            "title": "Adavus",
+            "url": "/classes/adavus",
+            "venue": null,
+            "video": null
+          },
+          {
+            "count": null,
+            "dance_form": "Bharatanatyam",
+            "duration_s": null,
+            "format": "class",
+            "guru": "Leela Samson",
+            "id": 11,
+            "image": {
+              "alt": "Margam",
+              "key": "uploads/2026/12/margam-cover.webp",
+              "kind": "media",
+              "type": "image",
+              "url": "https://media.test/uploads/2026/12/margam-cover.webp"
+            },
+            "kind": "card",
+            "level": null,
+            "meaning": null,
+            "price": {
+              "inr": 4999.0,
+              "is_free": false,
+              "usd": null
+            },
+            "published_on": null,
+            "rating": null,
+            "starts_at": null,
+            "subject": "class",
+            "summary": "Learn margam",
+            "title": "Margam",
+            "url": "/classes/margam",
+            "venue": null,
+            "video": null
+          }
+        ],
+        "title": "Classes"
+      },
+      "variant": null,
+      "variant_config": {},
+      "zone": "exploration"
+    },
+    {
+      "block_slug": "class_grid",
+      "heading": null,
+      "layout": "card_grid",
+      "listing": null,
+      "placement_id": 80,
+      "slots": {
+        "items": [
+          {
+            "count": null,
+            "dance_form": "Bharatanatyam",
+            "duration_s": null,
+            "format": null,
+            "guru": null,
+            "id": 1,
+            "image": {
+              "alt": "Leela Samson",
+              "key": "uploads/2026/12/1.webp",
+              "kind": "media",
+              "type": "image",
+              "url": "https://media.test/uploads/2026/12/1.webp"
+            },
+            "kind": "card",
+            "level": null,
+            "meaning": null,
+            "price": null,
+            "published_on": null,
+            "rating": null,
+            "starts_at": null,
+            "subject": "guru",
+            "summary": "Leela Samson teaches.",
+            "title": "Leela Samson",
+            "url": "/gurus/1-leela-samson",
+            "venue": null,
+            "video": null
+          }
+        ],
+        "title": "Gurus"
+      },
+      "variant": "class_grid_carousel",
+      "variant_config": {
+        "layout": "carousel"
+      },
+      "zone": "exploration"
+    },
+    {
+      "block_slug": "testimonial",
+      "heading": null,
+      "layout": "testimonial",
+      "listing": null,
+      "placement_id": 81,
+      "slots": {
+        "items": [
+          {
+            "about": "Adavus",
+            "about_url": "/classes/adavus",
+            "author": "Asha R.",
+            "id": 1,
+            "kind": "testimonial",
+            "rating": 5,
+            "text": "She explains every step, and the counting finally makes sense.",
+            "written_on": "2026-12-17"
+          },
+          {
+            "about": "Adavus",
+            "about_url": "/classes/adavus",
+            "author": "Asha R.",
+            "id": 2,
+            "kind": "testimonial",
+            "rating": 4,
+            "text": "Clear lessons. I would like more on araimandi.",
+            "written_on": "2026-12-17"
+          }
+        ],
+        "title": "What students say"
+      },
+      "variant": null,
+      "variant_config": {},
+      "zone": "proof"
+    },
+    {
+      "block_slug": "cta_banner",
+      "heading": null,
+      "layout": "cta",
+      "listing": null,
+      "placement_id": 82,
+      "slots": {
+        "cta": {
+          "kind": "cta",
+          "label": "Explore classes",
+          "style": "primary",
+          "url": "/dance-classes"
+        },
+        "cta_secondary": {
+          "kind": "cta",
+          "label": "Join now",
+          "style": "inline",
+          "url": "/sign-up"
+        },
+        "headline": "Begin your dance journey today",
+        "subheadline": "Join students from more than 70 countries learning from celebrated gurus."
+      },
+      "variant": null,
+      "variant_config": {},
+      "zone": "decision"
+    },
+    {
+      "block_slug": "dance_form_explorer",
+      "heading": null,
+      "layout": "card_grid",
+      "listing": null,
+      "placement_id": 83,
+      "slots": {
+        "items": [
+          {
+            "count": null,
+            "dance_form": null,
+            "duration_s": null,
+            "format": null,
+            "guru": null,
+            "id": 2,
+            "image": null,
+            "kind": "card",
+            "level": null,
+            "meaning": null,
+            "price": null,
+            "published_on": null,
+            "rating": null,
+            "starts_at": null,
+            "subject": "dance_form",
+            "summary": "All about Kathak",
+            "title": "Kathak",
+            "url": "/art-forms/kathak",
+            "venue": null,
+            "video": null
+          }
+        ],
+        "title": "Other dance forms"
+      },
+      "variant": null,
+      "variant_config": {},
+      "zone": "continuation"
+    }
+  ],
+  "intent": {
+    "is_coherent": true,
+    "overall_confidence": 0.0,
+    "personalization_depth": "none",
+    "top_dimensions": []
+  },
+  "page": {
+    "canonical_path": "/art-forms/bharatanatyam",
+    "meta_description": "All about Bharatanatyam",
+    "meta_title": "Bharatanatyam",
+    "path": "/art-forms/bharatanatyam",
+    "share_image": null,
+    "subject": {
+      "id": 1,
+      "title": "Bharatanatyam",
+      "type": "dance_form"
+    },
+    "template": "dance_form",
+    "title": "Bharatanatyam"
+  }
+}

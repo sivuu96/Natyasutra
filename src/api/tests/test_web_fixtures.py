@@ -15,13 +15,27 @@ from conftest import compose
 from demo_site import build
 
 FIXTURES = Path(__file__).resolve().parents[2] / "web" / "tests" / "fixtures"
-PAGES = {"home": "/", "class": "/classes/adavus", "dance-classes": "/dance-classes"}
+PAGES = {
+    # fixed pages
+    "home": "/", "dance-classes": "/dance-classes", "beyond-dance": "/beyond-dance", "workshops": "/workshops",
+    "free": "/free", "music": "/music", "gurus": "/gurus", "shop": "/shop", "latest": "/latest",
+    "photo-gallery": "/photo-gallery", "video-gallery": "/video-gallery", "search": "/search?q=adavu",
+    "mudras": "/mudras", "about": "/about", "contact": "/contact",
+    # subject pages
+    "class": "/classes/adavus", "guru": "/gurus/1-leela-samson", "dance-form": "/art-forms/bharatanatyam",
+    "video": "/videos/alarippu", "playlist": "/free/first-steps", "album": "/music/rhythms-of-the-temple",
+    "collection": "/collections/complete-margam", "gallery": "/galleries/december-festival",
+    "article": "/latest/why-adavus-matter", "product": "/shop/practice-ghungroo", "page": "/pages/our-story",
+    "mudra": "/mudra/pataka", "mudra-group": "/mudras/asamyuta-hasta",
+}
 
 
 @pytest.mark.parametrize("name", PAGES)
 def test_the_website_fixtures_are_what_the_api_sends(client, db, name):
     build(db)
-    now = json.dumps(compose(client, PAGES[name]), indent=2, ensure_ascii=False, sort_keys=True) + "\n"
+    path, _, query = PAGES[name].partition("?")
+    params = dict(p.split("=", 1) for p in query.split("&")) if query else {}
+    now = json.dumps(compose(client, path, **params), indent=2, ensure_ascii=False, sort_keys=True) + "\n"
     file = FIXTURES / f"{name}.json"
     if os.environ.get("SITE_API_WRITE_FIXTURES") == "1" or not file.exists():
         file.parent.mkdir(parents=True, exist_ok=True)

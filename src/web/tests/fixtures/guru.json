@@ -1,0 +1,477 @@
+{
+  "blocks": [
+    {
+      "block_slug": "hero",
+      "heading": null,
+      "layout": "hero",
+      "listing": null,
+      "placement_id": 69,
+      "slots": {
+        "cta_primary": {
+          "kind": "cta",
+          "label": "Classes with Leela Samson",
+          "style": "inline",
+          "url": "/dance-classes?contributor=1"
+        },
+        "headline": "Leela Samson",
+        "media": {
+          "alt": null,
+          "key": "site/defaults/hero.webp",
+          "kind": "media",
+          "type": "image",
+          "url": "https://media.test/site/defaults/hero.webp"
+        },
+        "subheadline": "Bharatanatyam"
+      },
+      "variant": null,
+      "variant_config": {},
+      "zone": "orientation"
+    },
+    {
+      "block_slug": "guru_profile",
+      "heading": null,
+      "layout": "story",
+      "listing": null,
+      "placement_id": 70,
+      "slots": {
+        "bio_short": "Leela Samson teaches.",
+        "classes_link": {
+          "kind": "cta",
+          "label": "Classes with Leela Samson",
+          "style": "inline",
+          "url": "/dance-classes?contributor=1"
+        },
+        "dance_form": "Bharatanatyam",
+        "name": "Leela Samson",
+        "photo": {
+          "alt": "Leela Samson",
+          "key": "uploads/2026/12/1.webp",
+          "kind": "media",
+          "type": "image",
+          "url": "https://media.test/uploads/2026/12/1.webp"
+        }
+      },
+      "variant": "guru_profile_full",
+      "variant_config": {},
+      "zone": "context"
+    },
+    {
+      "block_slug": "class_grid",
+      "heading": null,
+      "layout": "card_grid",
+      "listing": null,
+      "placement_id": 71,
+      "slots": {
+        "items": [
+          {
+            "count": null,
+            "dance_form": "Bharatanatyam",
+            "duration_s": null,
+            "format": "class",
+            "guru": "Leela Samson",
+            "id": 3,
+            "image": {
+              "alt": "Adavus",
+              "key": "uploads/2026/12/adavus-cover.webp",
+              "kind": "media",
+              "type": "image",
+              "url": "https://media.test/uploads/2026/12/adavus-cover.webp"
+            },
+            "kind": "card",
+            "level": "Beginner",
+            "meaning": null,
+            "price": {
+              "inr": 2499.0,
+              "is_free": false,
+              "usd": null
+            },
+            "published_on": null,
+            "rating": {
+              "average": 4.5,
+              "count": 2
+            },
+            "starts_at": null,
+            "subject": "class",
+            "summary": "The foundation of Bharatanatyam, one adavu at a time.",
+            "title": "Adavus",
+            "url": "/classes/adavus",
+            "venue": null,
+            "video": null
+          },
+          {
+            "count": null,
+            "dance_form": "Bharatanatyam",
+            "duration_s": null,
+            "format": "class",
+            "guru": "Leela Samson",
+            "id": 11,
+            "image": {
+              "alt": "Margam",
+              "key": "uploads/2026/12/margam-cover.webp",
+              "kind": "media",
+              "type": "image",
+              "url": "https://media.test/uploads/2026/12/margam-cover.webp"
+            },
+            "kind": "card",
+            "level": null,
+            "meaning": null,
+            "price": {
+              "inr": 4999.0,
+              "is_free": false,
+              "usd": null
+            },
+            "published_on": null,
+            "rating": null,
+            "starts_at": null,
+            "subject": "class",
+            "summary": "Learn margam",
+            "title": "Margam",
+            "url": "/classes/margam",
+            "venue": null,
+            "video": null
+          },
+          {
+            "count": null,
+            "dance_form": "Temple arts",
+            "duration_s": null,
+            "format": "class",
+            "guru": "Leela Samson",
+            "id": 17,
+            "image": {
+              "alt": "Temples Of Tamil Nadu",
+              "key": "uploads/2026/12/temples-of-tamil-nadu-cover.webp",
+              "kind": "media",
+              "type": "image",
+              "url": "https://media.test/uploads/2026/12/temples-of-tamil-nadu-cover.webp"
+            },
+            "kind": "card",
+            "level": null,
+            "meaning": null,
+            "price": {
+              "inr": 999.0,
+              "is_free": false,
+              "usd": null
+            },
+            "published_on": null,
+            "rating": null,
+            "starts_at": null,
+            "subject": "class",
+            "summary": "Learn temples-of-tamil-nadu",
+            "title": "Temples Of Tamil Nadu",
+            "url": "/classes/temples-of-tamil-nadu",
+            "venue": null,
+            "video": null
+          }
+        ],
+        "title": "Classes"
+      },
+      "variant": null,
+      "variant_config": {},
+      "zone": "exploration"
+    },
+    {
+      "block_slug": "class_grid",
+      "heading": null,
+      "layout": "card_grid",
+      "listing": null,
+      "placement_id": 72,
+      "slots": {
+        "items": [
+          {
+            "count": null,
+            "dance_form": "Bharatanatyam",
+            "duration_s": 610,
+            "format": null,
+            "guru": "Leela Samson",
+            "id": 20,
+            "image": null,
+            "kind": "card",
+            "level": null,
+            "meaning": null,
+            "price": null,
+            "published_on": null,
+            "rating": null,
+            "starts_at": null,
+            "subject": "video",
+            "summary": "Jatiswaram, filmed for NatyaSutra.",
+            "title": "Jatiswaram",
+            "url": "/videos/jatiswaram",
+            "venue": null,
+            "video": {
+              "alt": "Jatiswaram",
+              "key": null,
+              "kind": "media",
+              "type": "video",
+              "url": "https://www.youtube.com/watch?v=ScMzIvxBSi4"
+            }
+          },
+          {
+            "count": null,
+            "dance_form": "Bharatanatyam",
+            "duration_s": 420,
+            "format": null,
+            "guru": "Leela Samson",
+            "id": 19,
+            "image": null,
+            "kind": "card",
+            "level": null,
+            "meaning": null,
+            "price": null,
+            "published_on": null,
+            "rating": null,
+            "starts_at": null,
+            "subject": "video",
+            "summary": "Alarippu, filmed for NatyaSutra.",
+            "title": "Alarippu",
+            "url": "/videos/alarippu",
+            "venue": null,
+            "video": {
+              "alt": "Alarippu",
+              "key": null,
+              "kind": "media",
+              "type": "video",
+              "url": "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
+            }
+          }
+        ],
+        "title": "Media"
+      },
+      "variant": "class_grid_carousel",
+      "variant_config": {
+        "layout": "carousel"
+      },
+      "zone": "exploration"
+    },
+    {
+      "block_slug": "recommendation",
+      "heading": null,
+      "layout": "carousel",
+      "listing": null,
+      "placement_id": 73,
+      "slots": {
+        "items": [
+          {
+            "count": null,
+            "dance_form": "Bharatanatyam",
+            "duration_s": null,
+            "format": "class",
+            "guru": "Leela Samson",
+            "id": 3,
+            "image": {
+              "alt": "Adavus",
+              "key": "uploads/2026/12/adavus-cover.webp",
+              "kind": "media",
+              "type": "image",
+              "url": "https://media.test/uploads/2026/12/adavus-cover.webp"
+            },
+            "kind": "card",
+            "level": "Beginner",
+            "meaning": null,
+            "price": {
+              "inr": 2499.0,
+              "is_free": false,
+              "usd": null
+            },
+            "published_on": null,
+            "rating": {
+              "average": 4.5,
+              "count": 2
+            },
+            "starts_at": null,
+            "subject": "class",
+            "summary": "The foundation of Bharatanatyam, one adavu at a time.",
+            "title": "Adavus",
+            "url": "/classes/adavus",
+            "venue": null,
+            "video": null
+          },
+          {
+            "count": null,
+            "dance_form": "Bharatanatyam",
+            "duration_s": null,
+            "format": "class",
+            "guru": "Leela Samson",
+            "id": 11,
+            "image": {
+              "alt": "Margam",
+              "key": "uploads/2026/12/margam-cover.webp",
+              "kind": "media",
+              "type": "image",
+              "url": "https://media.test/uploads/2026/12/margam-cover.webp"
+            },
+            "kind": "card",
+            "level": null,
+            "meaning": null,
+            "price": {
+              "inr": 4999.0,
+              "is_free": false,
+              "usd": null
+            },
+            "published_on": null,
+            "rating": null,
+            "starts_at": null,
+            "subject": "class",
+            "summary": "Learn margam",
+            "title": "Margam",
+            "url": "/classes/margam",
+            "venue": null,
+            "video": null
+          },
+          {
+            "count": null,
+            "dance_form": "Temple arts",
+            "duration_s": null,
+            "format": "class",
+            "guru": "Leela Samson",
+            "id": 17,
+            "image": {
+              "alt": "Temples Of Tamil Nadu",
+              "key": "uploads/2026/12/temples-of-tamil-nadu-cover.webp",
+              "kind": "media",
+              "type": "image",
+              "url": "https://media.test/uploads/2026/12/temples-of-tamil-nadu-cover.webp"
+            },
+            "kind": "card",
+            "level": null,
+            "meaning": null,
+            "price": {
+              "inr": 999.0,
+              "is_free": false,
+              "usd": null
+            },
+            "published_on": null,
+            "rating": null,
+            "starts_at": null,
+            "subject": "class",
+            "summary": "Learn temples-of-tamil-nadu",
+            "title": "Temples Of Tamil Nadu",
+            "url": "/classes/temples-of-tamil-nadu",
+            "venue": null,
+            "video": null
+          }
+        ],
+        "title": "A good place to start"
+      },
+      "variant": null,
+      "variant_config": {},
+      "zone": "guidance"
+    },
+    {
+      "block_slug": "testimonial",
+      "heading": null,
+      "layout": "testimonial",
+      "listing": null,
+      "placement_id": 74,
+      "slots": {
+        "items": [
+          {
+            "about": "Adavus",
+            "about_url": "/classes/adavus",
+            "author": "Asha R.",
+            "id": 1,
+            "kind": "testimonial",
+            "rating": 5,
+            "text": "She explains every step, and the counting finally makes sense.",
+            "written_on": "2026-12-17"
+          },
+          {
+            "about": "Adavus",
+            "about_url": "/classes/adavus",
+            "author": "Asha R.",
+            "id": 2,
+            "kind": "testimonial",
+            "rating": 4,
+            "text": "Clear lessons. I would like more on araimandi.",
+            "written_on": "2026-12-17"
+          }
+        ],
+        "title": "What students say"
+      },
+      "variant": null,
+      "variant_config": {},
+      "zone": "proof"
+    },
+    {
+      "block_slug": "cta_banner",
+      "heading": null,
+      "layout": "cta",
+      "listing": null,
+      "placement_id": 75,
+      "slots": {
+        "cta": {
+          "kind": "cta",
+          "label": "Classes with Leela Samson",
+          "style": "inline",
+          "url": "/dance-classes?contributor=1"
+        },
+        "headline": "Begin learning with your guru"
+      },
+      "variant": null,
+      "variant_config": {},
+      "zone": "decision"
+    },
+    {
+      "block_slug": "class_grid",
+      "heading": null,
+      "layout": "card_grid",
+      "listing": null,
+      "placement_id": 76,
+      "slots": {
+        "items": [
+          {
+            "count": null,
+            "dance_form": "Kathak",
+            "duration_s": null,
+            "format": null,
+            "guru": null,
+            "id": 2,
+            "image": {
+              "alt": "Pandit Birju",
+              "key": "uploads/2026/12/2.webp",
+              "kind": "media",
+              "type": "image",
+              "url": "https://media.test/uploads/2026/12/2.webp"
+            },
+            "kind": "card",
+            "level": null,
+            "meaning": null,
+            "price": null,
+            "published_on": null,
+            "rating": null,
+            "starts_at": null,
+            "subject": "guru",
+            "summary": "Pandit Birju teaches.",
+            "title": "Pandit Birju",
+            "url": "/gurus/2-pandit-birju",
+            "venue": null,
+            "video": null
+          }
+        ],
+        "title": "Other gurus you might like"
+      },
+      "variant": null,
+      "variant_config": {},
+      "zone": "continuation"
+    }
+  ],
+  "intent": {
+    "is_coherent": true,
+    "overall_confidence": 0.0,
+    "personalization_depth": "none",
+    "top_dimensions": []
+  },
+  "page": {
+    "canonical_path": "/gurus/1-leela-samson",
+    "meta_description": "Leela Samson teaches.",
+    "meta_title": "Leela Samson",
+    "path": "/gurus/1-leela-samson",
+    "share_image": null,
+    "subject": {
+      "id": 1,
+      "title": "Leela Samson",
+      "type": "guru"
+    },
+    "template": "guru",
+    "title": "Leela Samson"
+  }
+}

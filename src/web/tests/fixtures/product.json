@@ -1,0 +1,114 @@
+{
+  "blocks": [
+    {
+      "block_slug": "hero",
+      "heading": null,
+      "layout": "hero",
+      "listing": null,
+      "placement_id": 113,
+      "slots": {
+        "cta_primary": {
+          "kind": "cta",
+          "label": "Buy now",
+          "style": "primary",
+          "url": "#buy"
+        },
+        "headline": "Practice ghungroo",
+        "media": {
+          "alt": "Practice ghungroo",
+          "key": "uploads/2026/12/practice-ghungroo-cover.webp",
+          "kind": "media",
+          "type": "image",
+          "url": "https://media.test/uploads/2026/12/practice-ghungroo-cover.webp"
+        },
+        "subheadline": "Brass bells on a cotton pad."
+      },
+      "variant": null,
+      "variant_config": {},
+      "zone": "orientation"
+    },
+    {
+      "block_slug": "rich_text",
+      "heading": null,
+      "layout": "story",
+      "listing": null,
+      "placement_id": 114,
+      "slots": {
+        "body": "<p>Fifty bells on each pad, tied with cotton cords.</p>"
+      },
+      "variant": null,
+      "variant_config": {},
+      "zone": "context"
+    },
+    {
+      "block_slug": "enrol_panel",
+      "heading": null,
+      "layout": "cta",
+      "listing": null,
+      "placement_id": 115,
+      "slots": {
+        "cta": {
+          "kind": "cta",
+          "label": "Add to cart",
+          "style": "primary",
+          "url": "/cart?add=38"
+        },
+        "offer": {
+          "count": null,
+          "dance_form": null,
+          "duration_s": null,
+          "format": null,
+          "guru": null,
+          "id": 38,
+          "image": {
+            "alt": "Practice ghungroo",
+            "key": "uploads/2026/12/practice-ghungroo-cover.webp",
+            "kind": "media",
+            "type": "image",
+            "url": "https://media.test/uploads/2026/12/practice-ghungroo-cover.webp"
+          },
+          "kind": "card",
+          "level": null,
+          "meaning": null,
+          "price": {
+            "inr": 1200.0,
+            "is_free": false,
+            "usd": null
+          },
+          "published_on": null,
+          "rating": null,
+          "starts_at": null,
+          "subject": "product",
+          "summary": "Brass bells on a cotton pad.",
+          "title": "Practice ghungroo",
+          "url": "/shop/practice-ghungroo",
+          "venue": null,
+          "video": null
+        }
+      },
+      "variant": null,
+      "variant_config": {},
+      "zone": "decision"
+    }
+  ],
+  "intent": {
+    "is_coherent": true,
+    "overall_confidence": 0.0,
+    "personalization_depth": "none",
+    "top_dimensions": []
+  },
+  "page": {
+    "canonical_path": "/shop/practice-ghungroo",
+    "meta_description": "Brass bells on a cotton pad.",
+    "meta_title": "Practice ghungroo",
+    "path": "/shop/practice-ghungroo",
+    "share_image": null,
+    "subject": {
+      "id": 38,
+      "title": "Practice ghungroo",
+      "type": "product"
+    },
+    "template": "product",
+    "title": "Practice ghungroo"
+  }
+}
