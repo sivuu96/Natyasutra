@@ -107,3 +107,14 @@ describe("videos", () => {
     expect(embedUrl("https://media.test/a.mp4")).toBeUndefined();
   });
 });
+
+describe("the header's current section", () => {
+  it("is the section's own page or a page under it", async () => {
+    const { isCurrent } = await import("@/components/layout/NavLinks");
+    expect(isCurrent("/gurus", "/gurus")).toBe(true);
+    expect(isCurrent("/gurus/1-leela-samson", "/gurus")).toBe(true);
+    expect(isCurrent("/free/first-steps", "/free")).toBe(true);
+    expect(isCurrent("/freedom", "/free")).toBe(false);
+    expect(isCurrent("/", "/gurus")).toBe(false);
+  });
+});

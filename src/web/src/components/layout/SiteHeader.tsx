@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { NAV } from "@/lib/site";
 import { Logo } from "./Logo";
+import { NavLinks } from "./NavLinks";
 
 function SearchIcon() {
   return (
@@ -19,11 +19,8 @@ export function SiteHeader() {
       <div className="container-site flex h-(--spacing-nav) items-center gap-6">
         <Logo />
         <nav aria-label="Main" className="hidden flex-1 items-center gap-6 lg:flex">
-          {NAV.map((item) => (
-            <Link key={item.href} href={item.href} className="font-medium text-gray-700 hover:text-brand-pink">
-              {item.label}
-            </Link>
-          ))}
+          <NavLinks className="font-medium text-gray-700 hover:text-brand-pink"
+            currentClassName="!text-brand-pink underline decoration-2 underline-offset-8" />
         </nav>
         <div className="ml-auto flex items-center gap-2">
           <Link href="/search" aria-label="Search"
@@ -31,7 +28,7 @@ export function SiteHeader() {
             <SearchIcon />
           </Link>
           <Link href="/sign-in"
-            className="hidden rounded-(--radius-button) bg-brand-pink px-5 py-2 font-semibold text-white hover:bg-brand-pink-light sm:inline-block">
+            className="hidden rounded-(--radius-button) bg-brand-pink px-5 py-2 font-semibold text-white hover:bg-brand-pink-dark sm:inline-block">
             Sign in
           </Link>
           <details className="group relative lg:hidden">
@@ -43,13 +40,9 @@ export function SiteHeader() {
             </summary>
             <nav aria-label="Main (small screens)"
               className="absolute right-0 mt-2 w-64 rounded-(--radius-card) border border-line bg-white p-2 shadow-(--shadow-card-hover)">
-              {NAV.map((item) => (
-                <Link key={item.href} href={item.href}
-                  className="block rounded-lg px-4 py-3 font-medium text-gray-700 hover:bg-brand-pink-soft hover:text-brand-pink">
-                  {item.label}
-                </Link>
-              ))}
-              <Link href="/sign-in" className="block rounded-lg px-4 py-3 font-semibold text-brand-pink hover:bg-brand-pink-soft">
+              <NavLinks className="block rounded-lg px-4 py-3 font-medium text-gray-700 hover:bg-brand-pink-soft hover:text-brand-pink-dark"
+                currentClassName="bg-brand-pink-soft !text-brand-pink-dark" />
+              <Link href="/sign-in" className="block rounded-lg px-4 py-3 font-semibold text-brand-pink hover:bg-brand-pink-soft hover:text-brand-pink-dark">
                 Sign in
               </Link>
             </nav>

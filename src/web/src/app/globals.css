@@ -3,7 +3,7 @@
 /* Design tokens, from the mockup (studio/mockup/appnatyasutra: tailwind-config.js and pages.css).
    Components use these names only (bg-brand-pink, text-ink...), never raw colours. */
 @theme {
-  --color-brand-pink: #e91e63;
+  --color-brand-pink: #d81b60;         /* the mockup's #e91e63, darkened to 4.9:1 with white (WCAG AA) */
   --color-brand-pink-light: #f06292;
   --color-brand-pink-dark: #c2185b;
   --color-brand-pink-soft: #fce4ec;
@@ -11,7 +11,7 @@
   --color-brand-purple-light: #4a148c;
   --color-brand-purple-dark: #1a0518;
   --color-brand-gold: #f59e0b;
-  --color-brand-gold-text: #ba7901;   /* gold that is readable on white */
+  --color-brand-gold-text: #946000;   /* gold for text: 4.8:1 or more on white, cream and the gold badge */
   --color-brand-cream: #fdfbf7;
   --color-soft: #fbf8f4;              /* the mockup's --page-soft section background */
   --color-line: #ece7f2;              /* borders */
@@ -37,6 +37,14 @@
   h1, h2, h3, h4 { @apply font-display text-brand-purple; }
   a { @apply transition-colors; }
   :focus-visible { @apply outline-2 outline-offset-2 outline-brand-pink; }
+
+  /* Buttons fixed to the screen (Button.tsx: sticky on small screens, floating always) must not hide the foot of
+   * the page: room is kept below it, and a floating button sits above a sticky one. */
+  body:has([data-cta-style="floating"]) { padding-bottom: 5rem; }
+  @media (width < 48rem) {
+    body:has([data-cta-style="sticky"]) { padding-bottom: 5.5rem; }
+    body:has([data-cta-style="sticky"]) [data-cta-style="floating"] { bottom: 6rem; }
+  }
 }
 
 @utility container-site {

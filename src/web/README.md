@@ -35,7 +35,8 @@ npm run dev                                                            # http://
   - `sitemapEntries` and `robotsFile`, for `src/app/sitemap.ts` (`/sitemap.xml`, from `GET /api/sitemap`) and
     `src/app/robots.ts` (`/robots.txt`: everything but `/search` and `/cart`). Both are made when asked, as the
     build has no API.
-- `src/app/layout.tsx`, `src/components/layout/`: the header, nav and footer. The links are in `src/lib/site.ts`.
+- `src/app/layout.tsx`, `src/components/layout/`: the header, nav and footer. The links are in `src/lib/site.ts`;
+  `NavLinks` marks the current section (`aria-current`).
 - `src/app/globals.css`: the design tokens (colours, fonts, radii, shadows) from the mockup, as Tailwind theme
   variables (`bg-brand-pink`, `text-ink-muted`, `container-site`, `prose-site`).
 - `src/lib/contract.gen.ts` and `src/lib/sitemap.gen.ts`: the response types, **generated** from

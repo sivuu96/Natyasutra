@@ -10,9 +10,9 @@ step per session. Update this file at the end of each step.
 | 1 | Migration `058`, seeds (mudras, page templates), ORM models, shared fill rules, tests | **Done** (2026-12-17) |
 | 2 | Public site API in `src/api/` (FastAPI): content read services, the deterministic composer, `GET /api/compose`, contract (JSON Schema) | **Done** (2026-12-17) |
 | 3a | Website in `src/web/` (Next.js, TypeScript, Tailwind): setup, tokens, header, nav and footer, types generated from the contract, API client, one generic page, a component per block, Home and Class end to end, block tests | **Done** (2026-12-17) |
-| 3b | Website: the other fixed pages and the subject templates checked end to end (list below), with their tests | Next |
+| 3b | Website: the other fixed pages and the subject templates checked end to end, with their tests; the sitemap, SEO metadata and redirects from `canonical_path` | **Done** (2026-12-17) |
 | 4 | (Folded into 3b: the other fixed pages and subject templates on the website) | |
-| 5 | Admin: "Page layouts" under `/site` (placements by zone, slot fills, picks, preview) | |
+| 5 | Admin: "Page layouts" under `/site` (placements by zone, slot fills, picks, preview) | Next |
 | 6 | Mock intent provider wired through: variants, button styles, decision zone promotion, replacements, 6 visitor states | |
 
 Not in this work: sign-in, cart, checkout, the learning player and account pages; visit and signal tracking; the
@@ -214,27 +214,82 @@ composes every page as `natya_app`. That is the first time these queries run on 
   The status is right for crawlers. A page that needs no JavaScript would need the 404 decided in middleware.
 - **The trailer** is the video slot's media. The demo uses a YouTube link.
 
-## Step 3b: what to do next
+## Step 3b: what was done
 
-Check every other page end to end on the website, fix what each one shows, and add its fixture and tests
-(`PAGES` in `src/api/tests/test_web_fixtures.py`, extending `demo_site.py`). The blocks already exist. The likely
-work is content in the demo, block details, and empty states.
+Three commits: every page type (40d1cd1); the sitemap, SEO and redirects (2162029); the header and an accessibility
+pass (this one).
 
-- **Fixed pages:**
-  - `/dance-classes`: the listing renders and is tested; it still needs its own page check.
-  - `/beyond-dance`, `/workshops`, `/free`, `/music`, `/gurus`, `/shop`, `/latest`.
-  - `/photo-gallery`, `/video-gallery`.
-  - `/search`: the search box, an empty search, paging.
-  - `/mudras`, `/about`, `/contact`.
-- **Subject templates:**
-  - guru (`/gurus/{id}-{name}`, the full guru profile);
-  - dance form (`/art-forms/{slug}`);
-  - video (`/videos`), free series (`/free/{slug}`), album (`/music/{slug}`), collection (`/collections`);
-  - gallery (`/galleries`, media gallery), article (`/latest/{slug}`, rich text), product (`/shop/{slug}`),
-    page (`/pages/{slug}`);
-  - mudra (`/mudra/{slug}`), mudra group (`/mudras/{code}`).
-- **Also:**
-  - pictures in the demo that load (the demo's media base is `media.test`);
-  - the header's active link;
-  - an accessibility pass (keyboard, contrast) on Home and Class;
-  - the sticky and floating button styles on a phone.
+- **Every page type, composed and rendered.** The demo site (`src/api/tests/demo_site.py`) now has one of
+  everything: Beyond Dance, videos, a free series, an album, a collection, photo and video galleries, an article,
+  a product, a page and the published mudras. There are 28 fixtures: the 15 fixed pages and the 13 subject
+  templates. `src/web/tests/pages.test.tsx` checks every page:
+  - every block renders with content;
+  - one h1, and no skipped heading levels;
+  - only safe links.
+
+  Then page by page: guru, dance form, album, collection, gallery, article, product, video, mudras, contact,
+  search, the listings and about. Fixes along the way:
+  - plain text keeps its line breaks and links emails and phone numbers;
+  - gurus are portraits only among gurus;
+  - the curriculum counts lessons, tracks or classes, according to the page.
+- **Sitemap.** The site API's `GET /api/sitemap` (`site_api/sitemap.py`, documented in `docs/page-composer.md`)
+  lists, by the composer's own rules:
+  - the active fixed pages, except `/search`;
+  - the live items of every active subject route;
+  - the live gurus, and the active mudra groups.
+
+  Each page has the date it last changed. Its schema is `src/api/contract/sitemap.schema.json`, which is
+  snapshot-tested like the page's. A test composes every listed path and checks that it is at its own canonical
+  address. CI's MySQL job runs it as `natya_app`. The website serves `/sitemap.xml` and `/robots.txt` (which keeps
+  crawlers out of `/search` and `/cart`). Both are made when asked, because the build has no API.
+- **SEO** (`src/web/src/lib/seo.ts`, tested in `tests/seo.test.ts`):
+  - **Description:** the page's own, or the site's.
+  - **Canonical link.**
+  - **Previews:** Open Graph (`article` for articles) and a Twitter card (large only with a picture).
+  - **Home title:** the site's name, unless the team writes a meta title for the home page.
+  - **JSON-LD:** Organization on the home page, Course on a class, Person on a guru, Article on an article.
+  - **Not indexed:** search results and listings with a query (filters or `page`) are `noindex, follow`.
+- **Redirects:** an address that isn't the page's `canonical_path` gives a 308 there, with the query. Examples:
+  `/gurus/1`, `/gurus/1-wrong-name?x=1`, and on MySQL a slug in capitals. The check compares decoded paths,
+  encodes the target, and never follows a path off the site. Next itself drops a trailing slash with a 308.
+- **Header:** the current section is marked (`aria-current="page"` and pink) in both menus, server-rendered.
+- **Accessibility pass:**
+  - **Contrast:**
+    - White on the mockup's pink (#e91e63) is 4.35:1, below WCAG AA. The pink is now #d81b60 (4.95:1).
+    - Buttons darken on hover. They used to lighten, which gave 3.06:1.
+    - The gold text is #946000 (at least 4.78:1 where it is used; it was 3.61:1).
+  - **Keyboard:** the focus ring shows on everything, nothing removes it, and the skip link and the menu (a
+    `<details>`) work by keyboard.
+  - **Fixed buttons:** a sticky or floating button keeps room below the page so it doesn't hide the footer, and
+    a floating button sits above a sticky one on phones.
+- **Checked end to end** (`next build`, `next start` and `tools/demo_api.py`):
+  - all 92 sitemap pages return 200, each with one h1 and its own canonical;
+  - `/sitemap.xml` and `/robots.txt` are served;
+  - the guru redirects work, and a missing page is a 404;
+  - filtered listings and search are `noindex`.
+- **Tests:** the website has 156 Vitest tests in 5 files, the site API 84 and the admin and db 396.
+
+**Decisions taken in step 3b that need confirming:**
+
+- **The brand pink is a shade darker** (#d81b60 instead of #e91e63), and the gold text is darker, for WCAG AA.
+  The mockup's pink would pass only on large bold text.
+- **Filtered and paged listings are not indexed.** Their canonical is the plain listing, so search engines index
+  `/dance-classes` once, not every combination of filters.
+- **The sitemap lists every live public video,** including the lessons of a paid class (in the demo,
+  `/videos/adavus-1`). That is because the composer serves them: a lesson's video is a public `cnt_item` of kind
+  `media`. If lessons of paid classes must not have pages of their own, the rule belongs in `content.live_item`
+  (for example, media that is only a part of a paid collection), and the sitemap will follow.
+- **No `Product` JSON-LD.** Google needs a price or reviews for it, and `page` doesn't carry them. Add them to
+  `PageInfo` if product rich results are wanted.
+
+**Not done in 3b:**
+- The demo's pictures point at `media.test`, so they don't load when the demo runs. That is only the demo.
+- The phone check of the sticky and floating buttons was done from the code, as no browser was available.
+  Neither style is used by any seeded composition yet. Step 6 promotes them, and should look at them on a phone.
+
+## Step 5: what to do next
+
+The admin's "Page layouts" under `/site` (`src/admin`): for each template, its placements by zone; edit a
+placement's slot fills and picks; check them with `fill_rules.check_template`; preview the page. Before writing
+`cms_*` rows, it should check what the composer will accept. The preview can call `GET /api/compose` or render the
+website at the path.

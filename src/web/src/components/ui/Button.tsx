@@ -5,8 +5,8 @@ import type { Cta } from "@/lib/contract.gen";
  * the purple background. */
 const STYLES: Record<Cta["style"], { light: string; dark: string }> = {
   primary: {
-    light: "bg-brand-pink text-white hover:bg-brand-pink-light hover:shadow-(--shadow-pink) px-8 py-3.5 rounded-(--radius-button) font-bold",
-    dark: "bg-brand-pink text-white hover:bg-brand-pink-light hover:shadow-(--shadow-pink) px-8 py-3.5 rounded-(--radius-button) font-bold",
+    light: "bg-brand-pink text-white hover:bg-brand-pink-dark hover:shadow-(--shadow-pink) px-8 py-3.5 rounded-(--radius-button) font-bold",
+    dark: "bg-brand-pink text-white hover:bg-brand-pink-dark hover:shadow-(--shadow-pink) px-8 py-3.5 rounded-(--radius-button) font-bold",
   },
   ghost: {
     light: "border border-brand-pink text-brand-pink hover:bg-brand-pink hover:text-white px-8 py-3.5 rounded-(--radius-button) font-bold",
