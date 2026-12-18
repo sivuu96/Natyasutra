@@ -29,8 +29,8 @@ from app import fill_rules as rules
 from app.content import ValidationError
 from app.forms import Field, parse
 from app.models import (Account, CmsBlock, CmsBlockSlot, CmsBlockVariant, CmsPageTemplate, CmsPlacement,
-                        CmsSlotFill, CmsSlotPick, CmsZone, Collection, Contributor, Item, Media, RatingReview,
-                        SitePage)
+                        CmsSlotFill, CmsSlotPick, CmsZone, Collection, Contributor, DimMudraGroup, Item, Media,
+                        RatingReview, SitePage)
 from app.web import audit
 
 SOURCE_LABELS = {
@@ -96,6 +96,28 @@ def fixed_path(db: Session, t: CmsPageTemplate) -> str | None:
         return None
     page = db.get(SitePage, t.site_page_id)
     return page.path if page else None
+
+
+def draft_example(db: Session, t: CmsPageTemplate) -> str | None:
+    """A page of a subject layout from the admin's own data, drafts included (for a preview with drafts, when the
+    site's sitemap, which lists live pages only, has none): the most recently changed one."""
+    if not t.subject or not t.route_prefix:
+        return None
+    if t.subject == "guru":
+        cid = db.execute(select(Contributor.id).where(
+            Contributor.deleted_at.is_(None), Contributor.merged_into_id.is_(None),
+            Contributor.is_in_house.is_(False)).order_by(Contributor.id.desc())).scalars().first()
+        return f"{t.route_prefix}/{cid}" if cid else None
+    if t.subject == "mudra_group":
+        code = db.execute(select(DimMudraGroup.code).order_by(DimMudraGroup.sort_order, DimMudraGroup.id)).scalar()
+        return f"{t.route_prefix}/{code}" if code else None
+    rows = db.execute(select(Item).where(Item.deleted_at.is_(None), Item.status != "archived",
+                                         Item.visibility == "public")
+                      .order_by(Item.updated_at.desc(), Item.id.desc()).limit(500)).scalars()
+    for item in rows:
+        if item.slug and _item_subject(db, item) == t.subject:
+            return f"{t.route_prefix}/{item.slug}"
+    return None
 
 
 def composition(db: Session, t: CmsPageTemplate) -> rules.Composition:

@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any
@@ -76,8 +78,9 @@ class Ctx:
 
     @classmethod
     def open(cls, db: Session, now: datetime, media_base_url: str) -> "Ctx":
+        on = [] if _PREVIEW.get() else [CmsPageTemplate.is_active.is_(True)]
         routes = dict(db.execute(select(CmsPageTemplate.subject, CmsPageTemplate.route_prefix).where(
-            CmsPageTemplate.subject.is_not(None), CmsPageTemplate.is_active.is_(True))).all())
+            CmsPageTemplate.subject.is_not(None), *on)).all())
         return cls(db, now, media_base_url.rstrip("/"), routes)
 
     def url(self, subject: str, slug: str | int) -> str | None:
@@ -125,11 +128,35 @@ def video_url(m: Media) -> str | None:
 # What is live
 # ---------------------------------------------------------------------------------------------------------------
 
+_PREVIEW: ContextVar[bool] = ContextVar("site_api_preview", default=False)
+
+
+@contextmanager
+def previewing(on: bool):
+    """While composing a preview (a signed link from the admin, app/preview_token.py), drafts count as live:
+    items in draft or review and ones not yet (or no longer) in their publish dates, gurus whose profile is a
+    draft, and pages that are switched off. Deleted and archived content and private items stay hidden."""
+    token = _PREVIEW.set(on)
+    try:
+        yield
+    finally:
+        _PREVIEW.reset(token)
+
+
+def is_previewing() -> bool:
+    return _PREVIEW.get()
+
+
 def live_item(now: datetime):
+    if _PREVIEW.get():
+        return and_(Item.deleted_at.is_(None), Item.status != "archived", Item.visibility == "public")
     return and_(live_where(now), Item.visibility == "public")
 
 
 def live_guru(now: datetime):
+    if _PREVIEW.get():
+        return and_(Contributor.deleted_at.is_(None), Contributor.merged_into_id.is_(None),
+                    Contributor.is_in_house.is_(False))
     return and_(Contributor.profile_status == "published", Contributor.deleted_at.is_(None),
                 Contributor.merged_into_id.is_(None), Contributor.is_in_house.is_(False),
                 or_(Contributor.published_from.is_(None), Contributor.published_from <= now))

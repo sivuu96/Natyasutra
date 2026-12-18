@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
+from app import preview_token
 from app.publishing import india_now
 from site_api import composer, sitemap
 from site_api.config import get_settings
@@ -19,13 +20,17 @@ from site_api.contract import ComposeResponse, ErrorResponse, SitemapResponse, c
 from site_api.db import get_db
 from site_api.intent import IntentProvider, NoIntent
 
-RESERVED = {"path", "visit_id", "q", "page"}   # every other query parameter is a listing filter
+RESERVED = {"path", "visit_id", "q", "page", "preview"}   # every other query parameter is a listing filter
 
 app = FastAPI(title="NatyaSutra site API", version="1", docs_url="/api/docs", openapi_url="/api/openapi.json",
               redoc_url=None)
 if get_settings().cors_origins:
     app.add_middleware(CORSMiddleware, allow_origins=get_settings().cors_origins, allow_methods=["GET"],
                        allow_headers=["*"])
+
+
+# A preview: the page holds drafts, so it is for this person only and never listed by a search engine.
+PRIVATE = {"Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow"}
 
 
 def get_intent_provider() -> IntentProvider:
@@ -49,22 +54,45 @@ def compose(request: Request, response: Response,
             visit_id: str | None = Query(None, max_length=64),
             q: str | None = Query(None, max_length=200, description="Search words (the search page)"),
             page: int = Query(1, ge=1, le=composer.MAX_PAGE, description="A listing's page"),
+            preview: str | None = Query(None, max_length=preview_token.MAX_LENGTH,
+                                        description="A signed preview link's token from the admin: drafts are shown"),
             db: Session = Depends(get_db), intent: IntentProvider = Depends(get_intent_provider),
             now: datetime = Depends(get_now)):
     filters = {k: v for k, v in request.query_params.items() if k not in RESERVED}
     settings = get_settings()
+    grant = None
+    if preview is not None:
+        try:
+            grant = preview_token.read(settings.preview_secret, preview)
+        except preview_token.BadToken as exc:
+            return JSONResponse({"detail": str(exc)}, status_code=401, headers=PRIVATE)
+        now = grant.at or now
     try:
         result = composer.compose(db, path, intent_provider=intent, now=now,
                                   media_base_url=settings.media_base_url, visit_id=visit_id,
-                                  request=composer.Request(search=q, page=page, filters=filters))
+                                  request=composer.Request(search=q, page=page, filters=filters),
+                                  preview=grant is not None)
     except composer.NotFound:
-        return JSONResponse({"detail": "Page not found"}, status_code=404,
-                            headers={"Cache-Control": f"public, max-age={settings.cache_seconds}"})
-    if visit_id:
+        headers = PRIVATE if grant else {"Cache-Control": f"public, max-age={settings.cache_seconds}"}
+        return JSONResponse({"detail": "Page not found"}, status_code=404, headers=headers)
+    if grant:
+        response.headers.update(PRIVATE)
+    elif visit_id:
         response.headers["Cache-Control"] = "private, no-store"
     else:
         response.headers["Cache-Control"] = f"public, max-age={settings.cache_seconds}"
     return result
+
+
+@app.get("/api/preview", responses={401: {"model": ErrorResponse}})
+def preview_check(token: str = Query(..., max_length=preview_token.MAX_LENGTH)):
+    """Whether a preview link's token can be used, so the website can say so before it turns preview on."""
+    try:
+        grant = preview_token.read(get_settings().preview_secret, token)
+    except preview_token.BadToken as exc:
+        return JSONResponse({"detail": str(exc)}, status_code=401, headers=PRIVATE)
+    return JSONResponse({"ok": True, "expires": grant.expires,
+                         "at": grant.at.isoformat(timespec="minutes") if grant.at else None}, headers=PRIVATE)
 
 
 @app.get("/api/compose/schema")

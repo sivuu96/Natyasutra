@@ -22,6 +22,10 @@ class Settings(BaseSettings):
     # Seconds a page without a visit may be cached by the CDN and browsers.
     cache_seconds: int = 60
 
+    # Checks the admin's signed preview links (app/preview_token.py): the same value as the admin's PREVIEW_SECRET,
+    # at least 32 characters. Empty: previews are off and a preview link is refused.
+    preview_secret: str = ""
+
 
 @lru_cache
 def get_settings() -> Settings:

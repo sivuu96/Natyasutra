@@ -7,6 +7,8 @@ publishing it programme.publish.
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
@@ -62,17 +64,30 @@ def layout_detail(request: Request, template_id: int, me: Account = Depends(requ
 
 
 @router.get("/site/layouts/{template_id}/preview", response_class=HTMLResponse)
-def layout_preview(request: Request, template_id: int, path: str = "", me: Account = Depends(require(VIEW)),
-                   db: Session = Depends(get_db)):
-    """What the site builds for one page of this layout, from GET /api/compose (step 2's site API)."""
+def layout_preview(request: Request, template_id: int, path: str = "", show: str = "drafts", at: str = "",
+                   me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+    """What the site builds for one page of this layout, from GET /api/compose (step 2's site API). With previews
+    set up (PREVIEW_SECRET), drafts are shown too, now or at a chosen moment, through a signed link
+    (app/preview_token.py) that also opens the website in preview mode."""
     t = _template(db, template_id)
-    path = path.strip() or site_preview.example_path(t.subject, svc.fixed_path(db, t)) or ""
-    answer = site_preview.compose(path) if path.startswith("/") else None
+    drafts = show != "live" and site_preview.drafts_on()
+    moment, note = None, None
+    if drafts and at.strip():
+        try:
+            moment = datetime.fromisoformat(at.strip())
+        except ValueError:
+            note = "That date and time could not be read, so the page is shown as it is now."
+    token = site_preview.token_for(me.id, moment) if drafts else None
+    path = path.strip() or site_preview.example_path(t.subject, svc.fixed_path(db, t)) or \
+        (svc.draft_example(db, t) if drafts else None) or ""
+    answer = site_preview.compose(path, token) if path.startswith("/") else None
     blocks = site_preview.outline(answer.data) if answer and answer.ok else []
     other = answer.data["page"]["template"] if answer and answer.ok else None
     return page(request, "layout_preview.html", me=me, t=t, path=path, answer=answer, blocks=blocks,
-                other_template=other if other and other != t.code else None,
-                website=site_preview.website_url(path) if path.startswith("/") else None)
+                other_template=other if other and other != t.code else None, drafts=drafts,
+                drafts_on=site_preview.drafts_on(), at=at.strip() if moment else "", note=note,
+                website=site_preview.website_url(path) if path.startswith("/") else None,
+                preview_link=site_preview.preview_url(path, token) if token and path.startswith("/") else None)
 
 
 @router.post("/site/layouts/{template_id}/switch")
@@ -184,8 +199,10 @@ def pick_move(request: Request, template_id: int, placement_id: int, slot_id: in
 
 @router.get("/site/mudras", response_class=HTMLResponse)
 def mudras_list(request: Request, me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+    token = site_preview.token_for(me.id)        # one signed preview link's token for the whole list
     return page(request, "mudras.html", me=me, groups=mudras.groups(db), counts=mudras.counts(db),
-                india_now=publishing.india_now())
+                india_now=publishing.india_now(),
+                preview_for=(lambda path: site_preview.preview_url(path, token)) if token else None)
 
 
 @router.post("/site/mudras/publish-ready")

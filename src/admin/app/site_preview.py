@@ -2,8 +2,10 @@
 
 The page layout screens show what the site builds from them: GET /api/compose for one page, and GET /api/sitemap
 to find a page of each subject to preview. The API is read over HTTP (SITE_API_URL), never imported, so the admin
-sees exactly what the website gets. It answers with what was published, with no visitor: a draft or a page that
-is switched off is a 404 there, which the preview says.
+sees exactly what the website gets. Without a preview link it answers with what was published, with no visitor: a
+draft or a page that is switched off is a 404 there, which the preview says. With PREVIEW_SECRET set, the admin
+signs a preview link (app/preview_token.py) and the API shows drafts too, now or at a chosen moment; the same link
+opens the website in preview mode.
 """
 
 from __future__ import annotations
@@ -13,8 +15,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
+from app import preview_token
 from app.config import get_settings
 
 TIMEOUT = 8
@@ -39,15 +43,47 @@ def _get(path: str, params: dict[str, str]) -> Answer:
             return Answer(True, r.status, json.loads(r.read().decode("utf-8")))
     except urllib.error.HTTPError as e:
         if e.code == 404:
+            if params.get("preview"):
+                return Answer(False, 404, error="The site has no page at this address, even with drafts (deleted, "
+                                                "archived, or no such page).")
             return Answer(False, 404, error="The site has no page at this address now (not live, switched off, "
                                             "or no such page).")
+        if e.code == 401:
+            return Answer(False, 401, error=f"The site API refused the preview link: {_detail(e)} Check that "
+                                            "SITE_API_PREVIEW_SECRET on the site API is the admin's PREVIEW_SECRET.")
         return Answer(False, e.code, error=f"The site API answered {e.code}.")
     except (urllib.error.URLError, OSError, ValueError) as e:
         return Answer(False, error=f"The site API could not be reached ({getattr(e, 'reason', e)}).")
 
 
-def compose(path: str) -> Answer:
-    return _get("/api/compose", {"path": path})
+def _detail(e: urllib.error.HTTPError) -> str:
+    try:
+        return str(json.loads(e.read().decode("utf-8")).get("detail") or "")
+    except Exception:
+        return ""
+
+
+def compose(path: str, token: str | None = None) -> Answer:
+    """The page as the site API builds it; with a preview token, drafts included."""
+    return _get("/api/compose", {"path": path, **({"preview": token} if token else {})})
+
+
+# ---------- previews with drafts (signed links, app/preview_token.py) ----------
+
+def drafts_on() -> bool:
+    return preview_token.usable(get_settings().preview_secret)
+
+
+def token_for(account_id: int, at: datetime | None = None) -> str | None:
+    """A preview link's token for the person signed in, or None when previews with drafts are off."""
+    if not drafts_on():
+        return None
+    return preview_token.make(get_settings().preview_secret, account_id, at=at)
+
+
+def preview_url(path: str, token: str) -> str:
+    """The website's address that turns preview on for this browser, then opens the page."""
+    return get_settings().site_url.rstrip("/") + "/preview?" + urllib.parse.urlencode({"path": path, "token": token})
 
 
 def sitemap() -> Answer:

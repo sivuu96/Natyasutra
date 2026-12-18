@@ -26,7 +26,7 @@ from seed_orm import load_seed, mudras_from_seed  # noqa: E402
 from app import layouts, mailer, site_preview  # noqa: E402
 from app.config import get_settings  # noqa: E402
 from app.main import app  # noqa: E402
-from app.models import (AdminAction, CmsBlock, CmsBlockSlot, CmsPageTemplate, CmsPlacement, CmsSlotFill,  # noqa: E402
+from app.models import (Account, AdminAction, CmsBlock, CmsBlockSlot, CmsPageTemplate, CmsPlacement, CmsSlotFill,  # noqa: E402
                         CmsSlotPick, CmsZone, Collection, Contributor, Item, Mudra)
 from tests.conftest import make_account  # noqa: E402
 
@@ -373,7 +373,8 @@ def test_the_preview_shows_what_the_site_api_builds(client, seeded, monkeypatch)
     page = client.get(url(home) + "/preview").text
     assert asked == [("/api/compose", {"path": "/"})]
     assert "Learn dance" in page and "Button “Start” → /x" in page and "6: Class 0; Class 1" in page
-    assert f'href="{url(home, p)}"' in page and "Open on the site" in page
+    assert f'href="{url(home, p)}"' in page and "Open the live page" in page
+    assert "Drafts can't be previewed yet" in page and "Open the preview" not in page   # no PREVIEW_SECRET
 
 
 def test_a_subject_layout_is_previewed_on_a_live_page_from_the_sitemap(client, seeded, monkeypatch):
@@ -397,6 +398,90 @@ def test_the_preview_says_when_the_site_api_is_off_or_away(client, seeded, monke
     assert "SITE_API_URL is not set" in client.get(url(home) + "/preview").text
     monkeypatch.setattr(settings, "site_api_url", "http://127.0.0.1:9")      # nothing listens there
     assert "could not be reached" in client.get(url(home) + "/preview").text
+
+
+SECRET = "p" * 40
+
+
+@pytest.fixture
+def previews_on(monkeypatch):
+    monkeypatch.setattr(get_settings(), "preview_secret", SECRET)
+    monkeypatch.setattr(get_settings(), "site_url", "https://www.example.test")
+
+
+def answering(asked):
+    def fake(path, params):
+        asked.append((path, dict(params)))
+        if path == "/api/sitemap":
+            return site_preview.Answer(True, 200, {"pages": []})
+        return site_preview.Answer(True, 200, {"page": {"template": "class", "path": params["path"],
+                                                        "canonical_path": params["path"], "title": "A draft"},
+                                               "intent": {}, "blocks": []})
+    return fake
+
+
+def test_with_previews_set_up_the_preview_shows_drafts_through_a_signed_link(client, seeded, monkeypatch,
+                                                                             previews_on):
+    from urllib.parse import parse_qs, urlparse
+
+    from app import preview_token
+    asked = []
+    monkeypatch.setattr(site_preview, "_get", answering(asked))
+    home = template(seeded, "home")
+    page = client.get(url(home) + "/preview").text
+    (path, params), = asked
+    grant = preview_token.read(SECRET, params["preview"])
+    assert params["path"] == "/" and grant.at is None
+    assert grant.account_id == seeded.execute(select(Account.id).where(Account.email == "editor@natyasutra.com")
+                                              ).scalar_one()
+    link = re.search(r'href="(https://www\.example\.test/preview\?[^"]+)"', page).group(1)
+    query = parse_qs(urlparse(html.unescape(link)).query)
+    assert query["path"] == ["/"] and preview_token.read(SECRET, query["token"][0])
+    assert "Drafts are included" in page and "Open the preview on the site" in page
+
+    asked.clear()
+    client.get(url(home) + "/preview?path=/&at=2027-01-01T09:00")
+    assert preview_token.read(SECRET, asked[0][1]["preview"]).at.isoformat() == "2027-01-01T09:00:00"
+    asked.clear()
+    page = html.unescape(client.get(url(home) + "/preview?path=/&at=soon").text)
+    assert "could not be read" in page and preview_token.read(SECRET, asked[0][1]["preview"]).at is None
+    asked.clear()
+    page = client.get(url(home) + "/preview?path=/&show=live").text
+    assert "preview" not in asked[0][1] and "Live content only" in page and "Open the preview" not in page
+
+
+def test_a_subject_layout_with_only_drafts_is_previewed_on_one_of_them(client, seeded, monkeypatch, previews_on):
+    asked = []
+    monkeypatch.setattr(site_preview, "_get", answering(asked))
+    cls = template(seeded, "class")
+    a_class(seeded, "Abhinaya basics", status="draft")
+    client.get(url(cls) + "/preview")
+    assert asked[-1][1]["path"] == f"{cls.route_prefix}/abhinaya-basics"
+    asked.clear()
+    page = client.get(url(cls) + "/preview?show=live").text                   # live only: the sitemap has none
+    assert [p for p, _ in asked] == ["/api/sitemap"] and "No live page uses this layout" in page
+
+
+def test_a_refused_preview_link_is_explained(monkeypatch, previews_on):
+    import io
+    import urllib.error
+    import urllib.request
+
+    def refuse(url, timeout):
+        raise urllib.error.HTTPError(url, 401, "Unauthorized", {}, io.BytesIO(b'{"detail": "This preview link '
+                                                                              b'is not valid."}'))
+    monkeypatch.setattr(get_settings(), "site_api_url", "http://api.test")
+    monkeypatch.setattr(urllib.request, "urlopen", refuse)
+    answer = site_preview.compose("/", "v1.x.y")
+    assert answer.status == 401 and "is not valid" in answer.error and "SITE_API_PREVIEW_SECRET" in answer.error
+
+
+def test_the_mudra_list_links_each_mudra_to_its_preview(client, seeded, monkeypatch):
+    mudras_from_seed(seeded, publish=False)
+    assert "Preview on the site" not in client.get("/site/mudras").text
+    monkeypatch.setattr(get_settings(), "preview_secret", SECRET)
+    page = html.unescape(client.get("/site/mudras").text)
+    assert page.count("Preview on the site") == 52 and "/preview?path=%2Fmudra%2Fpataka&token=v1." in page
 
 
 def test_describe_reads_every_kind_of_slot_value():

@@ -2,16 +2,20 @@
 import "server-only";
 import { cache } from "react";
 import type { ComposeResponse } from "./contract.gen";
+import type { PreviewCheck } from "./preview";
 import type { SitemapResponse } from "./sitemap.gen";
 
 export type SearchParams = Record<string, string | string[] | undefined>;
 
-export type ComposeResult = { found: true; page: ComposeResponse } | { found: false };
+/** previewEnded: a preview was asked for but its link is no longer good, so this is the live page. */
+export type ComposeResult = { found: true; page: ComposeResponse; previewEnded?: boolean }
+  | { found: false; previewEnded?: boolean };
 
 export class SiteApiError extends Error {}
 
-/** Query parameters the website never forwards: Next's own, and visits (not tracked yet). */
-const NOT_FORWARDED = new Set(["path", "visit_id"]);
+/** Query parameters the website never forwards: Next's own, visits (not tracked yet), and preview tokens, which
+ * come only from the preview cookie (lib/preview.ts), never from an address someone can share. */
+const NOT_FORWARDED = new Set(["path", "visit_id", "preview", "token"]);
 
 export function apiBase(): string {
   return (process.env.SITE_API_URL ?? "http://127.0.0.1:8100").replace(/\/+$/, "");
@@ -34,23 +38,26 @@ export function forwardedParams(searchParams: SearchParams): [string, string][] 
   return out.sort(([a], [b]) => a.localeCompare(b));   // one cache entry per distinct query
 }
 
-export function composeUrl(address: string, searchParams: SearchParams = {}): string {
+export function composeUrl(address: string, searchParams: SearchParams = {}, previewToken?: string | null): string {
   const query = new URLSearchParams([["path", address], ...forwardedParams(searchParams)]);
+  if (previewToken) query.set("preview", previewToken);
   return `${apiBase()}/api/compose?${query}`;
 }
 
-async function fetchCompose(url: string): Promise<ComposeResult> {
+async function fetchCompose(url: string, preview = false): Promise<ComposeResult> {
   let response: Response;
   try {
     response = await fetch(url, {
       headers: { accept: "application/json" },
-      next: { revalidate: 60 },               // the API says public, max-age=60 for pages without a visit
+      // The API says public, max-age=60 for pages without a visit. A preview holds drafts: never kept.
+      ...(preview ? { cache: "no-store" as const } : { next: { revalidate: 60 } }),
       signal: AbortSignal.timeout(10_000),
     });
   } catch (err) {
     throw new SiteApiError(`The site API could not be reached (${url}): ${String(err)}`);
   }
   if (response.status === 404) return { found: false };
+  if (response.status === 401 && preview) return { found: false, previewEnded: true };
   // 422: a parameter the API refuses (for example page=0). The visitor typed it, so it is "not found" to them.
   if (response.status === 422) return { found: false };
   if (!response.ok) throw new SiteApiError(`The site API answered ${response.status} for ${url}`);
@@ -61,11 +68,35 @@ async function fetchCompose(url: string): Promise<ComposeResult> {
   return { found: true, page };
 }
 
-const cachedCompose = cache((url: string) => fetchCompose(url));
+const cachedCompose = cache((url: string, preview: boolean) => fetchCompose(url, preview));
 
-/** The composed page at ``address``. Cached per request by its URL, so the page and its metadata make one call. */
-export function composePage(address: string, searchParams: SearchParams = {}): Promise<ComposeResult> {
-  return cachedCompose(composeUrl(address, searchParams));
+/** The composed page at ``address``. Cached per request by its URL, so the page and its metadata make one call.
+ * With a preview token, drafts are included; if the token is no longer good, the live page, marked previewEnded. */
+export async function composePage(address: string, searchParams: SearchParams = {},
+                                  previewToken?: string | null): Promise<ComposeResult> {
+  if (!previewToken) return cachedCompose(composeUrl(address, searchParams), false);
+  const result = await cachedCompose(composeUrl(address, searchParams, previewToken), true);
+  if (!result.previewEnded) return result;
+  return { ...(await cachedCompose(composeUrl(address, searchParams), false)), previewEnded: true };
+}
+
+/** Asks the site API whether a preview link's token is good (GET /api/preview). */
+export async function checkPreview(token: string): Promise<PreviewCheck> {
+  if (!token) return { ok: false, detail: "This is not a preview link." };
+  const url = `${apiBase()}/api/preview?${new URLSearchParams({ token })}`;
+  let response: Response;
+  try {
+    response = await fetch(url, { headers: { accept: "application/json" }, cache: "no-store",
+                                  signal: AbortSignal.timeout(10_000) });
+  } catch {
+    return { ok: false, detail: "The site could not check the preview link. Please try again." };
+  }
+  const body = (await response.json().catch(() => ({}))) as { ok?: boolean; expires?: number; at?: string | null;
+                                                              detail?: string };
+  if (response.ok && body.ok && typeof body.expires === "number") {
+    return { ok: true, expires: body.expires, at: body.at ?? null };
+  }
+  return { ok: false, detail: body.detail || "This preview link can't be used." };
 }
 
 /** Every page for sitemap.xml (GET /api/sitemap). Kept for ten minutes: new pages appear soon enough. */

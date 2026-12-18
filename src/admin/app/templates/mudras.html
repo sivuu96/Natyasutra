@@ -15,7 +15,8 @@
 {% if g.description %}<p class="muted">{{ g.description }}</p>{% endif %}
 <table class="table"><thead><tr><th>#</th><th>Mudra</th><th>Meaning and description</th><th>On the site</th></tr></thead><tbody>
   {% for r in rows %}<tr id="mudra-{{ r.item.id }}"><td>{{ r.mudra.display_order }}</td>
-    <td><strong>{{ r.item.title }}</strong><br><span class="muted small">/mudra/{{ r.item.slug }}</span></td>
+    <td><strong>{{ r.item.title }}</strong><br><span class="muted small">/mudra/{{ r.item.slug }}</span>
+      {% if preview_for %}<br><a class="small" href="{{ preview_for('/mudra/' ~ r.item.slug) }}" target="_blank" rel="noopener">Preview on the site</a>{% endif %}</td>
     <td>{% if can_edit %}<form autocomplete="off" method="post" action="/site/mudras/{{ r.item.id }}" class="stack">{{ ui.csrf_input() }}
         <label>Meaning<input name="meaning" maxlength="120" value="{{ r.mudra.meaning or '' }}"></label>
         <label>Description<textarea name="short_description" rows="2" maxlength="500">{{ r.item.short_description or '' }}</textarea></label>

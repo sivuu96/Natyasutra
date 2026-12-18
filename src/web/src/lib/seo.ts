@@ -69,7 +69,7 @@ export function sitemapEntries(sitemap: SitemapResponse, base: string = siteUrl(
 }
 
 /** The paths robots.txt keeps crawlers out of: search results and the cart. */
-export const DISALLOWED = ["/search", "/cart"];
+export const DISALLOWED = ["/search", "/cart", "/preview"];   // /preview: the team's preview links
 
 export function robotsFile(base: string = siteUrl()): MetadataRoute.Robots {
   return { rules: [{ userAgent: "*", allow: "/", disallow: DISALLOWED }], sitemap: `${base}/sitemap.xml` };

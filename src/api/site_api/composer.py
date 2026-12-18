@@ -69,7 +69,7 @@ def resolve(ctx: Ctx, path: str) -> Route:
                      .where(SitePage.path == path)).first()
     if row is not None:
         template, page = row
-        if not template.is_active:
+        if not template.is_active and not content.is_previewing():
             raise NotFound(path)
         return Route(template, site_page=page)
     prefix, _, slug = path.rpartition("/")
@@ -77,7 +77,7 @@ def resolve(ctx: Ctx, path: str) -> Route:
         raise NotFound(path)
     template = db.execute(select(CmsPageTemplate).where(CmsPageTemplate.route_prefix == prefix,
                                                         CmsPageTemplate.subject.is_not(None))).scalar()
-    if template is None or not template.is_active:
+    if template is None or (not template.is_active and not content.is_previewing()):
         raise NotFound(path)
     entity = content.load_entity(ctx, template.subject, slug)
     if entity is None:
@@ -327,8 +327,16 @@ def page_info(ctx: Ctx, route: Route, path: str) -> PageInfo:
 
 
 def compose(db: Session, path: str, *, intent_provider: IntentProvider, now: datetime, media_base_url: str,
-            visit_id: str | None = None, request: Request | None = None) -> ComposeResponse:
-    """The page at ``path`` for this visit. Raises NotFound."""
+            visit_id: str | None = None, request: Request | None = None, preview: bool = False) -> ComposeResponse:
+    """The page at ``path`` for this visit. Raises NotFound. preview: drafts count as live (a signed link from
+    the admin, checked by the caller)."""
+    with content.previewing(preview):
+        return _compose(db, path, intent_provider=intent_provider, now=now, media_base_url=media_base_url,
+                        visit_id=visit_id, request=request)
+
+
+def _compose(db: Session, path: str, *, intent_provider: IntentProvider, now: datetime, media_base_url: str,
+             visit_id: str | None, request: Request | None) -> ComposeResponse:
     request = request or Request()
     ctx = Ctx.open(db, now, media_base_url)
     path = clean_path(path)

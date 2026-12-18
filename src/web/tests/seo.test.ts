@@ -107,7 +107,7 @@ describe("sitemap and robots", () => {
     const robots = robotsFile(BASE);
     expect(robots.sitemap).toBe(`${BASE}/sitemap.xml`);
     expect(robots.rules).toEqual([{ userAgent: "*", allow: "/", disallow: DISALLOWED }]);
-    expect(DISALLOWED).toEqual(expect.arrayContaining(["/search", "/cart"]));
+    expect(DISALLOWED).toEqual(expect.arrayContaining(["/search", "/cart", "/preview"]));
   });
 });
 

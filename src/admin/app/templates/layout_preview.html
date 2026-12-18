@@ -4,13 +4,24 @@
 {% block content %}
 {% call ui.back() %}<p><a href="/site/layouts/{{ t.id }}">&larr; {{ t.name }}</a></p>{% endcall %}
 <h1>Preview: {{ t.name }}</h1>
-<p class="lead">What the site builds for this page now, as the site API gives it to the website: live content only, for a visitor the site knows nothing about.</p>
+<p class="lead">What the site builds for this page, as the site API gives it to the website, for a visitor the site knows nothing about.
+{% if drafts %}Drafts are included: classes, mudras and gurus not yet published, and pages that are switched off.{% else %}Live content only, as visitors see it now.{% endif %}</p>
 <form autocomplete="off" method="get" action="/site/layouts/{{ t.id }}/preview" class="inline-row">
   <label>Address on the site<input name="path" value="{{ path }}" placeholder="{{ '/classes/a-class' if t.subject else '/' }}" required></label>
+  {% if drafts_on %}
+  <label>Show<select name="show"><option value="drafts" {% if drafts %}selected{% endif %}>With drafts</option><option value="live" {% if not drafts %}selected{% endif %}>Live only</option></select></label>
+  <label>As on <span class="muted">(with drafts; empty: now)</span><input type="datetime-local" name="at" value="{{ at }}"></label>
+  {% endif %}
   <button class="btn" type="submit">Show</button>
-  {% if website %}<a class="btn" href="{{ website }}" target="_blank" rel="noopener">Open on the site</a>{% endif %}
 </form>
-{% if not path %}<p class="muted">No live page uses this layout yet, or the site can't be reached. Type the address of one.</p>
+<p>
+  {% if preview_link %}<a class="btn btn-primary" href="{{ preview_link }}" target="_blank" rel="noopener">Open the preview on the site</a>
+  <span class="muted small">For you only, for two hours. The site shows a preview bar with a way out.</span>{% endif %}
+  {% if website %}<a class="btn" href="{{ website }}" target="_blank" rel="noopener">Open the live page</a>{% endif %}
+</p>
+{% if not drafts_on %}<p class="muted small">Drafts can't be previewed yet: PREVIEW_SECRET is not set for the admin (and SITE_API_PREVIEW_SECRET, the same value, for the site API).</p>{% endif %}
+{% if note %}<div class="card" role="alert"><p>{{ note }}</p></div>{% endif %}
+{% if not path %}<p class="muted">No {% if not drafts %}live {% endif %}page uses this layout yet, or the site can't be reached. Type the address of one.</p>
 {% elif answer and not answer.ok %}<div class="card" role="alert"><p>{{ answer.error }}</p></div>
 {% elif answer %}
   {% if other_template %}<p class="card" role="alert">That address is built from another layout ({{ other_template }}), not this one.</p>{% endif %}

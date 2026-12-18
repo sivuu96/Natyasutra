@@ -47,6 +47,9 @@ class Settings(BaseSettings):
     # site" links. Empty SITE_API_URL: the preview is off (the layouts can still be edited).
     site_api_url: str = ""
     site_url: str = "https://www.natyasutra.com"
+    # Signs preview links, so the team can see drafts on the website (app/preview_token.py). The site API must have
+    # the same value as SITE_API_PREVIEW_SECRET. At least 32 random characters; empty: previews show live pages only.
+    preview_secret: str = ""
 
     @property
     def cookie_secure(self) -> bool:
