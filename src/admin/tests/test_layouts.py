@@ -310,6 +310,15 @@ def test_adding_ordering_and_switching_off_blocks(client, seeded):
     seeded.expire_all()
     assert seeded.get(CmsPlacement, added.id).is_active is False
 
+    # every change is in the admin's audit log, with who made it
+    from app.models import AdminAction
+    logged = seeded.execute(select(AdminAction).where(AdminAction.target_type == "cms_placement",
+                                                      AdminAction.target_id == str(added.id))
+                            .order_by(AdminAction.id)).scalars().all()
+    actions = [a.action for a in logged]
+    assert actions[0] == "layout.placement.add" and actions.count("layout.placement") >= 2
+    assert all(a.actor_id is not None for a in logged)
+
 
 def test_a_zone_that_must_have_a_block_keeps_one(client, seeded):
     home = template(seeded, "home")

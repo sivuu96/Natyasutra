@@ -112,13 +112,14 @@ describe("sitemap and robots", () => {
 });
 
 describe("structured data", () => {
-  it("describes the organisation, classes, gurus and articles", () => {
+  it("describes the organisation, classes, gurus, articles and every other page", () => {
     expect(jsonLd(fixture("home").page, BASE)).toMatchObject({ "@type": "Organization", url: `${BASE}/` });
     expect(jsonLd(fixture("class").page, BASE)).toMatchObject({
       "@type": "Course", name: "Adavus", url: `${BASE}/classes/adavus`, provider: { "@type": "Organization" } });
     expect(jsonLd(fixture("guru").page, BASE)).toMatchObject({ "@type": "Person", name: "Leela Samson" });
     expect(jsonLd(fixture("article").page, BASE)).toMatchObject({ "@type": "Article", headline: "Why adavus matter" });
-    expect(jsonLd(fixture("about").page, BASE)).toBeNull();
+    expect(jsonLd(fixture("about").page, BASE)).toMatchObject({
+      "@type": "WebPage", url: `${BASE}${fixture("about").page.canonical_path}`, isPartOf: { "@type": "WebSite" } });
   });
 
   it("cannot close its script tag", () => {

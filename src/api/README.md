@@ -12,11 +12,12 @@ the package is called `site_api`, not `app`.
 ```sh
 cd src/api
 pip install -r requirements.txt
-SITE_API_DATABASE_URL='mysql+pymysql://natya_app:…@127.0.0.1:3306/natyasutra?charset=utf8mb4' \
+SITE_API_DATABASE_URL='mysql+pymysql://natya_readonly:…@127.0.0.1:3306/natyasutra?charset=utf8mb4' \
   PYTHONPATH=.:../admin uvicorn site_api.main:app --port 8100
 ```
 
-Open `http://127.0.0.1:8100/api/docs`. The API only reads, so it can use a user with `SELECT` alone.
+Open `http://127.0.0.1:8100/api/docs`. The API only reads, so it connects as `natya_readonly`, the user with `SELECT`
+alone from `src/infra/ec2/README.md`. CI composes every page on MySQL as that user.
 
 Without a database, `PYTHONPATH=.:../admin:../db python tools/demo_api.py` serves a small demo site
 (`tests/demo_site.py`) from memory, for running the website (`src/web`). Its pictures are placeholders it draws

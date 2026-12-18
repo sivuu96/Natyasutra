@@ -107,7 +107,8 @@ export function jsonLd(page: PageInfo, base: string = siteUrl()): JsonLd | null 
       return { ...ctx, "@type": "Article", headline: page.subject.title, description, url, image,
                publisher: organization(base) };
     default:
-      return null;
+      return { ...ctx, "@type": "WebPage", name: page.title, description, url, image,
+               isPartOf: { "@type": "WebSite", name: SITE_NAME, url: `${base}/` } };
   }
 }
 

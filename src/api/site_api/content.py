@@ -926,7 +926,16 @@ def load_group_entity(ctx: Ctx, code: str) -> Entity | None:
 
 
 def load_entity(ctx: Ctx, subject: str, slug: str) -> Entity | None:
-    """The live subject a page is about, or None (the page is then not found)."""
+    """The live subject a page is about, or None (the page is then not found). Slugs are stored in lower case, so
+    an address typed in capitals finds its subject too (on any database collation); the page's canonical_path
+    then differs from the address and the website redirects to it."""
+    found = _load_entity(ctx, subject, slug)
+    if found is None and slug != slug.lower():
+        found = _load_entity(ctx, subject, slug.lower())
+    return found
+
+
+def _load_entity(ctx: Ctx, subject: str, slug: str) -> Entity | None:
     if subject == "guru":
         return load_guru_entity(ctx, slug)
     if subject == "mudra_group":

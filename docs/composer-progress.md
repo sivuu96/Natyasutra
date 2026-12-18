@@ -15,6 +15,7 @@ step per session. Update this file at the end of each step.
 | 5 | Admin: "Page layouts" under `/site` (placements by zone, slot fills, picks, preview) and "Mudras" (check and publish the seeded drafts) | **Done** (2026-12-18) |
 | 6a | The open items from step 5 that the first request asked for: the signed draft preview (admin → site API → website) and a picture picker for media slots | **Done** (2026-12-18) |
 | 6b | Mock intent provider wired through the site API and the website: variants, button styles, decision zone promotion, replacements, 6 visitor states. (Editing personalised placements in the admin: not required by the plan, left as (b)) | **Done** (2026-12-18) |
+| 7 | Verification only: every requirement of the first request and plan checked against code and tests, all suites and the build, one end-to-end run (admin → signed preview → publish → `/api/compose` → website SEO and redirects). Small gaps fixed, bigger ones listed. See `docs/composer-verification.md` | **Done** (2026-12-18) |
 
 Not in this work: sign-in, cart, checkout, the learning player and account pages; visit and signal tracking; the
 real intent and recommendation engines; the conversation agent; deploying the website.
@@ -594,3 +595,36 @@ required**. It is not built, and stays in the (b) list below with what it would 
   - recommendations ranked by intent (the `recommend` source still runs its query).
 - The rest of the (b) list from 6a: removing blocks; new templates from the admin; mudra pictures and long text;
   the website choosing a picture's web size.
+
+## Step 7: what was done
+
+Verification only, no new features. The full checklist, with the evidence and test for every requirement, is in
+**`docs/composer-verification.md`**.
+
+- **Suites:** admin and db 430, site API 140, website 178 (8 files). Typecheck, contract check and `next build`
+  pass.
+- **End to end** (`.github/scripts/composer_e2e.py`, new and repeatable): a page created and edited in the admin,
+  opened through the signed preview link, published, served by `GET /api/compose`, then rendered by the built
+  website with the right title, description, canonical link, JSON-LD and sitemap entry. A slug in capitals and a
+  trailing slash both redirect with 308. 30 of 30 checks pass.
+- **Fixed:**
+  - a slug in capitals was a 404 instead of a redirect on case-sensitive databases (`content.load_entity`);
+  - pages other than home, class, guru and article had no JSON-LD (now `WebPage`);
+  - CI ran the site API as `natya_app`, which can write; it now runs as `natya_readonly`, SELECT only, and checks
+    that user can't write;
+  - `tests/boundaries.test.ts` stands in for the planned lint rule (blocks and UI can't import data fetching or
+    request state);
+  - new tests for a switched-off block or placement, and for layout edits reaching the audit log.
+- **Still open** (details in the verification doc, O1 to O12):
+  - `src/react`, `src/html` and their CI jobs, waiting for plan question 3;
+  - `058` on dev;
+  - `hero.webp`;
+  - no measured p95;
+  - the end-to-end check is not yet in CI;
+  - UI primitives not split out;
+  - the 6 states mocked in the API, not as website fixtures;
+  - personalised placements in the admin;
+  - three mudras without a meaning;
+  - a phone check of the sticky and floating buttons;
+  - `/api/nav` and `/api/search` not built (not needed);
+  - decisions D1 to D6 from step 4.

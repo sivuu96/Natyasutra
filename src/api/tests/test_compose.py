@@ -57,6 +57,20 @@ def test_a_block_whose_required_list_is_empty_is_left_out(client, db):
     assert "class_grid" in slugs and "dance_form_explorer" in slugs
 
 
+def test_a_switched_off_block_or_placement_is_left_out(client, db):
+    """A block switched off in the vocabulary goes from every page; a placement switched off goes from its page."""
+    slugs = lambda: [b["block_slug"] for b in compose(client, "/")["blocks"]]  # noqa: E731
+    assert "story" in slugs() and "cta_banner" in slugs()
+    db.query(m.CmsBlock).filter_by(slug="story").update({"is_active": False})
+    db.commit()
+    assert "story" not in slugs() and "cta_banner" in slugs()
+    home = db.query(m.CmsPageTemplate).filter_by(code="home").one()
+    banner = db.query(m.CmsBlock).filter_by(slug="cta_banner").one()
+    db.query(m.CmsPlacement).filter_by(template_id=home.id, block_id=banner.id).update({"is_active": False})
+    db.commit()
+    assert "cta_banner" not in slugs()
+
+
 def test_a_listing_stays_even_when_it_has_no_results(client):
     listing = block(compose(client, "/dance-classes"), "listing")
     assert listing["slots"]["results"] == []
@@ -151,6 +165,18 @@ def test_a_free_class_is_joined_not_bought(client, db):
     cls = a_class(db, "open-class", price=0)
     cta = block(compose(client, "/classes/open-class"), "enrol_panel")["slots"]["cta"]
     assert cta["label"] == "Join free" and cta["url"] == f"/cart?add={cls.id}"
+
+
+def test_a_slug_typed_in_capitals_finds_its_page_with_the_lower_case_canonical_address(client, db):
+    """Slugs are stored in lower case. Matching must not depend on the database's collation (SQLite here is
+    case-sensitive, MySQL usually isn't): the page is found, and canonical_path tells the website to redirect."""
+    cls = a_class(db, "adavus")
+    body = compose(client, "/classes/ADAVUS")
+    assert body["page"]["subject"]["id"] == cls.id
+    assert body["page"]["canonical_path"] == "/classes/adavus"
+    g = guru(db, "Birju Maharaj")
+    assert compose(client, f"/gurus/{g.id}-Birju-Maharaj")["page"]["canonical_path"] == f"/gurus/{g.id}-birju-maharaj"
+    assert client.get("/api/compose", params={"path": "/classes/NOPE"}).status_code == 404
 
 
 def test_a_guru_page_by_id_and_name_with_its_canonical_address(client, db):
