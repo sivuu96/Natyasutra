@@ -21,7 +21,26 @@ LESSONS = [("Namaskaram", 540, True), ("Tatta adavu", 1260, False), ("Natta adav
            ("Visharu adavu", 1380, False)]
 
 
+# Rows the demo makes take their created_at and updated_at from the real clock; they are all set to this instead, a
+# week before conftest.NOW, so the fixtures written from the demo stay the same whatever the day they run.
+DEMO_CLOCK = datetime(2026, 12, 10, 9, 0)
+
+
+def freeze_clock(db: Session, when: datetime = DEMO_CLOCK) -> None:
+    for table in m.Base.metadata.sorted_tables:
+        stamps = {c.name: when for c in table.columns if c.name in ("created_at", "updated_at")}
+        if stamps:
+            db.execute(table.update().values(**stamps))
+    db.commit()
+
+
 def build(db: Session) -> dict[str, m.Item]:
+    items = _build(db)
+    freeze_clock(db)
+    return items
+
+
+def _build(db: Session) -> dict[str, m.Item]:
     bharatanatyam = category(db, "bharatanatyam", "Bharatanatyam")
     kathak = category(db, "kathak", "Kathak")
     leela = guru(db, "Leela Samson", bharatanatyam)

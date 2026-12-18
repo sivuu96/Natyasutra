@@ -281,14 +281,14 @@ def _item_order(stmt, subject: str, sort: str | None, now: datetime):
         return stmt.where(Collection.starts_at >= now).order_by(Collection.starts_at, Item.id)
     if sort == "display_order":
         if subject == "mudra":
-            return stmt.order_by(Mudra.display_order, Item.title)
+            return stmt.order_by(Mudra.display_order, Item.title, Item.id)
         if subject == "page":
-            return stmt.order_by(Page.display_order, Item.title)
+            return stmt.order_by(Page.display_order, Item.title, Item.id)
         if subject == "gallery":
             return stmt.order_by(Collection.sort_order.is_(None), Collection.sort_order, Item.id.desc())
         if subject == "dance_form":
             stmt = stmt.join(DimCategory, DimCategory.id == Collection.category_id)
-            return stmt.order_by(DimCategory.sort_order, DimCategory.label)
+            return stmt.order_by(DimCategory.sort_order, DimCategory.label, Item.id)
         return stmt.order_by(Item.title, Item.id)
     raise ValueError(f"{subject} cannot be sorted by {sort}")
 
@@ -315,7 +315,7 @@ def _guru_order(stmt, sort: str | None, now: datetime):
         live_classes = (select(func.count()).select_from(ItemContributor).join(Item, Item.id == ItemContributor.item_id)
                         .where(ItemContributor.contributor_id == Contributor.id, live_item(now))
                         .correlate(Contributor).scalar_subquery())
-        return stmt.order_by(live_classes.desc(), Contributor.display_name)
+        return stmt.order_by(live_classes.desc(), Contributor.display_name, Contributor.id)
     if sort == "newest":
         return stmt.order_by(Contributor.published_from.desc(), Contributor.id.desc())
     return stmt.order_by(Contributor.display_name, Contributor.id)
@@ -361,13 +361,14 @@ def subject_select(ctx: Ctx, subject: str, filters: dict[str, Any], sort: str | 
     if subject == "review":
         stmt = _review_filters(review_base(now), filters)
         if sort == "rating":
-            return "review", stmt.order_by(RatingReview.rating.desc(), RatingReview.created_at.desc())
+            return "review", stmt.order_by(RatingReview.rating.desc(), RatingReview.created_at.desc(),
+                                           RatingReview.id.desc())
         return "review", stmt.order_by(RatingReview.created_at.desc(), RatingReview.id.desc())
     if subject == "mudra_group":
         stmt = select(DimMudraGroup.code).where(DimMudraGroup.is_active.is_(True))
         if exclude is not None:
             stmt = stmt.where(DimMudraGroup.code != exclude)
-        return "mudra_group", stmt.order_by(DimMudraGroup.sort_order, DimMudraGroup.label)
+        return "mudra_group", stmt.order_by(DimMudraGroup.sort_order, DimMudraGroup.label, DimMudraGroup.id)
     raise ValueError(f"no query for {subject}")
 
 
@@ -421,10 +422,10 @@ def search_all(ctx: Ctx, words: str, limit: int, page: int) -> QueryResult:
         .outerjoin(Media, Media.item_id == Item.id)
         .where(live_item(now), card_items,
                or_(Item.title.ilike(like, escape="\\"), Item.short_description.ilike(like, escape="\\")))
-        .order_by(Item.title).limit(SEARCH_CAP)).all()
+        .order_by(Item.title, Item.id).limit(SEARCH_CAP)).all()
     gurus = ctx.db.execute(select(Contributor.id, Contributor.display_name).where(
         live_guru(now), Contributor.display_name.ilike(like, escape="\\"))
-        .order_by(Contributor.display_name).limit(SEARCH_CAP)).all()
+        .order_by(Contributor.display_name, Contributor.id).limit(SEARCH_CAP)).all()
     found = [(Ref("item", i), t) for i, t in items] + [(Ref("guru", i), t) for i, t in gurus]
     low = words.lower()
     found.sort(key=lambda r: (not (r[1] or "").lower().startswith(low), (r[1] or "").lower()))
@@ -712,7 +713,8 @@ def _sections(db: Session, item_id: int) -> dict[str, str]:
     for code, title, html in db.execute(
             select(DimSectionType.code, ContentSection.title, ContentSection.html_text)
             .join(DimSectionType, DimSectionType.id == ContentSection.section_type_id)
-            .where(ContentSection.item_id == item_id).order_by(ContentSection.display_order)).all():
+            .where(ContentSection.item_id == item_id)
+            .order_by(ContentSection.display_order, ContentSection.id)).all():
         if html and html.strip():
             out[code].append(html)
     return {k: "\n".join(v) for k, v in out.items()}
@@ -722,7 +724,7 @@ def _item_media(ctx: Ctx, item_id: int, role: str) -> MediaOut | None:
     m = ctx.db.execute(select(Media).join(ItemMedia, ItemMedia.media_id == Media.item_id)
                        .join(Item, Item.id == Media.item_id)
                        .where(ItemMedia.item_id == item_id, ItemMedia.role == role, Item.deleted_at.is_(None))
-                       .order_by(ItemMedia.display_order)).scalars().first()
+                       .order_by(ItemMedia.display_order, ItemMedia.media_id)).scalars().first()
     return ctx.media(m)
 
 
@@ -823,7 +825,7 @@ def load_item_entity(ctx: Ctx, subject: str, slug: str) -> Entity | None:
         e.refs["parent"] = item_id
         f["children"] = [Ref("item", i) for i in db.execute(
             item_base("page", ctx.now).where(Page.parent_item_id == item_id)
-            .order_by(Page.display_order, Item.title)).scalars()]
+            .order_by(Page.display_order, Item.title, Item.id)).scalars()]
     if subject == "mudra":
         mudra = db.get(Mudra, item_id)
         group = db.get(DimMudraGroup, mudra.group_id)
@@ -837,7 +839,7 @@ def load_item_entity(ctx: Ctx, subject: str, slug: str) -> Entity | None:
         category = db.get(DimCategory, coll.category_id)
         e.title = f["title"] = category.label if not item.title else item.title
         f["quote"] = db.execute(select(ArtFormQuote.quote_text).where(ArtFormQuote.category_id == coll.category_id)
-                                .order_by(ArtFormQuote.display_order)).scalars().first()
+                                .order_by(ArtFormQuote.display_order, ArtFormQuote.contributor_id)).scalars().first()
     return e
 
 
