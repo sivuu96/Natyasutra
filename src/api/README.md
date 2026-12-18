@@ -34,6 +34,7 @@ and the built website.
 | `SITE_API_MEDIA_BASE_URL` | `https://media.natyasutra.com` | Where stored pictures are served from |
 | `SITE_API_CORS_ORIGINS` | `[]` | JSON list of website origins allowed to call the API from a browser |
 | `SITE_API_CACHE_SECONDS` | `60` | `max-age` of pages without a visit |
+| `SITE_API_PREVIEW_SECRET` | empty (previews off) | Checks the admin's signed preview links (`?preview=` on `/api/compose`, and `/api/preview`). The same value as the admin's `PREVIEW_SECRET`, at least 32 characters |
 
 ## Code
 

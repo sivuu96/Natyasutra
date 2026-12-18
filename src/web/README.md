@@ -50,6 +50,11 @@ npm run dev                                                            # http://
 - `src/components/ui/`: the primitives: buttons in the five CTA styles, pictures and videos, cards, stars,
   sections, and rich text (the admin's HTML, cleaned again with an allowlist).
 
+- `src/app/preview/route.ts`, `src/app/preview/exit/route.ts`, `src/lib/preview.ts` and
+  `src/components/layout/PreviewBar.tsx`: the admin's draft preview. The link checks its token with the API,
+  keeps it in an httpOnly cookie, and the page then asks the API with it, uncached and `noindex`, under a
+  "Preview" bar. Nothing to set up here.
+
 To add a block: make its component in `src/components/blocks/`, add it to `BLOCKS`, and test it.
 
 ## Tests

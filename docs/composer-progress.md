@@ -13,7 +13,8 @@ step per session. Update this file at the end of each step.
 | 3b | Website: the other fixed pages and the subject templates checked end to end, with their tests; the sitemap, SEO metadata and redirects from `canonical_path` | **Done** (2026-12-17) |
 | 4 | Whole-site check: open items from 1–3b, all test suites, `next build`, every page in the contract against `GET /api/compose`, redirects and the sitemap | **Done** (2026-12-18) |
 | 5 | Admin: "Page layouts" under `/site` (placements by zone, slot fills, picks, preview) and "Mudras" (check and publish the seeded drafts) | **Done** (2026-12-18) |
-| 6 | Mock intent provider wired through: variants, button styles, decision zone promotion, replacements, 6 visitor states; editing personalised placements in the admin | Next |
+| 6a | The open items from step 5 that the first request asked for: the signed draft preview (admin → site API → website) and a picture picker for media slots | **Done** (2026-12-18) |
+| 6b | Mock intent provider wired through: variants, button styles, decision zone promotion, replacements, 6 visitor states; then editing personalised placements in the admin | Next |
 
 Not in this work: sign-in, cart, checkout, the learning player and account pages; visit and signal tracking; the
 real intent and recommendation engines; the conversation agent; deploying the website.
@@ -400,8 +401,89 @@ Site > Page blocks (`/site`: zones, blocks, slots, variants, button styles) and 
 **Decisions waiting for you:** the six under step 4, unchanged. For 6 (mudras seeded as drafts), the team can
 now publish them from Site > Mudras.
 
-## Step 6: what to do next
+## Step 6a: what was done
+
+**Sorting the open items.** The first request was to build the data model, the code and the components for the
+whole site, following the plan agreed then. The plan's admin section asked for "a form for each slot by source"
+and "a 'Preview' link that opens the site with a signed token, so draft pages can be seen". It also said
+"personalised placements stay hidden in the admin until intent exists". Against that:
+
+| Open item from step 5 | Sorted as | Why |
+|---|---|---|
+| Previewing drafts with a signed token | **(a) required**, built | Named in the plan |
+| Pictures in a fill (upload or picker) | **(a) required**, built | The plan asked for a usable form for each slot, and a storage key typed by hand isn't one. This one is borderline: the plan didn't name a picker |
+| Editing personalised placements | (b) later, **after 6b** | The plan kept them hidden until intent exists. The API doesn't use replacements yet, so edits would change nothing and couldn't be previewed |
+| Removing blocks | (b) extra | Switching off covers it, and the history stays |
+| New templates from the admin | (b) extra | Templates come from the seed; a new page type is a migration |
+| Mudra pictures and long text | (b) extra | The mudra screen was for checking and publishing the seed |
+
+The mock intent provider (6b) is required by the plan, and it is the next step.
+
+**Part 1: the signed draft preview.**
+
+- `src/admin/app/preview_token.py` is shared by the admin and the site API. It makes a token
+  `v1.<payload>.<HMAC-SHA256>` that carries the admin account, an expiry (2 hours, at most a day) and, if
+  wanted, an "as on" moment.
+  - The admin signs with `PREVIEW_SECRET`, and the API checks with `SITE_API_PREVIEW_SECRET`. The two must be
+    the same, and at least 32 characters.
+  - With no secret, previews are off and say so.
+- Site API:
+  - `GET /api/compose?preview=<token>` composes the page with drafts, items in review, unpublished mudras and
+    gurus, publish dates ignored, and switched-off templates (`content.previewing`).
+  - Archived, deleted and members-only content stays hidden.
+  - The token's moment becomes "now", so scheduled blocks show.
+  - Answers are `private, no-store` and `noindex`. A bad or expired token gets a 401 with a reason a person can
+    act on.
+  - `GET /api/preview?token=` checks a token.
+  - The sitemap and the normal cached answers don't change.
+- Website:
+  - `/preview?path=…&token=…` checks the token, keeps it in an httpOnly cookie (`ns_preview`, until the token
+    expires), and redirects to the page. The redirect is relative, so the cookie isn't lost behind a proxy.
+    This was found in the end-to-end run.
+  - While previewing, every page is fetched uncached and is `noindex`. It shows an amber "Preview" bar with
+    "Leave preview" (`/preview/exit`).
+  - An expired link shows the live page with a note. A bad link gets a short page saying why.
+  - `/preview` is disallowed in `robots.txt`.
+- Admin:
+  - The layout preview gains "With drafts / Live only", an "As on" date and time, and "Open the preview on the
+    site".
+  - A subject template with only drafts is previewed on a draft example.
+  - Site > Mudras links each mudra's preview.
+  - If the API refuses the token, the admin says the two secrets probably differ.
+
+**Part 2: the picture picker.** A media slot's picture can be:
+
+- **uploaded from the computer**, with the admin's usual upload. Saving checks it is a picture and makes its web
+  sizes;
+- **chosen from the pictures already on the site**: the newest photos in the media library, with thumbnails and
+  a search by title, alt text or file name.
+
+A pick must be in the library, and an upload and a pick at once is refused. A picture saved again unchanged isn't
+checked again. This is also how the team can set the home hero's picture (the seed uses
+`site/defaults/hero.webp`, which must be uploaded to the media bucket or replaced here).
+
+**Tests:**
+
+- Admin and db: 430 pass. That includes 9 token tests, 5 more preview tests and 2 picture tests.
+- Site API: 98 pass, including 13 preview tests.
+- Website: 167 pass, including 11 preview tests. Typecheck, contract check and `next build` pass.
+- The demo API and website were run end to end: link, cookie, bar and `noindex` on the first page and the next,
+  a bad link, and leaving preview. The demo has no drafts, so the draft rules are checked by the API tests.
+
+**To set up a server:** set the same random secret (`openssl rand -hex 32`) as `PREVIEW_SECRET` for the admin
+and `SITE_API_PREVIEW_SECRET` for the site API. Set the admin's `SITE_URL` to the website. Nothing changes on the
+website.
+
+**Left for later (b), unchanged by this step:**
+
+- editing personalised placements (after 6b);
+- removing blocks;
+- new templates from the admin;
+- mudra pictures and long text;
+- the website choosing a picture's web size (it shows the original for now).
+
+## Step 6b: what to do next
 
 Wire a mock intent provider through the site API and the website. It should cover variants, button styles,
 decision zone promotion, replacements and the 6 visitor states. Then let the admin edit personalised placements
-on the block screen from step 5.
+on the block screen from step 5, previewed with the signed preview from 6a, as a chosen visitor state.

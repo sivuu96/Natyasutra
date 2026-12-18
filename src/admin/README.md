@@ -50,7 +50,12 @@ For the page preview under Site > Page layouts, point the admin at the public si
 ```bash
 export SITE_API_URL="http://localhost:8100"      # src/api; empty turns the preview off
 export SITE_URL="https://www.natyasutra.com"     # for the "Open on the site" links
+export PREVIEW_SECRET="$(openssl rand -hex 32)"  # the same value as the site API's SITE_API_PREVIEW_SECRET
 ```
+
+With `PREVIEW_SECRET` set, "Open the preview on the site" opens the real website with drafts and switched-off
+pages shown, for 2 hours, to whoever has the link (`app/preview_token.py`). Without it, the preview shows
+live content only.
 
 ## Tests
 
@@ -77,6 +82,7 @@ and a sign-in and edit as the row-only app user (`.github/workflows/ci.yml`).
 | `app/mailer.py` | Sends the code by SMTP (Brevo in production) |
 | `app/layouts.py` | Site > Page layouts: blocks on each page template, slot fills and picks, checked by `app/fill_rules.py` |
 | `app/site_preview.py` | Reads `GET /api/compose` and `/api/sitemap` from the site API for the preview |
+| `app/preview_token.py` | Signed preview links for drafts, shared with the site API |
 | `app/mudras.py` | Site > Mudras: check and publish the 52 seeded mudras |
 | `app/models.py` | The tables the app reads and writes, mapped to the DDL in `db/ddl` |
 | `app/templates/` | The pages. Plain HTML with Jinja2 |
