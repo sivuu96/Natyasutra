@@ -34,6 +34,7 @@ and the built website.
 | `SITE_API_MEDIA_BASE_URL` | `https://media.natyasutra.com` | Where stored pictures are served from |
 | `SITE_API_CORS_ORIGINS` | `[]` | JSON list of website origins allowed to call the API from a browser |
 | `SITE_API_CACHE_SECONDS` | `60` | `max-age` of pages without a visit |
+| `SITE_API_INTENT` | `none` | `mock`: six made-up visitor states, chosen by `visit_id`, to try personalisation (`GET /api/visitor-states` lists them). For a test site and the demo only, never the live site: anyone could choose a state |
 | `SITE_API_PREVIEW_SECRET` | empty (previews off) | Checks the admin's signed preview links (`?preview=` on `/api/compose`, and `/api/preview`). The same value as the admin's `PREVIEW_SECRET`, at least 32 characters |
 
 ## Code
@@ -43,7 +44,8 @@ and the built website.
 - `site_api/content.py`: what is live, the queries, facets and search, and loading everything shown on a page
   in a few queries.
 - `site_api/sitemap.py`: every live page's path, by the composer's rules (`GET /api/sitemap`).
-- `site_api/intent.py`: where the composer learns about the visitor (`NoIntent` for now).
+- `site_api/intent.py`: where the composer learns about the visitor: `NoIntent` (the default) or `MockIntent`
+  and its six visitor states. The composer's `Personaliser` uses the answer.
 
 ## Tests
 

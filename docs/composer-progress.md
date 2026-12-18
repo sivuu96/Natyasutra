@@ -14,7 +14,7 @@ step per session. Update this file at the end of each step.
 | 4 | Whole-site check: open items from 1–3b, all test suites, `next build`, every page in the contract against `GET /api/compose`, redirects and the sitemap | **Done** (2026-12-18) |
 | 5 | Admin: "Page layouts" under `/site` (placements by zone, slot fills, picks, preview) and "Mudras" (check and publish the seeded drafts) | **Done** (2026-12-18) |
 | 6a | The open items from step 5 that the first request asked for: the signed draft preview (admin → site API → website) and a picture picker for media slots | **Done** (2026-12-18) |
-| 6b | Mock intent provider wired through: variants, button styles, decision zone promotion, replacements, 6 visitor states; then editing personalised placements in the admin | Next |
+| 6b | Mock intent provider wired through the site API and the website: variants, button styles, decision zone promotion, replacements, 6 visitor states. (Editing personalised placements in the admin: not required by the plan, left as (b)) | **Done** (2026-12-18) |
 
 Not in this work: sign-in, cart, checkout, the learning player and account pages; visit and signal tracking; the
 real intent and recommendation engines; the conversation agent; deploying the website.
@@ -482,8 +482,115 @@ website.
 - mudra pictures and long text;
 - the website choosing a picture's web size (it shows the original for now).
 
-## Step 6b: what to do next
+## Step 6b: what was done
 
-Wire a mock intent provider through the site API and the website. It should cover variants, button styles,
-decision zone promotion, replacements and the 6 visitor states. Then let the admin edit personalised placements
-on the block screen from step 5, previewed with the signed preview from 6a, as a chosen visitor state.
+**Is it required?** The plan agreed in the first turn has step 6: "a mock intent provider: variants, button styles,
+decision zone promotion, replacements, 6 visitor states". So the mock, wired through the API and the website, is
+required, and it is built. The same plan says "personalised placements stay hidden in the admin until intent
+exists". The real intent engine is out of this work, so **editing personalised placements in the admin is not
+required**. It is not built, and stays in the (b) list below with what it would need.
+
+**Part 1: the site API.**
+
+- `site_api/intent.py`:
+  - A `Visit` is the visit's intent (PDF 4.2) and the visitor's learning state (a profile fact, PDF 4.4).
+  - `NoIntent` stays the default: depth `none`, the baseline page for everyone.
+  - `MockIntent` (`SITE_API_INTENT=mock`) has six visitor states, chosen by `visit_id`. Any other id is a new
+    visitor.
+
+    | State | Confidence | Depth | Learning state | Top experience |
+    |---|---|---|---|---|
+    | `new_visitor` | 0.05 | none | – | – |
+    | `curious_explorer` | 0.35 | hints | 1 | explore-dance |
+    | `beginner` | 0.50 | partial | 3 | start-learning |
+    | `ready_to_enrol` | 0.75 | full | 3 | find-classes |
+    | `returning_student` | 0.90 | full | 4 | continue-learning |
+    | `mixed_signals` | 0.70 | full, but not coherent | 2 | explore-dance / attend-events |
+
+  - Depth comes from confidence by the PDF's bands (4.3). Signals that contradict each other (`is_coherent`
+    false) count as nothing known: the composer "stays conservative". The response still reports the intent as
+    given.
+- The composer's `Personaliser` (PDF 9.1 steps 5, 6 and 8), used only when depth isn't `none`:
+  - **Replacements.**
+    - A personalised placement (`replaces_placement_id`) matches when its experience is the visitor's top one,
+      its learning states hold the visitor's, and the confidence is in its range. Each condition applies only
+      if it is set.
+    - The highest priority wins.
+    - It takes the baseline's zone and position.
+    - Hints change at most one block, and only in guidance or continuation ("soft 'You might like' hints, core
+      page unchanged").
+    - Partial changes one or two.
+    - Full changes most, but keeps at least 35% of the page as it was (the discovery share, PDF 4.3).
+    - A replacement for a placement that is off or out of its window is not shown.
+  - **Blocks that don't suit the visitor:** a block whose own learning states or confidence range leave the
+    visitor out is dropped, in zones that can be skipped.
+  - **Promotion:** at full depth, a zone that can be promoted (decision, at 0.65) moves up to straight after
+    orientation (PDF 7.4).
+  - **Variants:** an active variant of the block with learning states or a confidence range that hold the
+    visitor wins over the placement's own, by priority (PDF 9.1 step 6).
+  - **Button styles:**
+    - The main buttons (`cta`, `cta_primary`) take the boldest `cms_cta_style` whose range holds the
+      confidence (PDF 7.5).
+    - Sticky and floating are given once a page, to the first main button of the decision zone. Elsewhere a
+      main button gets at most `primary`.
+    - Other buttons keep the team's style.
+    - Without intent, nothing changes: the team's style, as before.
+    - This differs from the step 2 note "the fill's own style wins". Every seeded button sets its style, so that
+      rule would have left confidence with no effect.
+- `GET /api/visitor-states` lists the states for the website. It answers 404 unless the mock is on.
+- The ORM's `CmsBlockVariant` was missing `suited_learning_states`, `confidence_min` and `confidence_max`. The
+  table already had them, so they were added to the model.
+
+**Part 2: the website and the demo.**
+
+- `/visitor?state=…&path=…` keeps the state in a session cookie (`ns_visitor`, httpOnly) and opens the page.
+  - It accepts only a state that `GET /api/visitor-states` offers, so with the mock off it is a 404.
+  - A cookie left from before is also ignored when the mock is off, so the live site can't be steered this way.
+  - `/visitor/exit` forgets the state.
+- With a state, pages:
+  - send it as `visit_id`;
+  - are fetched uncached and are `noindex`;
+  - show a bar: who the visitor is, the confidence and depth the composer used, links to the other five
+    states, and "Leave".
+- `/visitor` is disallowed in `robots.txt`.
+- `tools/demo_api.py` turns the mock on. The demo site (`tests/demo_site.py`) has personalised home page
+  placements, so each state shows a difference:
+  - hints: a "You might like" event;
+  - beginner: a "start here" story and a free trial banner;
+  - ready to enrol: a classes hero, then the enrol banner moved up, with a sticky button;
+  - returning student: "Welcome back", with a floating button.
+
+  They are in the demo only. The real seed has none, because the admin can't manage them yet.
+
+**Tests:**
+
+- Site API: 138 pass, including 40 new ones in `tests/test_intent.py`. They cover:
+  - depth bands;
+  - every state;
+  - replacements, with their conditions, priority and the caps at each depth;
+  - skipping blocks;
+  - promotion on the home and class pages;
+  - variants;
+  - button styles for each state, and only one sticky button;
+  - the endpoint on and off;
+  - the demo for each state.
+- Website: 176 pass, including 9 new ones in `tests/visitor.test.tsx` (the client, both routes, the bar).
+  Typecheck, contract check and `next build` pass.
+- Admin and db: 430 pass.
+- The demo API and the built website were run end to end. All six states were opened through `/visitor`. The
+  bar, headings, block order and button styles were as above, and every page was `noindex`. On the class page
+  the enrol panel moved up with a sticky button. An unknown state was a 404, and leaving cleared the cookie.
+
+**Left for later (b):**
+
+- **Editing personalised placements in the admin** (not required: see above). It would need:
+  - on the block screen, "versions for some visitors" with experience, learning states, confidence and priority;
+  - their fills, edited like the baseline's;
+  - the preview opened as a chosen visitor state (a preview token that also carries a `visit_id`).
+
+  Until then, personalised placements and variants can be made only in the database.
+- From the PDF, not in the plan's step 6:
+  - choosing the conversion message from `conversion_trigger` (PDF 7.5);
+  - recommendations ranked by intent (the `recommend` source still runs its query).
+- The rest of the (b) list from 6a: removing blocks; new templates from the admin; mudra pictures and long text;
+  the website choosing a picture's web size.

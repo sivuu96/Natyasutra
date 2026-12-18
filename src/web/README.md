@@ -55,6 +55,12 @@ npm run dev                                                            # http://
   keeps it in an httpOnly cookie, and the page then asks the API with it, uncached and `noindex`, under a
   "Preview" bar. Nothing to set up here.
 
+- `src/app/visitor/route.ts`, `src/app/visitor/exit/route.ts`, `src/lib/visitor.ts` and
+  `src/components/layout/VisitorBar.tsx`: see the site as one of the API's mock visitor states. This works only
+  when the API runs with `SITE_API_INTENT=mock`, as the demo does. Open `/visitor?state=ready_to_enrol&path=/`.
+  The state is kept in a session cookie and sent as `visit_id`, and the pages are uncached and `noindex`. A bar
+  switches between the states or leaves. With the mock off, `/visitor` is a 404 and the cookie is ignored.
+
 To add a block: make its component in `src/components/blocks/`, add it to `BLOCKS`, and test it.
 
 ## Tests

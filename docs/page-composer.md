@@ -14,13 +14,14 @@ GET /api/compose?path=/classes/adavus
 | Parameter | Meaning |
 |---|---|
 | `path` (required) | The page's address, as the visitor typed it, without the query string. At most 500 characters. |
-| `visit_id` | The visit, for personalisation. Today it changes only the caching (see below). |
+| `visit_id` | The visit, for personalisation (see "How a page is put together"). With `NoIntent` it changes only the caching. |
 | `q` | The words searched for, on `/search`. |
 | `page` | The page of a listing, from 1 to 1000. |
 | any other | A listing filter, named by the listing's facets (for example `category=kathak&cost=free`). An unknown name is ignored. A value that matches nothing gives an empty listing. |
 
-The other endpoints are `GET /api/compose/schema` (the JSON Schema), `GET /api/sitemap` (below) and
-`GET /api/health`.
+The other endpoints are `GET /api/compose/schema` (the JSON Schema), `GET /api/sitemap` (below),
+`GET /api/health` and, only with `SITE_API_INTENT=mock`, `GET /api/visitor-states`. That one lists the mock's
+visitor states (`code`, `label`, `description`, `depth`, `confidence`, `coherent`), and is a 404 otherwise.
 
 ## Sitemap
 
@@ -82,7 +83,7 @@ The response's `page.canonical_path` is where the page lives. When it differs fr
     "is_coherent": true,
     "top_dimensions": []                 // [{dimension, value, probability}]
   },
-  "blocks": [                            // in zone order, then the placement's order
+  "blocks": [                            // in zone order (the decision zone may move up), then the placement's order
     {
       "placement_id": 59,                // send back with clicks (eng_events.placement_id)
       "block_slug": "hero",              // which component renders it
@@ -135,11 +136,20 @@ page can say "nothing found".
 ## How a page is put together
 
 1. Find the template and its subject (above).
-2. Ask the intent provider about the visit. Today that is `NoIntent`, which gives depth `none`, so every visitor
-   gets the baseline composition: no replacements and no promotion of the decision zone. (Step 6 adds a mock
-   provider.)
+2. Ask the intent provider about the visit. On the live site that is `NoIntent`, which gives depth `none`, so every
+   visitor gets the baseline composition. `SITE_API_INTENT=mock` gives six made-up states instead, by `visit_id`.
+   Depth comes from confidence: none below 0.20, hints to 0.40, partial to 0.65, full from 0.65. Intent that is
+   not coherent counts as `none`.
 3. Take the template's active baseline placements whose block is in use and whose time window (`starts_at` to
-   `ends_at`, India time) includes now.
+   `ends_at`, India time) includes now. With depth above `none`:
+   - a block whose own learning states or confidence range leave the visitor out is dropped from a zone that can
+     be skipped;
+   - a personalised placement (`replaces_placement_id`) whose experience, learning states and confidence match
+     takes its baseline's place; the highest priority wins. Hints change at most one block, in guidance or
+     continuation. Partial changes one or two. Full changes most, but keeps at least 35% of the page;
+   - at full depth the decision zone moves up to straight after orientation (its `promote_confidence`, 0.65);
+   - a variant of the block with learning states or a confidence range that hold the visitor wins over the
+     placement's own variant, by priority.
 4. Fill each slot from its `cms_slot_fill`: `text`, `entity` (a field of the page's subject), `query`, `picked`
    (hand-chosen, in order), or `recommend` (runs its query until the engine exists). A fill that no longer passes
    `app.fill_rules.check_fill` is skipped. Only live content is shown: a picked draft is dropped, and reviews must
@@ -147,7 +157,9 @@ page can say "nothing found".
 5. An empty slot takes its `fallback_value` (for example the hero picture `site/defaults/hero.webp`).
 6. A block whose required slot is still empty is left out.
 7. A button's style is its fill's own style. Otherwise a slot named `cta` or `cta_primary` is `primary` and any
-   other is `inline`.
+   other is `inline`. With depth above `none`, the `cta` and `cta_primary` buttons instead take the boldest
+   `cms_cta_style` that the confidence allows. Sticky and floating go only to the first of them in the decision
+   zone, and the others get at most `primary`.
 
 ## Caching
 
