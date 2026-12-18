@@ -18,7 +18,7 @@ from site_api import composer, sitemap
 from site_api.config import get_settings
 from site_api.contract import ComposeResponse, ErrorResponse, SitemapResponse, compose_schema, sitemap_schema
 from site_api.db import get_db
-from site_api.intent import IntentProvider, NoIntent
+from site_api.intent import STATES, IntentProvider, MockIntent, NoIntent
 
 RESERVED = {"path", "visit_id", "q", "page", "preview"}   # every other query parameter is a listing filter
 
@@ -34,7 +34,7 @@ PRIVATE = {"Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofol
 
 
 def get_intent_provider() -> IntentProvider:
-    return NoIntent()
+    return MockIntent() if get_settings().intent == "mock" else NoIntent()
 
 
 def get_now() -> datetime:
@@ -93,6 +93,17 @@ def preview_check(token: str = Query(..., max_length=preview_token.MAX_LENGTH)):
         return JSONResponse({"detail": str(exc)}, status_code=401, headers=PRIVATE)
     return JSONResponse({"ok": True, "expires": grant.expires,
                          "at": grant.at.isoformat(timespec="minutes") if grant.at else None}, headers=PRIVATE)
+
+
+@app.get("/api/visitor-states", responses={404: {"model": ErrorResponse}})
+def visitor_states(response: Response):
+    """The mock's visitor states, for the website's "see the site as" bar. 404 unless SITE_API_INTENT=mock."""
+    if get_settings().intent != "mock":
+        return JSONResponse(status_code=404, content={"detail": "Not found"})
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"states": [{"code": s.code, "label": s.label, "description": s.description,
+                        "depth": s.visit.intent.personalization_depth, "confidence": s.confidence,
+                        "coherent": s.coherent} for s in STATES.values()]}
 
 
 @app.get("/api/compose/schema")

@@ -26,6 +26,11 @@ class Settings(BaseSettings):
     # at least 32 characters. Empty: previews are off and a preview link is refused.
     preview_secret: str = ""
 
+    # Who the visitor is (site_api/intent.py). "none": nobody is known, every visitor gets the baseline page.
+    # "mock": six made-up visitor states, chosen by visit_id, to try personalisation on a test site or the demo.
+    # Never "mock" on the live site: anyone could pick a state.
+    intent: str = "none"
+
 
 @lru_cache
 def get_settings() -> Settings:
