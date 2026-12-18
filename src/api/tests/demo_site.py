@@ -36,8 +36,60 @@ def freeze_clock(db: Session, when: datetime = DEMO_CLOCK) -> None:
 
 def build(db: Session) -> dict[str, m.Item]:
     items = _build(db)
+    personalise(db)
     freeze_clock(db)
     return items
+
+
+def personalised_placement(db: Session, replaces: int, configs: dict[str, dict], *, experience: str | None = None,
+                           states: list[int] | None = None, low: float | None = None, high: float | None = None,
+                           priority: int = 100) -> m.CmsPlacement:
+    """A personalised placement standing in for a baseline one: its block and fills, with some fills' configs
+    changed (``{"headline": {"text": …}}``). Shown only with intent (site_api.composer.Personaliser)."""
+    base = db.get(m.CmsPlacement, replaces)
+    exp_id = db.query(m.DimExperience).filter_by(code=experience).one().id if experience else None
+    p = m.CmsPlacement(template_id=base.template_id, zone_id=base.zone_id, block_id=base.block_id,
+                       variant_id=base.variant_id, sort_order=base.sort_order, replaces_placement_id=base.id,
+                       experience_id=exp_id, learning_states=states, confidence_min=low, confidence_max=high,
+                       priority=priority)
+    db.add(p)
+    db.flush()
+    slots = {s.slug: s for s in db.query(m.CmsBlockSlot).filter_by(block_id=base.block_id)}
+    fills = {}
+    for f in db.query(m.CmsSlotFill).filter_by(placement_id=base.id):
+        fills[f.slot_id] = m.CmsSlotFill(placement_id=p.id, slot_id=f.slot_id, source=f.source, config=f.config)
+        db.add(fills[f.slot_id])
+    for slug, config in configs.items():
+        slot_id = slots[slug].id
+        if slot_id in fills:
+            fills[slot_id].source, fills[slot_id].config = "text", config
+        else:
+            db.add(m.CmsSlotFill(placement_id=p.id, slot_id=slot_id, source="text", config=config))
+    db.commit()
+    return p
+
+
+def personalise(db: Session) -> None:
+    """Personalised home page blocks for the mock's visitor states (site_api.intent.STATES), so each state shows a
+    difference in the demo. Only in the demo: the admin can't manage personalised placements yet."""
+    text = lambda t: {"text": t}  # noqa: E731
+    personalised_placement(db, 9, {"eyebrow": text("You might like"),               # hints: continuation only
+                                    "headline": text("A Kathak weekend for the curious")},
+                           experience="explore-dance")
+    personalised_placement(db, 2, {"headline": text("New to classical dance? Start here")}, states=[1, 2, 3],
+                           experience="start-learning")
+    personalised_placement(db, 8, {"headline": text("Try a class free before you decide"),
+                                   "cta": {"label": "Start free", "url": "/free"}}, experience="start-learning")
+    personalised_placement(db, 1, {"headline": text("Your Bharatanatyam classes are ready"),
+                                   "cta_primary": {"label": "See the classes", "url": "/dance-classes"}},
+                           experience="find-classes", low=0.65)
+    personalised_placement(db, 8, {"headline": text("Enrol today: your first week is free"),
+                                   "cta": {"label": "Enrol now", "url": "/classes/adavus"}},
+                           experience="find-classes", low=0.65)
+    personalised_placement(db, 1, {"headline": text("Welcome back"),
+                                   "subheadline": text("Pick up where you left off."),
+                                   "cta_primary": {"label": "Continue learning", "url": "/classes/adavus"}},
+                           experience="continue-learning", states=[4, 5, 6])
 
 
 def _build(db: Session) -> dict[str, m.Item]:

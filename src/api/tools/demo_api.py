@@ -4,7 +4,9 @@ real database:
     cd src/api && PYTHONPATH=.:../admin:../db python tools/demo_api.py     # http://127.0.0.1:8100
 
 Then, in src/web, `SITE_API_URL=http://127.0.0.1:8100 npm run dev`. Everything is what the real API sends, except
-that the pictures come from this server too: /demo-media/{key} draws a placeholder for any key."""
+that the pictures come from this server too: /demo-media/{key} draws a placeholder for any key. The mock intent
+provider is on (SITE_API_INTENT=mock): open /visitor?state=ready_to_enrol on the website to see the site as one of
+its visitor states."""
 
 import hashlib
 import os
@@ -41,6 +43,7 @@ def demo_picture(key: str) -> Response:
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8100
     os.environ["SITE_API_MEDIA_BASE_URL"] = f"http://127.0.0.1:{port}/demo-media"
+    os.environ.setdefault("SITE_API_INTENT", "mock")      # the six visitor states, for the website's /visitor
     get_settings.cache_clear()
     m.Base.metadata.create_all(engine())
     with Session(engine(), expire_on_commit=False) as db:

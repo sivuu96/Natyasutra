@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import pytest
 from conftest import block, compose
+from demo_site import personalised_placement
 
 from app import models as m
 from site_api import main
@@ -38,30 +39,8 @@ def as_state(client, state: str, path: str = "/") -> dict:
     return compose(client, path, visit_id=state)
 
 
-def personalise(db, replaces: int, texts: dict[str, str], *, experience: str | None = None,
-                states: list[int] | None = None, low: float | None = None, high: float | None = None,
-                priority: int = 100) -> m.CmsPlacement:
-    """A personalised placement standing in for a baseline one: the same block and fills, some texts changed."""
-    base = db.get(m.CmsPlacement, replaces)
-    exp_id = db.query(m.DimExperience).filter_by(code=experience).one().id if experience else None
-    p = m.CmsPlacement(template_id=base.template_id, zone_id=base.zone_id, block_id=base.block_id,
-                       variant_id=base.variant_id, sort_order=base.sort_order, replaces_placement_id=base.id,
-                       experience_id=exp_id, learning_states=states, confidence_min=low, confidence_max=high,
-                       priority=priority)
-    db.add(p)
-    db.flush()
-    slots = {s.slug: s for s in db.query(m.CmsBlockSlot).filter_by(block_id=base.block_id)}
-    for f in db.query(m.CmsSlotFill).filter_by(placement_id=base.id):
-        db.add(m.CmsSlotFill(placement_id=p.id, slot_id=f.slot_id, source=f.source, config=f.config))
-    db.flush()
-    for slug, text in texts.items():
-        fill = db.query(m.CmsSlotFill).filter_by(placement_id=p.id, slot_id=slots[slug].id).one_or_none()
-        if fill is None:
-            db.add(m.CmsSlotFill(placement_id=p.id, slot_id=slots[slug].id, source="text", config={"text": text}))
-        else:
-            fill.config = {"text": text}
-    db.commit()
-    return p
+def personalise(db, replaces: int, texts: dict[str, str], **conditions) -> m.CmsPlacement:
+    return personalised_placement(db, replaces, {k: {"text": v} for k, v in texts.items()}, **conditions)
 
 
 def headline(body: dict, slug: str) -> str:
@@ -280,3 +259,29 @@ def test_compose_with_a_visit_is_never_cached(client, mock):
 
 def test_main_reads_the_setting(mock):
     assert isinstance(main.get_intent_provider(), MockIntent)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# The demo site: each state shows a difference
+# ---------------------------------------------------------------------------------------------------------------
+
+def test_the_demo_home_page_for_each_state(client, db, mock):
+    from demo_site import build
+    build(db)
+    seen = {code: as_state(client, code) for code in STATES}
+    base = compose(client, "/")
+    assert seen["new_visitor"]["blocks"] == base["blocks"] == seen["mixed_signals"]["blocks"]
+    assert headline(seen["curious_explorer"], "event_feature") == "A Kathak weekend for the curious"
+    assert headline(seen["curious_explorer"], "hero") == headline(base, "hero")
+    beginner = seen["beginner"]
+    assert block(beginner, "story")["slots"]["headline"] == "New to classical dance? Start here"
+    assert headline(beginner, "cta_banner") == "Try a class free before you decide"
+    assert block(beginner, "cta_banner")["slots"]["cta"] == {"kind": "cta", "label": "Start free", "url": "/free",
+                                                             "style": "primary"}
+    ready = seen["ready_to_enrol"]
+    assert [b["block_slug"] for b in ready["blocks"]][:2] == ["hero", "cta_banner"]
+    assert headline(ready, "hero") == "Your Bharatanatyam classes are ready"
+    assert block(ready, "cta_banner")["slots"]["cta"]["style"] == "sticky"
+    back = seen["returning_student"]
+    assert headline(back, "hero") == "Welcome back"
+    assert block(back, "cta_banner")["slots"]["cta"]["style"] == "floating"

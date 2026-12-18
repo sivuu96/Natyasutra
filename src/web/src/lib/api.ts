@@ -4,6 +4,7 @@ import { cache } from "react";
 import type { ComposeResponse } from "./contract.gen";
 import type { PreviewCheck } from "./preview";
 import type { SitemapResponse } from "./sitemap.gen";
+import type { VisitorState } from "./visitor";
 
 export type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -13,8 +14,8 @@ export type ComposeResult = { found: true; page: ComposeResponse; previewEnded?:
 
 export class SiteApiError extends Error {}
 
-/** Query parameters the website never forwards: Next's own, visits (not tracked yet), and preview tokens, which
- * come only from the preview cookie (lib/preview.ts), never from an address someone can share. */
+/** Query parameters the website never forwards: Next's own, and visits and preview tokens, which come only from
+ * their cookies (lib/visitor.ts, lib/preview.ts), never from an address someone can share. */
 const NOT_FORWARDED = new Set(["path", "visit_id", "preview", "token"]);
 
 export function apiBase(): string {
@@ -38,19 +39,22 @@ export function forwardedParams(searchParams: SearchParams): [string, string][] 
   return out.sort(([a], [b]) => a.localeCompare(b));   // one cache entry per distinct query
 }
 
-export function composeUrl(address: string, searchParams: SearchParams = {}, previewToken?: string | null): string {
+export function composeUrl(address: string, searchParams: SearchParams = {}, previewToken?: string | null,
+                           visitId?: string | null): string {
   const query = new URLSearchParams([["path", address], ...forwardedParams(searchParams)]);
   if (previewToken) query.set("preview", previewToken);
+  if (visitId) query.set("visit_id", visitId);
   return `${apiBase()}/api/compose?${query}`;
 }
 
-async function fetchCompose(url: string, preview = false): Promise<ComposeResult> {
+/** private: a preview (drafts) or a visit (personalised); never kept. */
+async function fetchCompose(url: string, preview = false, isPrivate = preview): Promise<ComposeResult> {
   let response: Response;
   try {
     response = await fetch(url, {
       headers: { accept: "application/json" },
       // The API says public, max-age=60 for pages without a visit. A preview holds drafts: never kept.
-      ...(preview ? { cache: "no-store" as const } : { next: { revalidate: 60 } }),
+      ...(isPrivate ? { cache: "no-store" as const } : { next: { revalidate: 60 } }),
       signal: AbortSignal.timeout(10_000),
     });
   } catch (err) {
@@ -68,17 +72,35 @@ async function fetchCompose(url: string, preview = false): Promise<ComposeResult
   return { found: true, page };
 }
 
-const cachedCompose = cache((url: string, preview: boolean) => fetchCompose(url, preview));
+const cachedCompose = cache((url: string, preview: boolean, isPrivate: boolean) => fetchCompose(url, preview, isPrivate));
 
 /** The composed page at ``address``. Cached per request by its URL, so the page and its metadata make one call.
- * With a preview token, drafts are included; if the token is no longer good, the live page, marked previewEnded. */
+ * With a preview token, drafts are included; if the token is no longer good, the live page, marked previewEnded.
+ * With a visit id, the page is personalised for that visit (lib/visitor.ts). */
 export async function composePage(address: string, searchParams: SearchParams = {},
-                                  previewToken?: string | null): Promise<ComposeResult> {
-  if (!previewToken) return cachedCompose(composeUrl(address, searchParams), false);
-  const result = await cachedCompose(composeUrl(address, searchParams, previewToken), true);
+                                  previewToken?: string | null, visitId?: string | null): Promise<ComposeResult> {
+  const visit = !!visitId;
+  if (!previewToken) return cachedCompose(composeUrl(address, searchParams, null, visitId), false, visit);
+  const result = await cachedCompose(composeUrl(address, searchParams, previewToken, visitId), true, true);
   if (!result.previewEnded) return result;
-  return { ...(await cachedCompose(composeUrl(address, searchParams), false)), previewEnded: true };
+  return { ...(await cachedCompose(composeUrl(address, searchParams, null, visitId), false, visit)),
+           previewEnded: true };
 }
+
+async function fetchVisitorStatesOnce(): Promise<VisitorState[] | null> {
+  try {
+    const response = await fetch(`${apiBase()}/api/visitor-states`, {
+      headers: { accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(5_000) });
+    if (!response.ok) return null;
+    const body = (await response.json()) as { states?: VisitorState[] };
+    return Array.isArray(body.states) ? body.states : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The mock's visitor states (GET /api/visitor-states), or null when the mock is off or the API can't say. */
+export const fetchVisitorStates = cache(fetchVisitorStatesOnce);
 
 /** Asks the site API whether a preview link's token is good (GET /api/preview). */
 export async function checkPreview(token: string): Promise<PreviewCheck> {
