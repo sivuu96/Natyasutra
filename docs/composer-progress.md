@@ -11,7 +11,7 @@ step per session. Update this file at the end of each step.
 | 2 | Public site API in `src/api/` (FastAPI): content read services, the deterministic composer, `GET /api/compose`, contract (JSON Schema) | **Done** (2026-12-17) |
 | 3a | Website in `src/web/` (Next.js, TypeScript, Tailwind): setup, tokens, header, nav and footer, types generated from the contract, API client, one generic page, a component per block, Home and Class end to end, block tests | **Done** (2026-12-17) |
 | 3b | Website: the other fixed pages and the subject templates checked end to end, with their tests; the sitemap, SEO metadata and redirects from `canonical_path` | **Done** (2026-12-17) |
-| 4 | (Folded into 3b: the other fixed pages and subject templates on the website) | |
+| 4 | Whole-site check: open items from 1–3b, all test suites, `next build`, every page in the contract against `GET /api/compose`, redirects and the sitemap | **Done** (2026-12-18) |
 | 5 | Admin: "Page layouts" under `/site` (placements by zone, slot fills, picks, preview) | Next |
 | 6 | Mock intent provider wired through: variants, button styles, decision zone promotion, replacements, 6 visitor states | |
 
@@ -283,9 +283,55 @@ pass (this one).
   `PageInfo` if product rich results are wanted.
 
 **Not done in 3b:**
-- The demo's pictures point at `media.test`, so they don't load when the demo runs. That is only the demo.
+- ~~The demo's pictures point at `media.test`~~: fixed in step 4.
 - The phone check of the sticky and floating buttons was done from the code, as no browser was available.
   Neither style is used by any seeded composition yet. Step 6 promotes them, and should look at them on a phone.
+
+## Step 4: what was done
+
+- **Tests that broke with the date.** On 2026-12-18, 8 API tests failed: the demo's review dates and the
+  sitemap's `updated_on` came from the real clock (rows default `created_at` to now). `tests/demo_site.py` now
+  stamps every row with a fixed time (2026-12-10 09:00), and the website's fixtures were regenerated with it.
+- **Stable orders.** That showed that reviews with the same rating came back in any order. Every list the API
+  sorts now ends with its id (reviews, mudras, pages, dance forms, gurus, mudra groups, search, sections, an
+  item's media, quotes), so the same data always gives the same page.
+- **The demo's pictures load.** `tools/demo_api.py` draws placeholder pictures at `/demo-media/{key}` and points
+  its media base there. The real API and the tests are unchanged.
+- **A whole-site check, `src/api/tools/site_check.py`** (standard library only, so it can run against any
+  deployment). It reads the fixed pages and route prefixes from `docs/page-composer.md` and the pages from
+  `GET /api/sitemap`, and checks, through the API and the website:
+  - every fixed page composes at its own address and is in the sitemap (but `/search`);
+  - every route prefix has pages in the sitemap;
+  - every sitemap page composes with `canonical_path` equal to its path, and renders with one h1, its canonical
+    link, no `noindex` and JSON-LD that parses;
+  - `/sitemap.xml` lists exactly the API's pages, and `robots.txt` points to it and keeps out `/search`;
+  - redirects: a trailing slash, a guru by id or by another name (keeping the query), a slug in capitals;
+  - unknown addresses are 404 with `noindex`; search results and filtered or paged listings are `noindex`;
+  - every picture loads.
+  A test keeps the doc's lists equal to the seeded templates and routes. It was checked to fail when a page
+  leaves the sitemap or a `canonical_path` is wrong.
+- **CI:** a new `site` job builds the website, starts it with the demo API, and runs the check.
+- **Results:** admin and db 396 tests, site API 85, website 156, all passing; `typecheck`, `contract:check` and
+  `next build` clean. On the demo: 15 fixed pages, 13 routes, 92 sitemap pages, 82 redirects, 3 not-found
+  addresses, 3 `noindex` views and 18 pictures, all good.
+- **Slugs in capitals:** on MySQL (`_ci` collation) `/classes/ADAVUS` finds the page and redirects to the
+  canonical address; on SQLite (the demo and the tests) it is a 404. The check accepts either.
+
+**Still open:**
+
+- `058` has run on MySQL only in CI (`admin-mysql`), not yet on dev. See "Before applying `058` on dev" above.
+- `site/defaults/hero.webp` must be uploaded to the site's storage.
+- Three seeded mudras have no meaning yet; the team should write them before publishing.
+- The sticky and floating buttons still need a look on a real phone (step 6).
+
+**Decisions waiting for you** (each explained under its step above):
+
+1. The darker brand pink (#d81b60) and gold text, for WCAG AA (3b).
+2. Filtered and paged listings not indexed (3b).
+3. Lesson videos of paid classes in the sitemap, or a rule in `content.live_item` to hide them (3b).
+4. No `Product` JSON-LD unless `PageInfo` gets a price or reviews (3b).
+5. Guru addresses `/gurus/{id}-{name}` (2).
+6. The 52 mudras seeded as drafts, so 404 until published (2).
 
 ## Step 5: what to do next
 
