@@ -12,8 +12,8 @@ step per session. Update this file at the end of each step.
 | 3a | Website in `src/web/` (Next.js, TypeScript, Tailwind): setup, tokens, header, nav and footer, types generated from the contract, API client, one generic page, a component per block, Home and Class end to end, block tests | **Done** (2026-12-17) |
 | 3b | Website: the other fixed pages and the subject templates checked end to end, with their tests; the sitemap, SEO metadata and redirects from `canonical_path` | **Done** (2026-12-17) |
 | 4 | Whole-site check: open items from 1–3b, all test suites, `next build`, every page in the contract against `GET /api/compose`, redirects and the sitemap | **Done** (2026-12-18) |
-| 5 | Admin: "Page layouts" under `/site` (placements by zone, slot fills, picks, preview) | Next |
-| 6 | Mock intent provider wired through: variants, button styles, decision zone promotion, replacements, 6 visitor states | |
+| 5 | Admin: "Page layouts" under `/site` (placements by zone, slot fills, picks, preview) and "Mudras" (check and publish the seeded drafts) | **Done** (2026-12-18) |
+| 6 | Mock intent provider wired through: variants, button styles, decision zone promotion, replacements, 6 visitor states; editing personalised placements in the admin | Next |
 
 Not in this work: sign-in, cart, checkout, the learning player and account pages; visit and signal tracking; the
 real intent and recommendation engines; the conversation agent; deploying the website.
@@ -333,9 +333,75 @@ pass (this one).
 5. Guru addresses `/gurus/{id}-{name}` (2).
 6. The 52 mudras seeded as drafts, so 404 until published (2).
 
-## Step 5: what to do next
+## Step 5: what was done
 
-The admin's "Page layouts" under `/site` (`src/admin`): for each template, its placements by zone; edit a
-placement's slot fills and picks; check them with `fill_rules.check_template`; preview the page. Before writing
-`cms_*` rows, it should check what the composer will accept. The preview can call `GET /api/compose` or render the
-website at the path.
+Two new screens in the admin (`src/admin`), in the Site menu. The screens that were already there cover the rest:
+Site > Page blocks (`/site`: zones, blocks, slots, variants, button styles) and Site > SEO (`/site/pages`).
+
+- **Site > Page layouts** (`/site/layouts`, `app/layouts.py`, `app/routes/layouts.py`):
+  - **The list.** Every page template: the fixed pages with their address, and the subject pages with their route.
+    Each shows its number of blocks, whether it is switched on, and anything to fix.
+  - **A template.** The 7 zones, each with its blocks in order. For each block you see what fills its slots and
+    whether it is live, scheduled, ended or switched off. Blocks can be added (only those that suit the zone),
+    moved up and down, and the whole page switched off and on.
+  - **A block.** Its heading, variant, start and end, and on or off. Then each slot, filled by any source the
+    slot allows:
+    - the team's own words;
+    - a button (label, safe link, style);
+    - a picture;
+    - a field of the page's subject (subject pages only);
+    - a rule: subject, filters, sort and count, i.e. the query builder;
+    - a recommendation;
+    - hand-picked items, people or reviews, with search, ordering and removal.
+  - **Every change is checked first.** It goes through `fill_rules` (`check_fill` and `check_template`, the rules
+    the site API uses). A change that would break a page is refused with the reason, and nothing is saved. That
+    includes a rule the subject can't be filtered by, a required slot left empty, or a zone that can't be left
+    out losing its last block.
+  - **The audit log.** Every change is recorded in it, and it now keeps nested values (a fill's rule) as JSON.
+  - **Preview.** Shows, block by block, what `GET /api/compose` builds for the page (`SITE_API_URL`), with links
+    back to each block and to the live page (`SITE_URL`). A subject template is previewed on one of its pages
+    found in `/api/sitemap`, or any path you type. The preview shows only what is published. A draft or a
+    switched-off page shows as "no page at this address".
+- **Site > Mudras** (`/site/mudras`, `app/mudras.py`): the 52 seeded mudras by group, each with its state and
+  what it still needs. You can edit the meaning and short description, and publish, schedule or unpublish one
+  mudra. "Publish the N that are ready" publishes every draft that has a meaning. A mudra without a meaning
+  can't go live, and a live one can't lose its meaning.
+- **Permissions:**
+  - looking: `programme.view`;
+  - changing a layout: `composer.manage`;
+  - a mudra's words: `programme.update`;
+  - publishing a mudra: `programme.publish`.
+- **The seed loader** used by the API tests moved to `src/db/seed_orm.py`, so the admin tests use the same seed.
+- **Tests:** `admin/tests/test_layouts.py`, 19 tests on the real `058` seed. Every seeded layout and block opens
+  with nothing to fix. The tests cover:
+  - each fill source;
+  - refused fills and clears;
+  - picks;
+  - adding, ordering, scheduling and switching off blocks;
+  - a page switched off and on;
+  - permissions;
+  - the preview with the API answering, away, and turned off;
+  - publishing mudras.
+
+  Admin and db: 415 tests pass. Site API: 85 pass.
+
+**Left for later** (not needed to run the site):
+
+- **Personalised placements** (replacements, experiences, learning states, confidence) are shown as a count and
+  kept as they are, but not edited. That comes with step 6, once the site knows its visitors.
+- **Previewing drafts.** The preview shows only what is published. Showing drafts needs a signed preview token
+  that the API accepts. This was in the plan and has not been done.
+- **Pictures in a fill.** A picture is chosen by typing its storage key; there is no upload or picker yet.
+- **Removing blocks.** A block can be switched off but not deleted. Its history stays.
+- **New templates.** Templates come from the seed, so a new page type still needs a migration.
+- **Mudras.** Pictures and the long text of each mudra are not edited here yet. The three without a meaning need
+  one before "Publish the N that are ready" includes them.
+
+**Decisions waiting for you:** the six under step 4, unchanged. For 6 (mudras seeded as drafts), the team can
+now publish them from Site > Mudras.
+
+## Step 6: what to do next
+
+Wire a mock intent provider through the site API and the website. It should cover variants, button styles,
+decision zone promotion, replacements and the 6 visitor states. Then let the admin edit personalised placements
+on the block screen from step 5.

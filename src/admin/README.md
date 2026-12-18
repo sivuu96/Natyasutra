@@ -45,6 +45,13 @@ INSERT INTO usr_account_roles (account_id, role) VALUES (LAST_INSERT_ID(), 'supe
 With `SMTP_HOST` empty and `APP_ENV=development`, the sign-in code is written to the console
 instead of being emailed.
 
+For the page preview under Site > Page layouts, point the admin at the public site API and the website:
+
+```bash
+export SITE_API_URL="http://localhost:8100"      # src/api; empty turns the preview off
+export SITE_URL="https://www.natyasutra.com"     # for the "Open on the site" links
+```
+
 ## Tests
 
 The tests use an in-memory SQLite database, so they need no MySQL server:
@@ -68,6 +75,9 @@ and a sign-in and edit as the row-only app user (`.github/workflows/ci.yml`).
 | `app/articles.py` | Articles and news: validation and editing |
 | `app/content.py` | Shared labels, validation and the change history |
 | `app/mailer.py` | Sends the code by SMTP (Brevo in production) |
+| `app/layouts.py` | Site > Page layouts: blocks on each page template, slot fills and picks, checked by `app/fill_rules.py` |
+| `app/site_preview.py` | Reads `GET /api/compose` and `/api/sitemap` from the site API for the preview |
+| `app/mudras.py` | Site > Mudras: check and publish the 52 seeded mudras |
 | `app/models.py` | The tables the app reads and writes, mapped to the DDL in `db/ddl` |
 | `app/templates/` | The pages. Plain HTML with Jinja2 |
 | `app/static/admin.css` | Styles. No build step |
