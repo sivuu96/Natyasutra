@@ -220,6 +220,40 @@ jobs:
         run: npm test
       - run: npm run build
 
+  site:
+    name: Whole site, end to end (demo API and the built website)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: src/*/requirements*.txt
+      - run: pip install -r src/admin/requirements-dev.txt -r src/api/requirements-dev.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: src/web/package-lock.json
+      - name: Build the website
+        working-directory: src/web
+        run: npm ci && npm run build
+      - name: Start the demo API and the website
+        run: |
+          (cd src/api && PYTHONPATH=.:../admin:../db python tools/demo_api.py > "$RUNNER_TEMP/api.log" 2>&1 &)
+          (cd src/web && SITE_API_URL=http://127.0.0.1:8100 SITE_URL=https://www.natyasutra.com \
+            npm run start > "$RUNNER_TEMP/web.log" 2>&1 &)
+          for url in http://127.0.0.1:8100/api/health http://127.0.0.1:3000/robots.txt; do
+            for _ in $(seq 1 60); do curl --silent --fail --output /dev/null "$url" && break; sleep 1; done
+          done
+      # Every page in docs/page-composer.md and the sitemap: composed, rendered, redirected, 404s, noindex, pictures.
+      - name: Check every page (src/api/tools/site_check.py)
+        run: python src/api/tools/site_check.py --api http://127.0.0.1:8100 --web http://127.0.0.1:3000
+      - name: Server logs
+        if: failure()
+        run: cat "$RUNNER_TEMP/api.log" "$RUNNER_TEMP/web.log"
+
   react:
     name: React build
     runs-on: ubuntu-latest

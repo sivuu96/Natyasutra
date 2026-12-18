@@ -19,7 +19,14 @@ SITE_API_DATABASE_URL='mysql+pymysql://natya_app:…@127.0.0.1:3306/natyasutra?c
 Open `http://127.0.0.1:8100/api/docs`. The API only reads, so it can use a user with `SELECT` alone.
 
 Without a database, `PYTHONPATH=.:../admin:../db python tools/demo_api.py` serves a small demo site
-(`tests/demo_site.py`) from memory, for running the website (`src/web`).
+(`tests/demo_site.py`) from memory, for running the website (`src/web`). Its pictures are placeholders it draws
+itself, at `/demo-media/{key}`.
+
+To check the whole site, run `python tools/site_check.py --api http://127.0.0.1:8100 --web http://127.0.0.1:3000`
+(standard library only, so it can run against any deployment). It checks every page that `docs/page-composer.md`
+and the sitemap list: each one composes and renders with one h1 and its canonical link, redirects and 404s
+behave, `sitemap.xml` and `robots.txt` are right, and the pictures load. CI's `site` job runs it against the demo
+and the built website.
 
 | Setting | Default | |
 |---|---|---|
