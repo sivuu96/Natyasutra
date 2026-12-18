@@ -113,7 +113,7 @@ def placement_add(request: Request, template_id: int, form: FormData = Depends(p
 
 @router.get("/site/layouts/{template_id}/placements/{placement_id}", response_class=HTMLResponse)
 def placement_detail(request: Request, template_id: int, placement_id: int, find: int | None = None, q: str = "",
-                     me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
+                     pq: str = "", me: Account = Depends(require(VIEW)), db: Session = Depends(get_db)):
     t, p = _placement(db, template_id, placement_id)
     view = svc.placement_view(db, t, p)
     fields = svc.placement_fields(db, p.block_id)
@@ -128,9 +128,11 @@ def placement_detail(request: Request, template_id: int, placement_id: int, find
                          "subjects": svc.query_subjects_for(f.slot),
                          "pick_kinds": svc.pick_kinds(f.slot),
                          "config": rules._config(f.fill.config) if f.fill else None} for f in view.fills}
+    media = any(f.slot.slot_type == "media" for f in view.fills)
+    pictures = svc.site_pictures(db, pq) if media else []
     mine = [x for x in svc.problems(db, t) if f"placement {p.id}" in x]
     return page(request, "layout_placement.html", me=me, t=t, v=view, fields=fields, values=values, slots=slots,
-                find=find, q=q, found=found, problems=mine, address=svc.address(db, t),
+                find=find, q=q, found=found, pq=pq, pictures=pictures, problems=mine, address=svc.address(db, t),
                 SOURCE_LABELS=svc.SOURCE_LABELS, SOURCE_HELP=svc.SOURCE_HELP, SORT_LABELS=svc.SORT_LABELS,
                 FILTER_LABELS=svc.FILTER_LABELS, FILTER_VALUES=rules.FILTER_VALUES, SUBJECTS=rules.SUBJECTS,
                 SUBJECT=rules.SUBJECT, CTA_STYLES=rules.CTA_STYLES)

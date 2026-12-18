@@ -548,3 +548,124 @@ def test_mudras_need_the_publish_permission(seeded):
     token = csrf(page.text)
     assert viewer.post(f"/site/mudras/{pataka.id}/publish", data={"csrf_token": token, "action": "now"}).status_code == 403
     assert viewer.post("/site/mudras/publish-ready", data={"csrf_token": token}).status_code == 403
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# A media slot's picture: uploaded, or one already on the site (step 6a)
+# ---------------------------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def storage_folder(tmp_path, monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "media_bucket", "")
+    monkeypatch.setattr(settings, "media_dir", str(tmp_path))
+    return tmp_path
+
+
+def _png(width=1200, height=600) -> bytes:
+    import io
+    from PIL import Image
+    out = io.BytesIO()
+    Image.new("RGB", (width, height), (120, 30, 60)).save(out, "PNG")
+    return out.getvalue()
+
+
+def _uploaded(data: bytes, name="hero.png") -> str:
+    """What the browser leaves in the picture field after an upload: a key under uploads/ with the file there."""
+    from app import uploads
+    key = f"uploads/2026/12/{name}"
+    uploads.storage().write(key, data, "image/png")
+    return key
+
+
+def _library_photo(db, title, key, alt=None):
+    from tests.conftest import make_item
+    from app.models import Media
+    item = make_item(db, title, status="published")
+    item.kind = "media"
+    db.add(Media(item_id=item.id, media_type="photo", source="upload", storage_key=key, alt_text=alt,
+                 mime_type="image/webp", width=1600, height=900))
+    db.commit()
+    return item
+
+
+def _media_slot(seeded):
+    for t in seeded.execute(select(CmsPageTemplate).order_by(CmsPageTemplate.id)).scalars():
+        for p in seeded.execute(select(CmsPlacement).where(CmsPlacement.template_id == t.id)
+                                .order_by(CmsPlacement.id)).scalars():
+            slot = seeded.execute(select(CmsBlockSlot).where(CmsBlockSlot.block_id == p.block_id,
+                                                             CmsBlockSlot.slot_type == "media")).scalars().first()
+            if slot is not None and "text" in layouts.sources_for(slot, t.subject):
+                return t, p, slot
+    raise AssertionError("the seed has no media slot the team can fill")
+
+
+def test_a_picture_uploaded_from_the_computer_fills_a_media_slot(client, seeded, storage_folder):
+    t, p, slot = _media_slot(seeded)
+    page_html = client.get(url(t, p)).text
+    assert 'name="image_key"' in page_html and "data-upload" in page_html
+    assert "There are no pictures in the media library yet" in page_html
+
+    key = _uploaded(_png())
+    r = post(client, url(t, p, slot), source="text", image_key=key, pick_key="")
+    assert "saved" in r.text, r.text[:2000]
+    seeded.expire_all()
+    assert fill(seeded, p, slot).config == {"image_key": key}
+    assert (storage_folder / "uploads/2026/12/hero/w800.webp").is_file()          # claimed: web sizes made
+    assert "picture-preview" in client.get(url(t, p)).text                         # shown on the form
+
+    # Saved again unchanged: not checked again (the file could have been tidied away), still the same picture
+    (storage_folder / key).unlink()
+    r = post(client, url(t, p, slot), source="text", image_key=key, pick_key="")
+    assert "saved" in r.text
+    # A new upload that isn't a picture is refused, and nothing changes
+    bad = _uploaded(b"not a picture at all", "notes.png")
+    r = post(client, url(t, p, slot), source="text", image_key=bad, pick_key="")
+    assert "not a picture" in r.text
+    seeded.expire_all()
+    assert fill(seeded, p, slot).config == {"image_key": key}
+
+
+def test_a_picture_already_on_the_site_can_be_found_and_chosen(client, seeded, storage_folder):
+    t, p, slot = _media_slot(seeded)
+    _library_photo(seeded, "Margam at the Music Academy", "legacy/photos/margam_2019.jpg", alt="Dancers on stage")
+    _library_photo(seeded, "Workshop poster", "uploads/2026/11/poster.png")
+    gone = _library_photo(seeded, "Old banner", "uploads/2026/10/banner.png")
+    gone.status = "archived"
+    seeded.commit()
+
+    page_html = html.unescape(client.get(url(t, p)).text)
+    assert "The newest pictures on the site" in page_html
+    assert "Margam at the Music Academy" in page_html and "Workshop poster" in page_html
+    assert "Old banner" not in page_html                                           # archived: not offered
+
+    found = html.unescape(client.get(url(t, p) + "?pq=margam_2019").text)          # by file name, _ taken literally
+    assert "Margam at the Music Academy" in found and "Workshop poster" not in found
+    assert "No picture on the site matches that" in client.get(url(t, p) + "?pq=nothing-like-it").text
+    by_alt = html.unescape(client.get(url(t, p) + "?pq=dancers").text)            # by alt text
+    assert "Margam at the Music Academy" in by_alt and "Workshop poster" not in by_alt
+
+    r = post(client, url(t, p, slot), source="text", image_key="", pick_key="legacy/photos/margam_2019.jpg")
+    assert "saved" in r.text
+    seeded.expire_all()
+    assert fill(seeded, p, slot).config == {"image_key": "legacy/photos/margam_2019.jpg"}
+
+    # A new upload and a picked picture at once: which one was meant? Refused.
+    key = _uploaded(_png(), "other.png")
+    r = post(client, url(t, p, slot), source="text", image_key=key, pick_key="uploads/2026/11/poster.png")
+    assert "Choose one picture" in r.text
+    # Picking while the field still holds the picture now is the usual case
+    r = post(client, url(t, p, slot), source="text", image_key="legacy/photos/margam_2019.jpg",
+             pick_key="uploads/2026/11/poster.png")
+    assert "saved" in r.text
+    seeded.expire_all()
+    assert fill(seeded, p, slot).config == {"image_key": "uploads/2026/11/poster.png"}
+    # A picture and a video at once is still refused
+    r = post(client, url(t, p, slot), source="text", image_key="uploads/2026/11/poster.png",
+             video_url="https://www.youtube.com/watch?v=abc")
+    assert "not both" in r.text
+    # A pick must be a picture in the library: an unchecked upload can't be slipped in that way
+    r = post(client, url(t, p, slot), source="text", image_key="", pick_key=_uploaded(b"junk", "sneaky.png"))
+    assert "not in the site's media library" in r.text
+    seeded.expire_all()
+    assert fill(seeded, p, slot).config == {"image_key": "uploads/2026/11/poster.png"}

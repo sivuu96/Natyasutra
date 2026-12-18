@@ -26,6 +26,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import fill_rules as rules
+from app import uploads
 from app.content import ValidationError
 from app.forms import Field, parse
 from app.models import (Account, CmsBlock, CmsBlockSlot, CmsBlockVariant, CmsPageTemplate, CmsPlacement,
@@ -405,8 +406,55 @@ def _text(form, name: str) -> str:
     return raw.strip() if isinstance(raw, str) else ""
 
 
-def config_from_form(slot: CmsBlockSlot, source: str, form) -> dict | None:
-    """The fill's config from the form of its source. Checked afterwards by the fill rules."""
+def picture_from_form(db: Session | None, form, current: str | None) -> str | None:
+    """A media slot's picture: one chosen from the site's pictures (pick_key, already checked when it was added to
+    the media library), or the picture field, which holds the picture now, a picture just uploaded from the admin's
+    computer (checked here and given its web sizes), or a stored file's name typed in."""
+    picked, typed = _text(form, "pick_key"), _text(form, "image_key")
+    if picked:
+        if typed.startswith(uploads.UPLOADED) and typed not in (picked, current):
+            raise ValidationError("Choose one picture: upload one, or pick one already on the site, not both.")
+        if picked != current and (db is None or not _in_library(db, picked)):
+            raise ValidationError("That picture is not in the site's media library. Choose another.")
+        return picked
+    if not typed:
+        return None
+    if typed.startswith(uploads.UPLOADED) and typed != current:
+        return uploads.claim(typed).key
+    return typed
+
+
+PICTURES_SHOWN = 24
+
+
+def _photos():
+    return (select(Media.storage_key).join(Item, Item.id == Media.item_id)
+            .where(Media.media_type == "photo", Media.storage_key.is_not(None), Item.deleted_at.is_(None),
+                   Item.status != "archived"))
+
+
+def _in_library(db: Session, key: str) -> bool:
+    return db.execute(_photos().where(Media.storage_key == key).limit(1)).first() is not None
+
+
+def site_pictures(db: Session, q: str = "", limit: int = PICTURES_SHOWN) -> list[dict]:
+    """Pictures already in the site's storage (photos in the media library), newest first, for a media slot.
+    q matches the title, the alt text or the file name."""
+    stmt = (_photos().add_columns(Item.title, Media.alt_text, Media.width, Media.height)
+            .order_by(Item.updated_at.desc(), Item.id.desc()).limit(limit))
+    q = q.strip()
+    if q:
+        like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        stmt = stmt.where(Item.title.ilike(like, escape="\\") | Media.alt_text.ilike(like, escape="\\")
+                          | Media.storage_key.ilike(like, escape="\\"))
+    return [{"key": key, "title": title, "alt": alt or title, "size": f"{w} × {h}" if w and h else ""}
+            for key, title, alt, w, h in db.execute(stmt).all() if rules.KEY.match(key or "")]
+
+
+def config_from_form(slot: CmsBlockSlot, source: str, form, current: dict | None = None,
+                     db: Session | None = None) -> dict | None:
+    """The fill's config from the form of its source. Checked afterwards by the fill rules.
+    current: the fill's config now, so an unchanged picture isn't checked again."""
     if source == "text":
         if slot.slot_type == "text":
             return {"text": _text(form, "text")}
@@ -416,10 +464,11 @@ def config_from_form(slot: CmsBlockSlot, source: str, form) -> dict | None:
                 cfg["style"] = _text(form, "style")
             return cfg
         if slot.slot_type == "media":
-            if _text(form, "image_key") and _text(form, "video_url"):
+            image = picture_from_form(db, form, (current or {}).get("image_key"))
+            if image and _text(form, "video_url"):
                 raise ValidationError("Give a picture or a video link, not both.")
-            if _text(form, "image_key"):
-                return {"image_key": _text(form, "image_key")}
+            if image:
+                return {"image_key": image}
             if _text(form, "video_url"):
                 return {"video_url": _text(form, "video_url")}
             raise ValidationError("Give a picture or a video link.")
@@ -473,10 +522,10 @@ def save_fill(db: Session, actor: Account, t: CmsPageTemplate, p: CmsPlacement, 
         raise ValidationError("That kind of content can't fill this slot.")
     if source == "picked":
         raise ValidationError("Add the first item below to hand-pick this slot.")
-    config = config_from_form(slot, source, form)
+    fill = _fill(db, p, slot)
+    config = config_from_form(slot, source, form, fill.config if fill and fill.source == source else None, db)
     _fill_problems(slot, source, config, t.subject, [])
     before = problems(db, t)
-    fill = _fill(db, p, slot)
     old = (fill.source, fill.config) if fill else None
     if fill is None:
         fill = CmsSlotFill(placement_id=p.id, slot_id=slot.id, source=source, config=config)

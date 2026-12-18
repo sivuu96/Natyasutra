@@ -420,3 +420,5 @@ fieldset.period .hint { margin-top: 0.3rem; }
 .money-bar span { min-width: 2px; }
 .money-legend { list-style: none; padding: 0; margin: .6rem 0 0; display: flex; flex-wrap: wrap; gap: .35rem 1.25rem; font-size: .95rem; }
 .money-legend li { white-space: nowrap; }
+/* A media slot's "already on the site" pictures (Site > Page layouts) */
+.picture-pick img { width: 96px; height: 64px; object-fit: cover; border-radius: 4px; border: 1px solid var(--line); vertical-align: middle; }

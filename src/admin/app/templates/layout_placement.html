@@ -26,7 +26,8 @@
     {{ ui.post_button('/site/layouts/' ~ t.id ~ '/placements/' ~ v.p.id ~ '/slots/' ~ f.slot.id ~ '/picks/' ~ k.id ~ '/remove', 'Take out', 'btn-danger') }}{% endif %}</li>{% endfor %}</ol>{% endif %}
   {% if editable %}
   {% for source in s.sources %}
-  <details {% if source == current %}open{% endif %}><summary>{{ SOURCE_LABELS[source] }}{% if source == current %} (now){% endif %}</summary>
+  {% set media_text = source == 'text' and f.slot.slot_type == 'media' %}
+  <details {% if source == current or (media_text and pq) %}open{% endif %}><summary>{{ SOURCE_LABELS[source] }}{% if source == current %} (now){% endif %}</summary>
     <p class="hint">{{ SOURCE_HELP[source] }}</p>
     {% if source == 'picked' %}
       {% if s.pick_kinds %}
@@ -41,6 +42,11 @@
       {% endif %}
       {% else %}<p class="muted">Nothing can be hand-picked for this slot.</p>{% endif %}
     {% else %}
+    {% if media_text %}
+    <form autocomplete="off" method="get" action="/site/layouts/{{ t.id }}/placements/{{ v.p.id }}#slot-{{ f.slot.id }}" class="inline-row">
+      <input name="pq" value="{{ pq }}" placeholder="Words from the picture's title or file name" aria-label="Find a picture on the site">
+      <button class="btn" type="submit">Find a picture</button></form>
+    {% endif %}
     <form autocomplete="off" method="post" action="/site/layouts/{{ t.id }}/placements/{{ v.p.id }}/slots/{{ f.slot.id }}" class="stack">
       {{ ui.csrf_input() }}<input type="hidden" name="source" value="{{ source }}">
       {% set mine = cfg if source == current else {} %}
@@ -52,7 +58,16 @@
         <p class="hint">An address on the site starting with /, #part-of-this-page, https://, mailto: or tel:.</p>
         <label>Look<select name="style"><option value="">Chosen by the site</option>{% for st in CTA_STYLES %}<option value="{{ st }}" {% if mine.style == st %}selected{% endif %}>{{ st }}</option>{% endfor %}</select></label>
       {% elif source == 'text' and f.slot.slot_type == 'media' %}
-        <label>Picture (its name in the site's storage)<input name="image_key" value="{{ mine.image_key or '' }}" placeholder="site/home/hero.webp"></label>
+        {% if mine.image_key and mine.image_key.startswith(('uploads/', 'legacy/')) %}{{ ui.picture_preview(mine.image_key) }}{% endif %}
+        <label>Picture<input name="image_key" value="{{ mine.image_key or '' }}" maxlength="500" {% if uploads_on() %}data-upload{% endif %}></label>
+        <p class="hint">{% if uploads_on() %}Upload one from this computer, or choose one already on the site below.{% else %}Choose one already on the site below. (Uploading is not set up on this server.){% endif %}</p>
+        <fieldset class="picture-pick"><legend>{% if pq %}Pictures on the site matching “{{ pq }}”{% else %}The newest pictures on the site{% endif %}</legend>
+          <label class="check"><input type="radio" name="pick_key" value="" checked> Keep the picture above</label>
+          {% for pic in pictures %}{% set thumb = picture_view(pic.key, 320, true) %}
+          <label class="check"><input type="radio" name="pick_key" value="{{ pic.key }}">
+            {% if thumb %}<img src="{{ thumb }}" alt="{{ pic.alt }}" loading="lazy">{% endif %} {{ pic.title }} <span class="muted small">{{ pic.size }}</span></label>
+          {% else %}<p class="muted">{% if pq %}No picture on the site matches that.{% else %}There are no pictures in the media library yet.{% endif %}</p>{% endfor %}
+        </fieldset>
         <label>Or a video link<input name="video_url" value="{{ mine.video_url or '' }}" placeholder="https://www.youtube.com/watch?v=…"></label>
       {% elif source == 'entity' %}
         <label>Field<select name="field" required>{% for name in s.entity_fields %}<option value="{{ name }}" {% if mine.field == name %}selected{% endif %}>{{ name.replace('_', ' ') }}</option>{% endfor %}</select></label>
