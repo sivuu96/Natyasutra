@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}Page layouts{% endblock %}
+{% block content %}
+<h1>Page layouts</h1>
+<p class="lead">What each page of the site shows, top to bottom: the blocks in each zone, and where their words, pictures and lists come from.</p>
+<p class="muted">A fixed page has one layout of its own. Every class, every guru, every dance form and so on share one layout, filled from that page's own subject. Every change is checked before it is saved, so a page can't be left broken.</p>
+{% macro rows(list) -%}
+<table class="table">
+  <thead><tr><th>Page</th><th>Address on the site</th><th>Blocks</th><th>Shown</th><th>Problems</th></tr></thead>
+  <tbody>{% for r in list %}
+    <tr><td><a href="/site/layouts/{{ r.t.id }}"><strong>{{ r.t.name }}</strong></a><br><span class="muted small">{{ r.t.code }}</span></td>
+      <td><code>{{ r.address }}</code></td>
+      <td>{{ r.blocks }}</td>
+      <td>{% if r.t.is_active %}{{ ui.badge('On', 'live') }}{% else %}{{ ui.badge('Switched off', 'archived') }}{% endif %}</td>
+      <td>{% if r.problems %}{{ ui.badge(r.problems ~ ' to fix', 'draft') }}{% else %}<span class="muted">None</span>{% endif %}</td></tr>
+  {% else %}<tr><td colspan="5" class="muted">No layouts of this kind yet. They come with the database seed.</td></tr>{% endfor %}</tbody>
+</table>
+{%- endmacro %}
+<h2>Fixed pages</h2>
+{{ rows(fixed) }}
+<h2>Pages about one subject</h2>
+{{ rows(subject) }}
+{% endblock %}

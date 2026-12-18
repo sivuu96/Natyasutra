@@ -184,6 +184,8 @@ NAV: list[tuple[str, list[NavLink]]] = [
         NavLink("Visitors", "/insights/visitors", "report.view"),
     ]),
     ("Site", [
+        NavLink("Page layouts", "/site/layouts", VIEW),
+        NavLink("Mudras", "/site/mudras", VIEW),
         NavLink("Site SEO", "/site/pages", VIEW),
         NavLink("Page blocks", "/site", VIEW),
     ]),

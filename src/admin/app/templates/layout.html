@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}{{ t.name }} layout{% endblock %}
+{% block content %}
+{% call ui.back() %}<p><a href="/site/layouts">&larr; Page layouts</a></p>{% endcall %}
+<h1>{{ t.name }}</h1>
+<p class="lead"><code>{{ address }}</code> · {% if t.is_active %}{{ ui.badge('On', 'live') }}{% else %}{{ ui.badge('Switched off', 'archived') }}{% endif %}
+  {% if t.subject %}· every {{ t.subject.replace('_', ' ') }} page uses this layout{% endif %}</p>
+{% set editable = 'composer.manage' in perms %}
+<div class="inline-row">
+  <a class="btn" href="/site/layouts/{{ t.id }}/preview">Preview on the site</a>
+  {% if editable %}{{ ui.post_button('/site/layouts/' ~ t.id ~ '/switch', 'Switch this page off' if t.is_active else 'Switch this page on', 'btn-danger' if t.is_active else 'btn',
+       confirm='Switch this page off? The site will answer "page not found" for it.' if t.is_active else '') }}{% endif %}
+</div>
+{% if problems %}
+<div class="card" role="alert" style="margin-top:1rem">
+  <h2>To fix ({{ problems|length }})</h2>
+  <p class="muted">The site leaves out what it can't build, so the page still shows, but these should be fixed.</p>
+  <ul>{% for x in problems %}<li>{{ x }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+{% for zone, placements, suited in zones %}
+<section id="zone-{{ zone.id }}">
+<h2>{{ zone.sort_order }}. {{ zone.name }} {% if not zone.can_skip %}<span class="muted small">(must have a block)</span>{% endif %}</h2>
+{% if zone.purpose %}<p class="muted">{{ zone.purpose }}</p>{% endif %}
+{% if placements %}
+<table class="table"><thead><tr><th>Block</th><th>Heading</th><th>Content</th><th>Shown</th>{% if editable %}<th></th>{% endif %}</tr></thead>
+  <tbody>{% for v in placements %}
+    <tr><td><a href="/site/layouts/{{ t.id }}/placements/{{ v.p.id }}"><strong>{{ v.block.name }}</strong></a>{% if v.variant %}<br><span class="muted small">{{ v.variant.label or v.variant.slug }}</span>{% endif %}
+        {% if v.replacements %}<br><span class="muted small">{{ v.replacements|length }} personalised version{{ 's' if v.replacements|length != 1 }} (not edited here yet)</span>{% endif %}</td>
+      <td>{{ v.p.heading or '' }}</td>
+      <td class="small">{% for f in v.fills %}<div><strong>{{ f.slot.label or f.slot.slug }}:</strong> {{ f.summary }}</div>{% endfor %}</td>
+      <td>{% if v.state == 'on' %}{{ ui.badge('Yes', 'live') }}{% elif v.state == 'off' %}{{ ui.badge('Off', 'archived') }}{% elif v.state == 'scheduled' %}{{ ui.badge('From ' ~ (v.p.starts_at|when), 'scheduled') }}{% else %}{{ ui.badge('Ended', 'ended') }}{% endif %}</td>
+      {% if editable %}<td>{% if placements|length > 1 %}{{ ui.move_buttons('/site/layouts/' ~ t.id ~ '/placements/' ~ v.p.id ~ '/move') }}{% endif %}</td>{% endif %}</tr>
+  {% endfor %}</tbody></table>
+{% else %}<p class="muted">Nothing in this zone.</p>{% endif %}
+{% if editable and suited %}
+<details><summary>Add a block here</summary>
+  <form autocomplete="off" method="post" action="/site/layouts/{{ t.id }}/placements" class="stack card">{{ ui.csrf_input() }}
+    <input type="hidden" name="zone_id" value="{{ zone.id }}">
+    <label>Block<select name="block_id" required>{% for b in suited %}<option value="{{ b.id }}">{{ b.name }}</option>{% endfor %}</select></label>
+    <label>Heading (optional)<input name="heading" maxlength="160"></label>
+    <div class="actions"><button class="btn-primary" type="submit">Add block</button></div>
+  </form></details>
+{% endif %}
+</section>
+{% endfor %}
+{% endblock %}

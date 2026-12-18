@@ -256,7 +256,16 @@ def audit(db: Session, actor: Account, action: str, target_type: str | None = No
 def _jsonable(data: dict | None):
     if data is None:
         return None
-    return {k: content._jsonable(v) for k, v in data.items()}
+    return {k: _json_value(v) for k, v in data.items()}
+
+
+def _json_value(value):
+    """Nested rules (a slot fill's config) stay JSON, not their Python text."""
+    if isinstance(value, dict):
+        return {str(k): _json_value(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_value(v) for v in value]
+    return content._jsonable(value)
 
 
 def not_found(what: str) -> HTTPException:

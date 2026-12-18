@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}{{ v.block.name }} on {{ t.name }}{% endblock %}
+{% block content %}
+{% call ui.back() %}<p><a href="/site/layouts/{{ t.id }}#zone-{{ v.p.zone_id }}">&larr; {{ t.name }}</a></p>{% endcall %}
+<h1>{{ v.block.name }}</h1>
+<p class="lead">On {{ t.name }} (<code>{{ address }}</code>){% if v.block.purpose %}. {{ v.block.purpose }}{% endif %}</p>
+{% set editable = 'composer.manage' in perms %}
+{% if problems %}<div class="card" role="alert"><h2>To fix</h2><ul>{% for x in problems %}<li>{{ x }}</li>{% endfor %}</ul></div>{% endif %}
+
+<h2>The block</h2>
+<form autocomplete="off" method="post" action="/site/layouts/{{ t.id }}/placements/{{ v.p.id }}" class="stack card">
+  {{ ui.csrf_input() }}
+  {{ ui.fields(fields, values) }}
+  {% if editable %}<div class="actions"><button class="btn-primary" type="submit">Save</button></div>{% endif %}
+</form>
+{% if v.replacements %}<p class="muted">This block has {{ v.replacements|length }} personalised version{{ 's' if v.replacements|length != 1 }} for some visitors. They are kept, and edited once the site knows its visitors (step 6).</p>{% endif %}
+
+<h2>What fills it</h2>
+{% for f in v.fills %}{% set s = slots[f.slot.id] %}{% set cfg = s.config or {} %}{% set current = f.fill.source if f.fill else '' %}
+<section class="card" id="slot-{{ f.slot.id }}" style="margin-bottom:1rem">
+  <h3>{{ f.slot.label or f.slot.slug }} <span class="muted small">{{ f.slot.slug }} · {{ f.slot.slot_type }}{% if f.slot.content_type %} of {{ f.slot.content_type }}{% endif %}{% if f.slot.max_length %} · at most {{ f.slot.max_length }}{% endif %}{% if f.slot.is_required %} · must be filled{% endif %}</span></h3>
+  <p><strong>Now:</strong> {{ f.summary }}</p>
+  {% if f.picks %}<ol>{% for k, name in f.picks %}<li>{{ name }}
+    {% if editable %}{{ ui.move_buttons('/site/layouts/' ~ t.id ~ '/placements/' ~ v.p.id ~ '/slots/' ~ f.slot.id ~ '/picks/' ~ k.id ~ '/move') }}
+    {{ ui.post_button('/site/layouts/' ~ t.id ~ '/placements/' ~ v.p.id ~ '/slots/' ~ f.slot.id ~ '/picks/' ~ k.id ~ '/remove', 'Take out', 'btn-danger') }}{% endif %}</li>{% endfor %}</ol>{% endif %}
+  {% if editable %}
+  {% for source in s.sources %}
+  <details {% if source == current %}open{% endif %}><summary>{{ SOURCE_LABELS[source] }}{% if source == current %} (now){% endif %}</summary>
+    <p class="hint">{{ SOURCE_HELP[source] }}</p>
+    {% if source == 'picked' %}
+      {% if s.pick_kinds %}
+      <form autocomplete="off" method="get" action="/site/layouts/{{ t.id }}/placements/{{ v.p.id }}#slot-{{ f.slot.id }}" class="inline-row">
+        <input type="hidden" name="find" value="{{ f.slot.id }}">
+        <input name="q" value="{{ q if find == f.slot.id else '' }}" placeholder="{{ 'A review number' if s.pick_kinds == ['review'] else 'Words from the name' }}" aria-label="Find">
+        <button class="btn" type="submit">Find</button></form>
+      {% if find == f.slot.id %}
+        {% for c in found %}<div class="inline-row">{{ c.name }} <span class="muted small">{{ c.what }}{% if not c.live %} · not live{% endif %}</span>
+          {{ ui.post_button('/site/layouts/' ~ t.id ~ '/placements/' ~ v.p.id ~ '/slots/' ~ f.slot.id ~ '/picks', 'Add', 'btn', hidden={'kind': c.kind, 'target_id': c.id}) }}</div>
+        {% else %}<p class="muted">Nothing found that this slot can show.</p>{% endfor %}
+      {% endif %}
+      {% else %}<p class="muted">Nothing can be hand-picked for this slot.</p>{% endif %}
+    {% else %}
+    <form autocomplete="off" method="post" action="/site/layouts/{{ t.id }}/placements/{{ v.p.id }}/slots/{{ f.slot.id }}" class="stack">
+      {{ ui.csrf_input() }}<input type="hidden" name="source" value="{{ source }}">
+      {% set mine = cfg if source == current else {} %}
+      {% if source == 'text' and f.slot.slot_type == 'text' %}
+        <label>Words<textarea name="text" rows="3" {% if f.slot.max_length %}maxlength="{{ f.slot.max_length }}"{% endif %} required>{{ mine.text or '' }}</textarea></label>
+      {% elif source == 'text' and f.slot.slot_type == 'cta' %}
+        <label>Button words<input name="label" maxlength="60" value="{{ mine.label or '' }}" required></label>
+        <label>Goes to<input name="url" value="{{ mine.url or '' }}" placeholder="/dance-classes" required></label>
+        <p class="hint">An address on the site starting with /, #part-of-this-page, https://, mailto: or tel:.</p>
+        <label>Look<select name="style"><option value="">Chosen by the site</option>{% for st in CTA_STYLES %}<option value="{{ st }}" {% if mine.style == st %}selected{% endif %}>{{ st }}</option>{% endfor %}</select></label>
+      {% elif source == 'text' and f.slot.slot_type == 'media' %}
+        <label>Picture (its name in the site's storage)<input name="image_key" value="{{ mine.image_key or '' }}" placeholder="site/home/hero.webp"></label>
+        <label>Or a video link<input name="video_url" value="{{ mine.video_url or '' }}" placeholder="https://www.youtube.com/watch?v=…"></label>
+      {% elif source == 'entity' %}
+        <label>Field<select name="field" required>{% for name in s.entity_fields %}<option value="{{ name }}" {% if mine.field == name %}selected{% endif %}>{{ name.replace('_', ' ') }}</option>{% endfor %}</select></label>
+      {% else %}
+        <label>Show<select name="subject" required>{% for code in s.subjects %}<option value="{{ code }}" {% if mine.subject == code %}selected{% endif %}>{{ SUBJECTS[code].label }}</option>{% endfor %}</select></label>
+        <fieldset><legend>Only these (leave empty for all)</legend>
+        {% for name, label in FILTER_LABELS.items() %}
+          <label>{{ label }}
+          {% if name in FILTER_VALUES %}<select name="{{ name }}"><option value=""></option>{% for val in FILTER_VALUES[name]|sort %}<option {% if mine[name] == val %}selected{% endif %}>{{ val }}</option>{% endfor %}{% if t.subject %}<option value="{{ SUBJECT }}" {% if mine[name] == SUBJECT %}selected{% endif %}>this page's own</option>{% endif %}</select>
+          {% else %}<input name="{{ name }}" value="{{ mine[name] or '' }}" {% if t.subject %}placeholder="or {{ SUBJECT }} for this page's own"{% endif %}>{% endif %}</label>
+        {% endfor %}</fieldset>
+        <p class="hint">Each kind of content takes some of these only; the check below says which if one doesn't fit.</p>
+        <label>Order<select name="sort"><option value="">The usual order</option>{% for code, label in SORT_LABELS.items() %}<option value="{{ code }}" {% if mine.sort == code %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+        <label>How many<input name="limit" inputmode="numeric" value="{{ mine.limit or (f.slot.max_length if f.slot.slot_type == 'content_array' and f.slot.max_length and f.slot.max_length < 6 else (1 if f.slot.slot_type == 'content_ref' else 6)) }}"></label>
+        {% if t.subject %}<label class="check"><input type="checkbox" name="exclude_subject" value="1" {% if mine.exclude_subject %}checked{% endif %}> Leave out this page's own subject</label>{% endif %}
+        <label class="check"><input type="checkbox" name="search" value="1" {% if mine.search %}checked{% endif %}> Match the visitor's search words (the search page)</label>
+        <fieldset><legend>Filters visitors can change (listing pages)</legend>{% for name, label in FILTER_LABELS.items() %}
+          <label class="check"><input type="checkbox" name="facets" value="{{ name }}" {% if name in (mine.facets or []) %}checked{% endif %}> {{ label }}</label>{% endfor %}</fieldset>
+      {% endif %}
+      <div class="actions"><button class="btn-primary" type="submit">Use this</button></div>
+    </form>
+    {% endif %}
+  </details>
+  {% endfor %}
+  {% if f.fill %}{{ ui.post_button('/site/layouts/' ~ t.id ~ '/placements/' ~ v.p.id ~ '/slots/' ~ f.slot.id ~ '/clear', 'Clear', 'btn-danger', confirm='Clear this slot? The block uses its default, or leaves it out.') }}{% endif %}
+  {% endif %}
+</section>
+{% else %}<p class="muted">This block has no slots.</p>{% endfor %}
+{% endblock %}

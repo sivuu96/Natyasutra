@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}Mudras{% endblock %}
+{% block content %}
+<h1>Mudras</h1>
+<p class="lead">The {{ counts.all }} hand gestures of the Abhinaya Darpana. Each has its own page on the site once it is live.</p>
+<p>{{ ui.badge(counts.live ~ ' live', 'live') }} {{ ui.badge(counts.ready ~ ' ready to publish', 'ready') }} {% if counts.no_meaning %}{{ ui.badge(counts.no_meaning ~ ' need a meaning', 'draft') }}{% endif %}</p>
+<p class="muted">A mudra needs its meaning before it can go live. Check the meanings and descriptions, then publish one at a time or every one that is ready.</p>
+{% if 'programme.publish' in perms and counts.ready %}
+  {{ ui.post_button('/site/mudras/publish-ready', 'Publish the ' ~ counts.ready ~ ' that are ready', 'btn-primary', confirm='Publish ' ~ counts.ready ~ ' mudras now? Their pages go live on the site.') }}
+{% endif %}
+{% set can_edit = 'programme.update' in perms %}{% set can_publish = 'programme.publish' in perms %}
+{% for g, rows in groups %}
+<h2>{{ g.label }} <span class="muted small">({{ rows|length }})</span></h2>
+{% if g.description %}<p class="muted">{{ g.description }}</p>{% endif %}
+<table class="table"><thead><tr><th>#</th><th>Mudra</th><th>Meaning and description</th><th>On the site</th></tr></thead><tbody>
+  {% for r in rows %}<tr id="mudra-{{ r.item.id }}"><td>{{ r.mudra.display_order }}</td>
+    <td><strong>{{ r.item.title }}</strong><br><span class="muted small">/mudra/{{ r.item.slug }}</span></td>
+    <td>{% if can_edit %}<form autocomplete="off" method="post" action="/site/mudras/{{ r.item.id }}" class="stack">{{ ui.csrf_input() }}
+        <label>Meaning<input name="meaning" maxlength="120" value="{{ r.mudra.meaning or '' }}"></label>
+        <label>Description<textarea name="short_description" rows="2" maxlength="500">{{ r.item.short_description or '' }}</textarea></label>
+        <div><button class="btn" type="submit">Save</button></div></form>
+      {% else %}{{ r.mudra.meaning or '' }}{% if not r.mudra.meaning %}<span class="muted">No meaning yet</span>{% endif %}{% endif %}</td>
+    <td>{{ ui.badge(r.pub.label, r.pub.state) }}{% if r.missing %}<br><span class="muted small">Needs: {{ r.missing|join(', ')|lower }}</span>{% endif %}
+      {% if can_publish %}<div class="actions">{% if r.pub.is_on %}{{ ui.post_button('/site/mudras/' ~ r.item.id ~ '/publish', 'Take off the site', 'btn-danger', hidden={'action': 'unpublish'}) }}
+        {% elif not r.missing %}{{ ui.post_button('/site/mudras/' ~ r.item.id ~ '/publish', 'Publish now', 'btn', hidden={'action': 'now'}) }}{% endif %}</div>{% endif %}</td></tr>
+  {% else %}<tr><td colspan="4" class="muted">No mudras in this group.</td></tr>{% endfor %}
+</tbody></table>
+{% endfor %}
+{% endblock %}

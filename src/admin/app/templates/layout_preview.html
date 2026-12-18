@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}Preview: {{ t.name }}{% endblock %}
+{% block content %}
+{% call ui.back() %}<p><a href="/site/layouts/{{ t.id }}">&larr; {{ t.name }}</a></p>{% endcall %}
+<h1>Preview: {{ t.name }}</h1>
+<p class="lead">What the site builds for this page now, as the site API gives it to the website: live content only, for a visitor the site knows nothing about.</p>
+<form autocomplete="off" method="get" action="/site/layouts/{{ t.id }}/preview" class="inline-row">
+  <label>Address on the site<input name="path" value="{{ path }}" placeholder="{{ '/classes/a-class' if t.subject else '/' }}" required></label>
+  <button class="btn" type="submit">Show</button>
+  {% if website %}<a class="btn" href="{{ website }}" target="_blank" rel="noopener">Open on the site</a>{% endif %}
+</form>
+{% if not path %}<p class="muted">No live page uses this layout yet, or the site can't be reached. Type the address of one.</p>
+{% elif answer and not answer.ok %}<div class="card" role="alert"><p>{{ answer.error }}</p></div>
+{% elif answer %}
+  {% if other_template %}<p class="card" role="alert">That address is built from another layout ({{ other_template }}), not this one.</p>{% endif %}
+  <p><strong>{{ answer.data.page.title }}</strong> · <code>{{ answer.data.page.canonical_path }}</code>{% if answer.data.page.canonical_path != path %} (the site sends visitors there){% endif %}</p>
+  <table class="table"><thead><tr><th>Zone</th><th>Block</th><th>What it shows</th></tr></thead><tbody>
+  {% for b in blocks %}<tr><td>{{ b.zone }}</td>
+    <td><a href="/site/layouts/{{ t.id }}/placements/{{ b.placement_id }}"><strong>{{ b.block }}</strong></a>{% if b.variant %}<br><span class="muted small">{{ b.variant }}</span>{% endif %}{% if b.heading %}<br>“{{ b.heading }}”{% endif %}</td>
+    <td class="small">{% for name, text in b.slots %}<div><strong>{{ name }}:</strong> {{ text }}</div>{% endfor %}{% if b.listing %}<div class="muted">{{ b.listing }}</div>{% endif %}</td></tr>
+  {% else %}<tr><td colspan="3" class="muted">The page has no blocks.</td></tr>{% endfor %}
+  </tbody></table>
+  <p class="muted">Blocks with nothing to show (an empty list, a missing picture) are left out by the site, so they are not listed here.</p>
+{% endif %}
+{% endblock %}

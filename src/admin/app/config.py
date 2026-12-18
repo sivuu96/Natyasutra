@@ -43,6 +43,11 @@ class Settings(BaseSettings):
     media_region: str = "ap-southeast-1"
     media_dir: str = ""
 
+    # The public site API (src/api), read for the page layouts' preview, and the public website, for "Open on the
+    # site" links. Empty SITE_API_URL: the preview is off (the layouts can still be edited).
+    site_api_url: str = ""
+    site_url: str = "https://www.natyasutra.com"
+
     @property
     def cookie_secure(self) -> bool:
         return self.app_env == "production"
