@@ -1,0 +1,2 @@
+# Installed packages never go in git (src/.gitignore and src/web/.gitignore have the rest).
+node_modules/

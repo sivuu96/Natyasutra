@@ -277,41 +277,9 @@ jobs:
           for url in http://127.0.0.1:8100/api/health http://127.0.0.1:3000/robots.txt; do
             for _ in $(seq 1 60); do curl --silent --fail --output /dev/null "$url" && break; sleep 1; done
           done
-      # Every page in docs/page-composer.md and the sitemap: composed, rendered, redirected, 404s, noindex, pictures.
+      # Every page in studio/docs/page-composer.md and the sitemap: composed, rendered, redirected, 404s, noindex, pictures.
       - name: Check every page (src/api/tools/site_check.py)
         run: python src/api/tools/site_check.py --api http://127.0.0.1:8100 --web http://127.0.0.1:3000
       - name: Server logs
         if: failure()
         run: cat "$RUNNER_TEMP/api.log" "$RUNNER_TEMP/web.log"
-
-  react:
-    name: React build
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: src/react
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          cache: npm
-          cache-dependency-path: src/react/package-lock.json
-      - run: npm ci
-      - run: npm run build
-
-  html:
-    name: HTML build
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: src/html
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          cache: npm
-          cache-dependency-path: src/html/package-lock.json
-      - run: npm ci
-      - run: npm run build

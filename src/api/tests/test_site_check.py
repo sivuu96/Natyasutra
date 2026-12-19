@@ -1,4 +1,4 @@
-"""tools/site_check.py reads its list of pages from docs/page-composer.md. The doc and the seeded templates must
+"""tools/site_check.py reads its list of pages from studio/docs/page-composer.md. The doc and the seeded templates must
 agree, or the check would quietly test less than the site has."""
 
 import sys

@@ -1,4 +1,4 @@
-"""The shape of GET /api/compose and GET /api/sitemap (docs/page-composer.md), as Pydantic models.
+"""The shape of GET /api/compose and GET /api/sitemap (studio/docs/page-composer.md), as Pydantic models.
 
 These models are the contract between the API and the website. ``compose_schema()`` and ``sitemap_schema()`` give
 them as JSON Schemas; tests/test_contract.py keeps copies in contract/, which the website reads to build its

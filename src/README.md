@@ -1,6 +1,6 @@
 # NatyaSutra app
 
-The admin app and the database work for the MySQL 8 target (InnoDB, utf8mb4) on AWS.
+The admin app, the public website and its site API, and the database, for MySQL 8 (InnoDB, utf8mb4) on AWS.
 
 For how it all fits together (the network, what runs on the EC2 instance, a request, sign-in,
 the database, deploys and security), read [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -11,23 +11,23 @@ the database, deploys and security), read [ARCHITECTURE.md](ARCHITECTURE.md).
 |---|---|---|
 | `admin/` | The admin app: sign-in by emailed 6-digit code; the catalogue (classes, music, galleries, collections, products, articles, media); gurus, artists and customers; orders, access, coupons and shipments; the revenue split and payouts; reviews and feedback; reports; page blocks; lists, admins and policies | Current |
 | `db/` | MySQL DDL (`db/ddl`), the schema runner (`db/migrate.py`), the staff admins (`db/seed_admins.py`) and the baseline tool (`db/tools/make_baseline.py`). The old-site loads are in git under the tag `before-squash` | Current |
-| `infra/ec2/` | The EC2, nginx and systemd files, the env example, the deploy script, and the deployment guide | Current |
-| `html/` | Static pages built with Tailwind CSS, for Cloudflare Pages | Earlier skeleton |
-| `react/` | Vite and React single-page app, for Cloudflare Pages | Earlier skeleton. Calls an API that is not yet built for MySQL |
-| `python/` | The earlier FastAPI service, written for PostgreSQL | Superseded by `admin/` for MySQL. Port or remove |
-| `migrations/` | The earlier Alembic setup, written for PostgreSQL | Superseded by `db/ddl` for MySQL. Remove when `python/` goes |
-| `infra/cloudflare/`, `infra/aws/` | Earlier Cloudflare and RDS notes | Earlier skeleton |
+| `api/` | The site API: `GET /api/compose` builds each public page from the page composer, plus the sitemap. Reads only | Current |
+| `web/` | The public website (Next.js, TypeScript, Tailwind): renders whatever the site API composes | Current |
+| `infra/ec2/` | The EC2, nginx and systemd files, the env examples, the deploy script, and the deployment guide | Current |
+| `infra/cloudflare/` | Kept for the planned Cloudflare work (`infra/ec2/README.md`, "Cloudflare Tunnel and Access"). Its `wrangler.toml` is an old Pages config, unused | Placeholder |
+| `docker-compose.yml` | A local MySQL 8.4 for development | Current |
+
+The design and planning docs (the page composer's contract and progress among them) are in `studio/docs/` at the
+repository root.
 
 The GitHub Actions workflows are in `.github/workflows/` at the repository root:
 
-- `ci.yml` runs on pull requests and on pushes to other branches. It runs the unit tests, then the
-  schema, the legacy load and a sign-in and edit against a real MySQL 8.4, checks the EC2 files
-  (shellcheck, the env files, `nginx -t`), and builds the two frontends.
-- `deploy.yml` deploys the admin app to EC2 through AWS Systems Manager: pushes to `v1` go to the
-  `admin-dev` environment, pushes to `main` to `admin-production`. It runs `ci.yml` first. See
-  `infra/ec2/README.md`, "Deploying new versions".
-
-The frontends and the earlier `python/` API are not deployed for now.
+- `ci.yml` runs on pull requests and on pushes to other branches. It runs the admin, db and site API tests, then
+  the schema and the admin against a real MySQL 8.4, checks the EC2 files (shellcheck, the env files, `nginx -t`),
+  and tests, builds and checks the website against the demo API.
+- `deploy.yml` deploys the admin, the site API and the website to EC2 through AWS Systems Manager: pushes to
+  `v1` go to the `admin-dev` environment, pushes to `main` to `admin-production`. It runs `ci.yml` first. See
+  `infra/ec2/README.md`, "Deploying new versions" and step 9.
 
 ## Run the admin locally
 

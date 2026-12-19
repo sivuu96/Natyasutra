@@ -1,4 +1,4 @@
-"""The response's shape is the contract with the website (docs/page-composer.md).
+"""The response's shape is the contract with the website (studio/docs/page-composer.md).
 
 contract/compose.schema.json and contract/sitemap.schema.json are the JSON Schemas the website builds its types
 from. They are committed: when the models in site_api/contract.py change, this test fails until the file is written again on purpose, with
@@ -37,7 +37,7 @@ def test_the_schema_file_matches_the_models(name):
         file.write_text(now, encoding="utf-8")
     assert file.read_text(encoding="utf-8") == now, (
         "the response models changed: check the change is meant, then write the schema again "
-        "(SITE_API_WRITE_SCHEMA=1 pytest tests/test_contract.py) and update docs/page-composer.md")
+        "(SITE_API_WRITE_SCHEMA=1 pytest tests/test_contract.py) and update studio/docs/page-composer.md")
 
 
 def test_the_api_serves_the_same_schema(client):

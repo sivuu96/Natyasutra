@@ -1,4 +1,4 @@
-/** The site API client (docs/page-composer.md). Server-side only: the browser never calls the API. */
+/** The site API client (studio/docs/page-composer.md). Server-side only: the browser never calls the API. */
 import "server-only";
 import { cache } from "react";
 import type { ComposeResponse } from "./contract.gen";

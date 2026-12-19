@@ -53,8 +53,9 @@ but only a few folders are used:
 | `src/admin/` | **Yes** | The admin app itself |
 | `src/db/` | Yes | Creating and updating the tables (on every deploy), and the one-off legacy load |
 | `src/infra/ec2/` | Yes | `deploy.sh`, and the nginx and systemd files (copied into place at setup) |
-| `studio/existing-app/db.sql` | Once | The old site's data, for the legacy load |
-| `src/react/`, `src/html/`, `src/python/`, `src/migrations/` | No | Earlier skeletons. They are just files on the disk |
+| `src/api/`, `src/web/` | Yes, once set up | The site API and the public website ([infra/ec2/README.md](infra/ec2/README.md), step 9) |
+| `studio/existing-app/db.sql` | Once | The old site's data, for the legacy load. To be removed once the dev instance is complete |
+| `studio/` (the rest) | No | Design and planning docs, and the design mockup |
 
 ### There is no separate frontend
 
@@ -736,7 +737,7 @@ sequenceDiagram
     participant DB as RDS
 
     Dev->>GH: git push origin v1
-    GH->>GH: CI: unit tests, MySQL 8.4 run, EC2 file checks, frontend builds
+    GH->>GH: CI: unit tests, MySQL 8.4 run, EC2 file checks, website build and checks
     GH->>STS: OIDC token (sub = this repo + environment admin-dev)
     STS-->>GH: Temporary credentials for natyasutra-dev-github-deploy
     GH->>SSM: send-command AWS-RunShellScript on the instance
@@ -754,9 +755,9 @@ sequenceDiagram
 
 1. **CI first** ([ci.yml](../.github/workflows/ci.yml)): the unit tests; on a real MySQL 8.4,
    the schema (twice, the second run must change nothing), a check that `natya_app` cannot
-   change the schema, the legacy load, and a sign-in and edit as `natya_app`; shellcheck on
-   `deploy.sh`, the env examples read by bash, `nginx -t` on the config; and both frontend
-   builds. Any failure stops the deploy.
+   change the schema, and a sign-in and edit as `natya_app`; every page composed as the read-only
+   `natya_readonly`; shellcheck on `deploy.sh`, the env examples read by bash, `nginx -t` on the
+   configs; and the website's tests, build and whole-site check. Any failure stops the deploy.
 2. **AWS sign-in without keys**: GitHub issues a short-lived OIDC token naming the repository (by
    its permanent IDs) and the environment. AWS exchanges it for temporary credentials only if
    the role's trust policy matches. The environment only accepts its own branch, so only `v1`
@@ -871,4 +872,5 @@ These are deliberate for dev and worth revisiting for production:
 | [infra/ec2/](infra/ec2/) | nginx config, systemd unit, env examples, `deploy.sh`, and the build guide |
 | [../.github/workflows/](../.github/workflows/) | `ci.yml` and `deploy.yml` |
 | [../.github/scripts/admin_smoke.py](../.github/scripts/admin_smoke.py) | CI's sign-in and edit test against MySQL |
-| `../studio/docs/` | Design documents: the content model, roles and access, decisions. These describe the target design, which is larger than what the admin app implements today |
+| [api/](api/), [web/](web/) | The site API and the public website (their READMEs) |
+| `../studio/docs/` | Design documents: the content model, roles and access, decisions, and the page composer's contract, progress and verification. These describe the target design, which is larger than what the apps implement today |

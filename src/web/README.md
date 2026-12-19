@@ -1,7 +1,7 @@
 # Website
 
 The public site, in Next.js 15 (App Router), TypeScript and Tailwind 4. It has no page list of its own: every
-address goes to the site API (`GET /api/compose?path=…`, see `docs/page-composer.md`), which says which template
+address goes to the site API (`GET /api/compose?path=…`, see `studio/docs/page-composer.md`), which says which template
 the page is and which blocks to show, and the website renders those blocks.
 
 ## Run

@@ -1,4 +1,4 @@
-"""Check the whole public site against its contract (docs/page-composer.md), through the API and the website.
+"""Check the whole public site against its contract (studio/docs/page-composer.md), through the API and the website.
 
     python tools/site_check.py --api http://127.0.0.1:8100 --web http://127.0.0.1:3000
 
@@ -31,7 +31,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-DOC = Path(__file__).resolve().parents[3] / "docs" / "page-composer.md"
+DOC = Path(__file__).resolve().parents[3] / "studio" / "docs" / "page-composer.md"
 TIMEOUT = 30
 
 

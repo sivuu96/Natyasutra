@@ -1,4 +1,4 @@
-"""End-to-end check of the page composer (docs/composer-verification.md).
+"""End-to-end check of the page composer (studio/docs/composer-verification.md).
 
 admin: create a draft page in the pages tree and edit it -> the layout preview gives a signed link -> the website
 shows the draft with the preview bar -> publish in the admin -> GET /api/compose answers -> the website renders it
