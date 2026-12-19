@@ -186,7 +186,7 @@ ENTITY_FIELDS: dict[str, dict[str, EntityField]] = {
 
 CTA_STYLES = ("ghost", "inline", "primary", "sticky", "floating")
 URL = re.compile(r"^(/[^\s]*|#[A-Za-z][\w\-]*|https://[^\s]+|mailto:[^\s]+|tel:[+0-9 ]+)$")
-KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9/_.\-]*$")
+KEY = re.compile(r"^(?![ /])(?!.*//)(?!.*(?:^|/)\.\.(?:/|$))(?!.*[ ]$)[^\x00-\x1f\x7f\\?#]+$")
 
 
 class _Strict(BaseModel):

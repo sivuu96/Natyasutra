@@ -15,6 +15,7 @@ Two phases keep the number of queries small whatever the page holds:
 from __future__ import annotations
 
 import re
+from urllib.parse import quote
 from collections import defaultdict
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -100,7 +101,7 @@ class Ctx:
             return MediaOut(type="image", url=key, alt=alt)
         if key.startswith("http://") or not rules.KEY.match(key):
             return None
-        return MediaOut(type="image", url=f"{self.media_base_url}/{key}", key=key, alt=alt)
+        return MediaOut(type="image", url=f"{self.media_base_url}/{quote(key)}", key=key, alt=alt)
 
     def media(self, m: Media | None, alt: str | None = None) -> MediaOut | None:
         """A cnt_media row as a slot value: a video by its link, anything else as a picture."""
