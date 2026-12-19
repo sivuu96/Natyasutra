@@ -1,0 +1,26 @@
+# systemd unit for the website (src/web, Next.js). Install as /etc/systemd/system/natyasutra-web.service
+# deploy.sh builds it (npm ci, next build) before starting it; nginx publishes it on the website's host name.
+[Unit]
+Description=NatyaSutra website
+After=network-online.target natyasutra-site-api.service
+Wants=network-online.target
+
+[Service]
+User=natya
+Group=natya
+WorkingDirectory=/opt/natyasutra/src/web
+EnvironmentFile=/etc/natyasutra-web.env
+Environment=NODE_ENV=production
+Environment=NEXT_TELEMETRY_DISABLED=1
+ExecStart=/usr/bin/node /opt/natyasutra/src/web/node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3000
+Restart=on-failure
+RestartSec=3
+# Hardening: read-only, except Next's own cache of API answers (made by the build; "-" if it isn't there yet).
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=-/opt/natyasutra/src/web/.next/cache
+
+[Install]
+WantedBy=multi-user.target

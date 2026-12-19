@@ -1,4 +1,4 @@
-# Admin app on EC2 with RDS MySQL
+# Admin app, site API and website on EC2 with RDS MySQL
 
 This is the deployment guide for the admin app (`src/admin`) and the database
 (`src/db`). The target is MySQL 8.4 with InnoDB and utf8mb4, hosted on Amazon RDS.
@@ -350,6 +350,153 @@ picture fields take links only.
 copied once from the old site's `uploads` folder by a script that is now in git under the tag
 `before-squash`.
 
+## 9. The public website and the site API
+
+The website (`src/web`, Next.js) and the site API (`src/api`) run on the same instance as the admin, from the
+same clone, and are deployed by the same `deploy.sh` on every push. Dev's website is
+`dev.natyasutraonline.com`.
+
+| Piece | Where | Notes |
+|---|---|---|
+| Site API (FastAPI) | `127.0.0.1:8100` | `natyasutra-site-api`, in the admin's venv, as `natya_readonly`. Not published: only the website and the admin's preview call it |
+| Website (Next.js, Node 22) | `127.0.0.1:3000` | `natyasutra-web`. `deploy.sh` builds it (`npm ci` when the lock file changes, then `next build`) |
+| nginx | the website's host name | `nginx-site.conf`. On dev, plus `nginx-site-noindex.conf`: every page says `noindex` and `robots.txt` blocks crawlers |
+| Pictures | CloudFront in front of the media bucket | It can read only `uploads/`, `legacy/` and `site/`. The bucket stays private |
+
+`deploy.sh` stops the website while it builds (a t3.micro needs the memory), so the site is down for a few
+minutes on each deploy, and the deploy's limit is 25 minutes. Production should build elsewhere or on a larger
+instance.
+
+Every command below is one line, from a Session Manager shell (`bash` first).
+
+### 9.1 DNS
+
+In HostGator's DNS manager, an `A` record `dev` pointing to the **same Elastic IP** as `admin-dev`. Change no
+other record.
+
+### 9.2 The picture address (CloudFront)
+
+1. **CloudFront, Create distribution.**
+   - Origin: the media bucket, chosen from the list (the `….s3.ap-southeast-1.amazonaws.com` address, not a
+     website endpoint).
+   - Origin access: **Origin access control settings**, create a new control that signs requests.
+   - Viewer protocol policy: **Redirect HTTP to HTTPS**. Allowed methods: **GET, HEAD**.
+   - Cache policy: **CachingOptimized**.
+   - Web Application Firewall: **do not enable** (it is charged by the month).
+   - Price class: **North America, Europe, Asia, Middle East and Africa** (it includes India).
+   - Default root object: empty. Tag `Project = natyasutra-dev`.
+2. **Do not use CloudFront's "Copy policy"**: it lets CloudFront read the whole bucket, including `transfer/`.
+   Instead, on the bucket, **Permissions, Bucket policy**, add this statement (keep any statement already
+   there), with the bucket name, the account number and the distribution's ID:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [{
+       "Sid": "WebsitePicturesOnly",
+       "Effect": "Allow",
+       "Principal": { "Service": "cloudfront.amazonaws.com" },
+       "Action": "s3:GetObject",
+       "Resource": ["arn:aws:s3:::BUCKET_NAME/uploads/*", "arn:aws:s3:::BUCKET_NAME/legacy/*",
+                    "arn:aws:s3:::BUCKET_NAME/site/*"],
+       "Condition": { "StringEquals": {
+         "AWS:SourceArn": "arn:aws:cloudfront::ACCOUNT_ID:distribution/DISTRIBUTION_ID" } }
+     }]
+   }
+   ```
+
+   "Block all public access" stays on: CloudFront reads as a service, not as the public.
+3. When the distribution is deployed, note its address (`https://d….cloudfront.net`). A picture under
+   `legacy/` or `uploads/` opens at that address plus its key; anything under `transfer/` gives
+   `AccessDenied`.
+4. Optional: upload a hero picture to the bucket as `site/defaults/hero.webp`. Every hero without its own
+   picture falls back to it. (It can also be replaced per page in Site > Page layouts.)
+
+### 9.3 The read-only database user
+
+The site API only reads. If `natya_readonly` was not made already (see "Looking at the database"), make it in a
+`mysql` session as `admin`, with a new `openssl rand -hex 24` password saved in the password manager:
+
+```sql
+CREATE USER 'natya_readonly'@'%' IDENTIFIED BY '<readonly-password>' REQUIRE SSL;
+GRANT SELECT ON natyasutra.* TO 'natya_readonly'@'%';
+```
+
+### 9.4 Node.js 22
+
+```bash
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+sudo apt install -y nodejs
+node --version
+```
+
+The last line prints `v22.…`. CI builds the website on Node 22 too.
+
+### 9.5 Settings files
+
+In one shell, so the preview secret reaches both files (`E` is the database endpoint, as in step 5):
+
+```bash
+E=<endpoint>
+sudo cp /opt/natyasutra/src/infra/ec2/site-api.env.example /etc/natyasutra-site-api.env
+read -s -p "natya_readonly password: " P; echo
+read -p "CloudFront address (https://d....cloudfront.net): " M
+PS=$(openssl rand -hex 32); sudo sed -i "s/natya_readonly:CHANGE_ME/natya_readonly:$P/; s/your-db\.xxxxxxxx\.eu-west-1\.rds\.amazonaws\.com/$E/; s#^SITE_API_MEDIA_BASE_URL=.*#SITE_API_MEDIA_BASE_URL=${M%/}#; s/^SITE_API_PREVIEW_SECRET=.*/SITE_API_PREVIEW_SECRET=$PS/" /etc/natyasutra-site-api.env
+printf 'SITE_API_URL=http://127.0.0.1:8100\nSITE_URL=https://dev.natyasutraonline.com\nPREVIEW_SECRET=%s\n' "$PS" | sudo tee -a /etc/natyasutra-admin.env >/dev/null; unset P M PS
+sudo chown natya:natya /etc/natyasutra-site-api.env && sudo chmod 600 /etc/natyasutra-site-api.env && sudo grep -c CHANGE_ME /etc/natyasutra-site-api.env
+sudo cp /opt/natyasutra/src/infra/ec2/web.env.example /etc/natyasutra-web.env && sudo sed -i "s#https://site.example.org#https://dev.natyasutraonline.com#" /etc/natyasutra-web.env && sudo chown natya:natya /etc/natyasutra-web.env && sudo chmod 600 /etc/natyasutra-web.env
+```
+
+The `grep -c` line prints `0`. Run the `printf` line once only: it adds to the admin's file.
+
+- `PREVIEW_SECRET` (admin) and `SITE_API_PREVIEW_SECRET` (site API) must be equal: they sign and check the
+  admin's draft-preview links.
+- `SITE_API_INTENT=mock` gives the six made-up visitor states (`/visitor?state=…`). For a test site only.
+
+### 9.6 Certificate and nginx
+
+The admin's port-80 site answers the certificate challenge for the new name too (it is nginx's default site).
+
+```bash
+H=dev.natyasutraonline.com
+nslookup "$H" 1.1.1.1
+sudo certbot certonly --webroot -w /var/www/html -d "$H" --agree-tos --no-eff-email -m <your-email> --deploy-hook "systemctl reload nginx"
+sudo cp /opt/natyasutra/src/infra/ec2/nginx-site.conf /etc/nginx/sites-available/natyasutra-site && sudo sed -i "s/site.example.org/$H/g" /etc/nginx/sites-available/natyasutra-site
+sudo cp /opt/natyasutra/src/infra/ec2/nginx-site-noindex.conf /etc/nginx/snippets/natyasutra-noindex.conf
+sudo ln -s /etc/nginx/sites-available/natyasutra-site /etc/nginx/sites-enabled/ && sudo nginx -t && sudo systemctl reload nginx
+```
+
+The noindex snippet is for dev only; never install it on the live site.
+
+Then the catch-all (`nginx-catchall.conf`): a request by the bare IP or any other name gets no answer, instead of
+the admin's sign-in page. Install it after the certificates: until then the admin's port-80 site is the fallback
+that answers certbot for a new name.
+
+```bash
+sudo cp /opt/natyasutra/src/infra/ec2/nginx-catchall.conf /etc/nginx/sites-available/natyasutra-catchall && sudo ln -s /etc/nginx/sites-available/natyasutra-catchall /etc/nginx/sites-enabled/ && sudo nginx -t && sudo systemctl reload nginx
+```
+
+### 9.7 Services, permissions and the first deploy
+
+```bash
+sudo cp /opt/natyasutra/src/infra/ec2/natyasutra-site-api.service /opt/natyasutra/src/infra/ec2/natyasutra-web.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable natyasutra-site-api natyasutra-web
+echo 'natya ALL=(root) NOPASSWD: /usr/bin/systemctl restart natyasutra-admin, /usr/bin/systemctl --no-pager status natyasutra-admin, /usr/bin/systemctl restart natyasutra-site-api, /usr/bin/systemctl --no-pager status natyasutra-site-api, /usr/bin/systemctl stop natyasutra-web, /usr/bin/systemctl start natyasutra-web, /usr/bin/systemctl --no-pager status natyasutra-web' | sudo tee /etc/sudoers.d/natya && sudo chmod 440 /etc/sudoers.d/natya && sudo visudo -c
+sudo -u natya /opt/natyasutra/src/infra/ec2/deploy.sh origin/v1
+```
+
+The services are enabled, not started: the first deploy builds the website, then starts both. It takes several
+minutes the first time (`npm ci`), and ends with "The website is up."
+
+### 9.8 Deploys and checks
+
+- In GitHub, environment `admin-dev`, add the variable `SITE_PUBLIC_URL` = `https://dev.natyasutraonline.com`
+  (no trailing slash). Each deploy then also checks the website's home page.
+- `https://dev.natyasutraonline.com` opens the home page. `curl -sI https://dev.natyasutraonline.com | grep -i robots`
+  prints `x-robots-tag: noindex, nofollow`, and `/robots.txt` says `Disallow: /`.
+- In the admin, Site > Page layouts, a layout's preview shows the page, and "Open the preview on the site" opens it
+  on the website with the Preview bar.
+- Logs: `sudo journalctl -u natyasutra-web -n 50 --no-pager`, `sudo journalctl -u natyasutra-site-api -n 50 --no-pager`.
+
 ## Looking at the database
 
 RDS MySQL has no table browser in the AWS console (the RDS Query Editor works only with
@@ -427,7 +574,9 @@ On the instance, `deploy.sh`:
 2. `pip install -r src/admin/requirements.txt` into the venv.
 3. Applies new files in `src/db/ddl` as `natya_migrate` (from `/etc/natyasutra-migrate.env`).
 4. Restarts `natyasutra-admin` (allowed by `/etc/sudoers.d/natya`).
-5. Fails unless `http://127.0.0.1:8000/login` answers within 20 seconds.
+5. Fails unless `http://127.0.0.1:8000/login` answers within 30 seconds.
+6. Once step 9 is done (the services are installed): restarts the site API and checks `/api/health`; then runs
+   `npm ci` if `package-lock.json` changed, stops the website, builds it, starts it and checks its home page.
 
 ### Setting up an environment's deploy (once)
 
@@ -490,6 +639,7 @@ On the instance, `deploy.sh`:
    | `AWS_REGION` | variable | `ap-southeast-1` |
    | `EC2_INSTANCE_ID` | variable | The instance ID (`i-…`) |
    | `ADMIN_PUBLIC_URL` | variable | `https://admin-dev.natyasutraonline.com`, no trailing slash |
+   | `SITE_PUBLIC_URL` | variable, optional | `https://dev.natyasutraonline.com` once step 9 is done; each deploy then checks the website too |
 
    If one is missing, the deploy stops at its first step and names it.
 
@@ -537,6 +687,7 @@ authenticated domain (step 7) before production.
 | `/etc/ssl/certs/rds-global-bundle.pem` | RDS CA bundle, used for TLS to the database | `root` |
 | `/etc/systemd/system/natyasutra-admin.service` | The app: uvicorn on `127.0.0.1:8000` as `natya`, read-only filesystem, restarts on failure | `root` |
 | `/etc/nginx/sites-enabled/natyasutra-admin` | Link to `sites-available/natyasutra-admin`: HTTP→HTTPS, TLS, security headers, `/login` limited to 10 a minute per address (burst 5, then 429), `/static` served directly | `root` |
+| `/etc/nginx/sites-enabled/natyasutra-catchall` | Link to `sites-available/natyasutra-catchall`: any other host name, or the bare IP, gets no answer | `root` |
 | `/etc/letsencrypt/live/<host>/` | Certificate and key; `certbot.timer` renews them | `root` |
 | `/etc/sudoers.d/natya` | Lets `natya` restart the service and read its status, nothing else | `root`, `440` |
 | `/swapfile` | 2 GiB swap, in `/etc/fstab` | `root`, `600` |

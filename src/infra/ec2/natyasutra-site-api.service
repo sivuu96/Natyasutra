@@ -1,0 +1,26 @@
+# systemd unit for the site API (src/api). Install as /etc/systemd/system/natyasutra-site-api.service
+# It only reads the database (as natya_readonly) and answers the website and the admin's preview on this machine:
+# nginx does not publish it.
+[Unit]
+Description=NatyaSutra site API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=natya
+Group=natya
+WorkingDirectory=/opt/natyasutra/src/api
+EnvironmentFile=/etc/natyasutra-site-api.env
+# It imports the admin's models and fill rules, and runs in the admin's venv (the same packages).
+Environment=PYTHONPATH=/opt/natyasutra/src/api:/opt/natyasutra/src/admin
+ExecStart=/opt/natyasutra/src/admin/.venv/bin/uvicorn site_api.main:app --host 127.0.0.1 --port 8100
+Restart=on-failure
+RestartSec=3
+# Hardening: it writes nothing to disk.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

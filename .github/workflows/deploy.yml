@@ -1,9 +1,10 @@
-# Deploys the admin app to its EC2 instance:
+# Deploys the admin app, and the site API and website once they are set up, to the EC2 instance:
 #   push to v1   -> GitHub environment "admin-dev"
 #   push to main -> GitHub environment "admin-production"
 # CI runs first. Then, through AWS Systems Manager (no SSH), the instance runs
 # src/infra/ec2/deploy.sh with the exact commit CI tested, and the public sign-in
-# page is checked. Each environment holds its own AWS role, instance and URL.
+# page is checked (and the website's home page, if SITE_PUBLIC_URL is set).
+# Each environment holds its own AWS role, instance and URLs.
 # Setup and the required names: src/infra/ec2/README.md.
 name: Deploy
 
@@ -63,7 +64,7 @@ jobs:
           INSTANCE: ${{ vars.EC2_INSTANCE_ID }}
         run: |
           PARAMS=$(jq -n --arg cmd "sudo -u natya /opt/natyasutra/src/infra/ec2/deploy.sh $GITHUB_SHA" \
-            '{commands: [$cmd], executionTimeout: ["600"]}')
+            '{commands: [$cmd], executionTimeout: ["1500"]}')
           COMMAND_ID=$(aws ssm send-command \
             --instance-ids "$INSTANCE" \
             --document-name AWS-RunShellScript \
@@ -72,9 +73,9 @@ jobs:
             --query Command.CommandId --output text)
           echo "SSM command $COMMAND_ID"
 
-          # Poll until the command finishes. Up to about 11 minutes.
+          # Poll until the command finishes. Up to about 26 minutes (building the website on a t3.micro is slow).
           STATUS=Pending
-          for _ in $(seq 1 130); do
+          for _ in $(seq 1 310); do
             sleep 5
             STATUS=$(aws ssm get-command-invocation --command-id "$COMMAND_ID" \
               --instance-id "$INSTANCE" --query Status --output text 2>/dev/null || echo Pending)
@@ -96,3 +97,12 @@ jobs:
           curl --fail --silent --show-error --output /dev/null --dump-header headers.txt "$URL/login"
           grep -qi '^strict-transport-security:' headers.txt
           echo "The sign-in page answers over HTTPS with HSTS."
+
+      - name: Smoke test the public website
+        if: vars.SITE_PUBLIC_URL != ''
+        env:
+          URL: ${{ vars.SITE_PUBLIC_URL }}
+        run: |
+          curl --fail --silent --show-error --output /dev/null --dump-header headers.txt "$URL/"
+          grep -qi '^strict-transport-security:' headers.txt
+          echo "The website's home page answers over HTTPS with HSTS."

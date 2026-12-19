@@ -197,22 +197,35 @@ jobs:
       - name: deploy.sh passes shellcheck
         run: shellcheck deploy.sh
       - name: The database links in the env examples keep emojis (utf8mb4)
-        run: grep -q "charset=utf8mb4" admin.env.example && grep -q "charset=utf8mb4" migrate.env.example
+        run: |
+          for f in admin.env.example migrate.env.example site-api.env.example; do
+            grep -q "charset=utf8mb4" "$f"
+          done
       - name: The env examples can be read by bash, as deploy.sh does
         run: |
-          for f in admin.env.example migrate.env.example; do
+          for f in admin.env.example migrate.env.example site-api.env.example web.env.example; do
             bash -euo pipefail -c "set -a; . ./$f; set +a"
             echo "$f reads cleanly"
           done
-      - name: nginx accepts the admin config
+      - name: nginx accepts the admin, website and catch-all configs together, with the test site's noindex snippet
         run: |
-          mkdir -p "$RUNNER_TEMP/le/live/admin.example.org"
-          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=admin.example.org" \
-            -keyout "$RUNNER_TEMP/le/live/admin.example.org/privkey.pem" \
-            -out "$RUNNER_TEMP/le/live/admin.example.org/fullchain.pem" 2>/dev/null
+          for h in admin.example.org site.example.org; do
+            mkdir -p "$RUNNER_TEMP/le/live/$h"
+            openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$h" \
+              -keyout "$RUNNER_TEMP/le/live/$h/privkey.pem" \
+              -out "$RUNNER_TEMP/le/live/$h/fullchain.pem" 2>/dev/null
+          done
           # nginx 1.24 is the version Ubuntu 24.04 ships.
           docker run --rm \
-            -v "$PWD/nginx-admin.conf:/etc/nginx/conf.d/default.conf:ro" \
+            -v "$PWD/nginx-admin.conf:/etc/nginx/conf.d/admin.conf:ro" \
+            -v "$PWD/nginx-site.conf:/etc/nginx/conf.d/site.conf:ro" \
+            -v "$PWD/nginx-site-noindex.conf:/etc/nginx/snippets/natyasutra-noindex.conf:ro" \
+            -v "$PWD/nginx-catchall.conf:/etc/nginx/conf.d/catchall.conf:ro" \
+            -v "$RUNNER_TEMP/le:/etc/letsencrypt:ro" \
+            nginx:1.24 nginx -t
+          # And without the snippet, as on the live site.
+          docker run --rm \
+            -v "$PWD/nginx-site.conf:/etc/nginx/conf.d/site.conf:ro" \
             -v "$RUNNER_TEMP/le:/etc/letsencrypt:ro" \
             nginx:1.24 nginx -t
 
